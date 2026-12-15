@@ -57,6 +57,14 @@ pub(super) fn hatch_at(app: &CadApp, w: Vec2, scale: f64) -> Option<Handle> {
     matches!(st.doc.entity(h)?.kind, cadcraft_doc::EntityKind::Hatch(_)).then_some(h)
 }
 
+/// The block reference under world point `w` within the pick aperture, if any.
+pub(super) fn block_at(app: &CadApp, w: Vec2, scale: f64) -> Option<Handle> {
+    let st = app.session.state().ok()?;
+    let aperture = app.session.settings.pickbox.max(1.0) * 1.5 / scale.max(1e-12);
+    let h = cadcraft_engine::select::pick_in(&st.doc, &st.edit_space(), st.viewport_frozen(), w, aperture)?;
+    matches!(st.doc.entity(h)?.kind, cadcraft_doc::EntityKind::Insert(_)).then_some(h)
+}
+
 #[cfg(test)]
 mod hatch_pick_tests {
     use cadcraft_engine::Session;
@@ -103,5 +111,76 @@ mod hatch_pick_tests {
         assert_eq!(app.hatch_dlg.as_ref().map(|s| s.edit.iter().map(|h| h.hex()).collect::<Vec<_>>()), Some(vec![hx]));
         // The double-click (at the hatch's centre grip) only opens the dialog: no grip edit.
         assert!(app.session.running.is_none(), "{:?}", app.session.running.as_ref().map(|r| r.machine.name()));
+    }
+}
+
+#[cfg(test)]
+mod block_double_click_tests {
+    use cadcraft_engine::Session;
+    use cadcraft_geom::Vec2;
+    use serde_json::json;
+
+    use crate::{CadApp, Services};
+
+    /// Run frames of the app; then double-click world point `w` with the left button.
+    fn double_click(app: &mut CadApp, w: Vec2) {
+        let _ = app.session.zoom_extents();
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        let screen = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0)));
+        let frame = |app: &mut CadApp, events: Vec<egui::Event>, time: f64| {
+            app.logic(&ctx);
+            let input = egui::RawInput { screen_rect: screen, events, time: Some(time), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.ui(ui));
+            out.textures_delta.clear();
+        };
+        frame(app, Vec::new(), 0.0);
+        let at = app.canvas.xf.unwrap().to_screen(w);
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() };
+        frame(app, vec![egui::Event::PointerMoved(at)], 0.1);
+        frame(app, vec![button(true), button(false)], 0.2);
+        frame(app, vec![button(true), button(false)], 0.3);
+        frame(app, Vec::new(), 0.4);
+    }
+
+    fn line(s: &mut Session, a: [f64; 2], b: [f64; 2]) -> String {
+        s.execute("line", &json!({ "points": [a, b] })).unwrap()["handles"][0].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn double_clicking_a_block_opens_edit_block_definition_and_ok_opens_the_block_editor() {
+        let mut s = Session::new();
+        let a = line(&mut s, [0.0, 0.0], [10.0, 10.0]);
+        s.execute("block", &json!({ "name": "DOOR", "base": [0, 0], "handles": [a] })).unwrap();
+        let mut app = CadApp::new(s, Services::default());
+        double_click(&mut app, Vec2::new(5.0, 5.0));
+        assert_eq!(app.ui.dialog.as_deref(), Some("bedit"));
+        assert_eq!(app.bedit.name, "DOOR", "the block double-clicked is the one chosen");
+        assert!(app.session.running.is_none(), "no grip edit as well");
+        assert!(crate::bedit::confirm(&mut app));
+        assert_eq!(app.session.state().unwrap().block_editor(), Some("DOOR"));
+    }
+
+    #[test]
+    fn double_clicking_a_block_with_attributes_opens_the_attribute_editor() {
+        let mut s = Session::new();
+        let a = line(&mut s, [0.0, 0.0], [10.0, 0.0]);
+        let t = s.execute("attdef", &json!({ "tag": "NO", "default": "1", "at": [0, 2], "height": 1 })).unwrap();
+        let t = t["handle"].as_str().unwrap().to_string();
+        s.execute("block", &json!({ "name": "TAG", "base": [0, 0], "handles": [a, t] })).unwrap();
+        let mut app = CadApp::new(s, Services::default());
+        double_click(&mut app, Vec2::new(5.0, 0.0));
+        assert_eq!(app.ui.dialog.as_deref(), Some("attedit"));
+    }
+
+    #[test]
+    fn double_clicking_a_line_opens_nothing() {
+        let mut s = Session::new();
+        line(&mut s, [0.0, 0.0], [10.0, 10.0]);
+        let mut app = CadApp::new(s, Services::default());
+        double_click(&mut app, Vec2::new(5.0, 5.0));
+        assert_eq!(app.ui.dialog, None);
+        assert!(!app.session.selection().is_empty(), "the clicks reached the line");
     }
 }

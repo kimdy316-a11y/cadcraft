@@ -104,6 +104,9 @@ fn same_polyline(
         (a, b, 1, true)
     } else if next(b).and_then(next) == Some(a) {
         (b, a, 1, false)
+    } else if !pl.closed && ns >= 3 && a.min(b) == 0 && a.max(b) == ns - 1 {
+        // The first and last segments of an open polyline: the corner closes it, as in AutoCAD.
+        return open_ends(s, h, pl, &segs, a == ns - 1, r, chamfer, trim);
     } else {
         return Err(other("The segments must be adjacent or separated by one segment."));
     };
@@ -137,6 +140,59 @@ fn same_polyline(
         push_point(&mut out, *v);
     }
     set_kind(s, h, EntityKind::LwPolyline(LwPolyline { vertices: out, ..pl.clone() }))?;
+    Ok(Some(h))
+}
+
+/// The first and last straight segments of an open polyline (`last_first`: the last one was
+/// picked first): both are trimmed or extended to their corner, whatever overshoots it goes, and
+/// the polyline closes through the corner (an arc, a chamfer line or a sharp vertex).
+#[allow(clippy::too_many_arguments)]
+fn open_ends(
+    s: &mut Session,
+    h: Handle,
+    pl: &LwPolyline,
+    segs: &[Segment],
+    last_first: bool,
+    r: f64,
+    chamfer: Option<ChamferDistances>,
+    trim: bool,
+) -> Result<Option<Handle>> {
+    let n = pl.vertices.len();
+    let (Some(Segment::Line(sl)), Some(Segment::Line(sf))) = (segs.last(), segs.first()) else {
+        return Err(other("Fillet and chamfer work on straight polyline segments."));
+    };
+    // Travelling round the closed result: along the last segment into the corner, out along the first.
+    let x = line_line_infinite(sl.a, sl.b, sf.a, sf.b).map(|r| r.0).ok_or_else(|| other("The segments are parallel."))?;
+    // Each end segment must run from its kept vertex towards the corner (trimmed back to it or
+    // extended out to it); one that points away from it would fold back over itself.
+    if (x - sl.a).dot(sl.b - sl.a) <= 0.0 || (x - sf.b).dot(sf.a - sf.b) <= 0.0 {
+        return Err(other("The segments must be adjacent or separated by one segment."));
+    }
+    let side = |keep: Vec2| ((keep - x).normalized(), keep.dist(x));
+    // CHAMFER's first distance goes on the first picked segment.
+    let c = if last_first {
+        corner(x, side(sl.a), side(sf.b), r, chamfer)?
+    } else {
+        let c = corner(x, side(sf.b), side(sl.a), r, chamfer)?;
+        Corner { t1: c.t2, t2: c.t1, bulge: -c.bulge }
+    };
+    if !trim {
+        return add_loose(s, h, &c);
+    }
+    let (Some(&v0), Some(&vl)) = (pl.vertices.first(), pl.vertices.get(n - 1)) else { return Err(other("Select two segments.")) };
+    // The first vertex moves to where the corner leaves along the first segment; the last
+    // vertex moves to where it arrives along the last one, carrying the arc's bulge.
+    let mut out = vec![PolyVertex { p: c.t2, bulge: 0.0, ..v0 }];
+    for v in pl.vertices.get(1..n - 1).unwrap_or_default() {
+        push_point(&mut out, *v);
+    }
+    if !c.t1.near(c.t2, 1e-12) {
+        push_point(&mut out, PolyVertex { p: c.t1, bulge: c.bulge, ..vl });
+    }
+    if out.len() < 3 {
+        return Err(other("Nothing would be left of the polyline."));
+    }
+    set_kind(s, h, EntityKind::LwPolyline(LwPolyline { vertices: out, closed: true, ..pl.clone() }))?;
     Ok(Some(h))
 }
 

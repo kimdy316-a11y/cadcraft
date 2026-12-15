@@ -157,6 +157,16 @@ pub enum Icon {
     ZoomFit,
     TextStyle,
     DimStyle,
+    /// Home bar: groups, clipboard and utilities.
+    Group,
+    Ungroup,
+    GroupEdit,
+    Paste,
+    Cut,
+    ClipCopy,
+    EditAttributes,
+    SelectAll,
+    Calculator,
 }
 
 struct Pen<'a> {
@@ -256,6 +266,73 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, dim: bool) {
     paint_display_toggles(&pen, icon, b, a, dim);
     paint_navigation_controls(&pen, icon, b, a, dim);
     paint_constraints(&pen, icon, b, a, dim);
+    paint_home_tools(&pen, icon, b, a);
+}
+
+/// The Home bar's own tools: groups, the clipboard, attributes, select all and the calculator.
+fn paint_home_tools(pen: &Pen<'_>, icon: Icon, b: Color32, a: Color32) {
+    use Icon::*;
+    match icon {
+        Group | Ungroup | GroupEdit => {
+            // Two shapes held in one dashed-looking frame.
+            pen.rect(5.0, 9.0, 7.0, 7.0, b);
+            pen.c(16.0, 12.5, 3.5, b);
+            for (x0, x1) in [(2.0, 5.0), (8.0, 11.0), (14.0, 17.0), (19.0, 22.0)] {
+                pen.la(x0, 4.0, x1, 4.0);
+                pen.la(x0, 21.0, x1, 21.0);
+            }
+            for (y0, y1) in [(4.0, 7.0), (10.0, 13.0), (16.0, 21.0)] {
+                pen.la(2.0, y0, 2.0, y1);
+                pen.la(22.0, y0, 22.0, y1);
+            }
+            match icon {
+                Ungroup => pen.poly(&[(15.0, 15.0), (21.0, 21.0)], false, Color32::from_rgb(0xe0, 0x6c, 0x6c)),
+                GroupEdit => pen.poly(&[(13.0, 22.0), (14.0, 19.0), (21.0, 12.0), (23.0, 14.0), (16.0, 21.0), (13.0, 22.0)], true, a),
+                _ => {}
+            }
+        }
+        Paste => {
+            // A clipboard with a sheet on it.
+            pen.rect(4.0, 4.0, 13.0, 17.0, b);
+            pen.fill_rect(8.0, 2.5, 5.0, 3.0, b);
+            pen.rect(10.0, 9.0, 11.0, 13.0, a);
+            pen.l(12.5, 13.0, 18.5, 13.0);
+            pen.l(12.5, 16.0, 18.5, 16.0);
+            pen.l(12.5, 19.0, 16.5, 19.0);
+        }
+        Cut => {
+            pen.c(7.0, 18.0, 3.0, b);
+            pen.c(17.0, 18.0, 3.0, b);
+            pen.l(9.0, 16.0, 17.0, 3.0);
+            pen.l(15.0, 16.0, 7.0, 3.0);
+        }
+        ClipCopy => {
+            pen.rect(4.0, 3.0, 11.0, 14.0, b);
+            pen.rect(9.0, 8.0, 11.0, 14.0, a);
+        }
+        EditAttributes => {
+            // A tag with a pencil.
+            pen.poly(&[(3.0, 8.0), (13.0, 8.0), (17.0, 12.0), (13.0, 16.0), (3.0, 16.0)], true, b);
+            pen.dot(6.0, 12.0);
+            pen.poly(&[(12.0, 22.0), (13.0, 19.0), (20.0, 12.0), (22.0, 14.0), (15.0, 21.0), (12.0, 22.0)], true, a);
+        }
+        SelectAll => {
+            pen.rect(3.0, 3.0, 18.0, 18.0, a);
+            pen.l(6.0, 16.0, 11.0, 7.0);
+            pen.c(15.0, 13.0, 3.0, b);
+            pen.big_arrow(19.0, 22.0, 4.0, 4.0, 5.0, 2.0, b);
+        }
+        Calculator => {
+            pen.rect(5.0, 2.0, 14.0, 20.0, b);
+            pen.rect(7.5, 4.5, 9.0, 4.0, a);
+            for y in [12.0, 15.5, 19.0] {
+                for x in [8.5, 12.0, 15.5] {
+                    pen.fill_c(x, y, 1.1, b);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn paint_file_view(pen: &Pen<'_>, icon: Icon, b: Color32, a: Color32, dim: bool) {

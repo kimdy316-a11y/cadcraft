@@ -82,6 +82,8 @@ pub mod title_bar;
 pub mod updates_ui;
 pub mod viewcube;
 pub mod vpscale;
+pub mod blockdlg;
+pub mod homebar;
 pub mod wblock;
 mod window_edges;
 
@@ -114,6 +116,11 @@ pub struct UiState {
     pub show_toolsets: bool,
     pub show_palettes: bool,
     pub show_toolbar: bool,
+    /// The Home bar of command panels under the tool bar ([`homebar`]). Off in a new `UiState`
+    /// (the library's tests see the interface as it was); a saved workspace from before the bar
+    /// existed turns it on, and the desktop app shows it on a first start.
+    #[serde(default = "homebar::shown_by_default")]
+    pub show_home_bar: bool,
     pub show_file_tabs: bool,
     pub show_status_bar: bool,
     pub show_command_line: bool,
@@ -216,6 +223,7 @@ impl Default for UiState {
             show_toolsets: true,
             show_palettes: true,
             show_toolbar: true,
+            show_home_bar: false,
             show_file_tabs: true,
             show_status_bar: true,
             show_command_line: true,
@@ -438,6 +446,8 @@ pub struct CadApp {
     pub attedit: attedit::State,
     /// The Edit Block Definition dialog ([`bedit`]).
     pub bedit: bedit::State,
+    /// The Block Definition dialog ([`blockdlg`]).
+    pub block: blockdlg::State,
     /// The Write Block dialog ([`wblock`]).
     pub wblock: wblock::State,
     /// A file dialog shown with [`Services::start_pick`]: its answer, and what to do with it.
@@ -520,6 +530,7 @@ impl CadApp {
             array_dlg: None,
             attedit: attedit::State::default(),
             bedit: bedit::State::default(),
+            block: blockdlg::State::default(),
             wblock: wblock::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: updates_ui::Runtime::default(),
@@ -1180,6 +1191,7 @@ impl CadApp {
         self.gpu_fault_tick(ctx);
         managers::plot_window_resume(self, ctx);
         hatchdlg::resume(self);
+        blockdlg::resume(self);
         wblock::resume(self);
         // What follows is frame work, once per layout frame or hidden tick.
         if ctx.current_pass_index() != 0 {
@@ -1392,6 +1404,9 @@ impl CadApp {
         chrome::title_and_toolbar(self, ui);
         if self.ui.in_window_menu {
             menus::menu_bar(self, ui);
+        }
+        if self.ui.show_home_bar && !self.session.docs.is_empty() && !self.ui.start_tab {
+            homebar::show(self, ui);
         }
         if self.ui.show_status_bar {
             chrome::status_bar(self, ui);

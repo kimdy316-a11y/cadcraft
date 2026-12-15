@@ -48,6 +48,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "attedit" => crate::attedit::dialog(app, ctx, &mut open),
         "bedit" => crate::bedit::dialog(app, ctx, &mut open),
         "authoring" => crate::bedit::authoring_dialog(app, ctx, &mut open),
+        "block" => crate::blockdlg::dialog(app, ctx, &mut open),
         "wblock" => crate::wblock::dialog(app, ctx, &mut open),
         o if o == "stylesmanager" || o.starts_with("stylesmanager:") => crate::plotstyles::dialog(app, ctx, o, &mut open),
         o if o == "options" || o.starts_with("options:") => crate::options::dialog(app, ctx, o, &mut open),
@@ -229,7 +230,7 @@ const LENGTH_TYPES: [(i64, &str); 5] = [(4, "Architectural"), (2, "Decimal"), (3
 /// AUNITS values.
 const ANGLE_TYPES: [(i64, &str); 5] = [(0, "Decimal Degrees"), (1, "Deg/Min/Sec"), (2, "Grads"), (3, "Radians"), (4, "Surveyor's Units")];
 /// INSUNITS names, indexed by value (DXF Reference, header group code 70).
-const INSERTION_UNITS: [&str; 25] = [
+pub(crate) const INSERTION_UNITS: [&str; 25] = [
     "Unitless",
     "Inches",
     "Feet",

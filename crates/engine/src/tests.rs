@@ -2297,3 +2297,32 @@ mod zoom_fit_overflow {
         assert!(s.doc().unwrap().views.is_empty());
     }
 }
+
+#[test]
+fn block_definition_behaviour_options() {
+    let mut s = Session::new();
+    let r = s.execute("line", &json!({"points": [[0, 0], [4, 0]]})).unwrap();
+    let h = r["handles"][0].as_str().unwrap().to_string();
+    let r = s
+        .execute("block", &json!({"name": "FIXED", "base": [1, 2, 3], "handles": [h], "units": 4, "scaleUniformly": true, "explodable": false}))
+        .unwrap();
+    let b = s.doc().unwrap().block("FIXED").unwrap().clone();
+    assert_eq!((b.units, b.scale_uniformly, b.explodable), (4, true, false));
+    assert!((b.base.z - 3.0).abs() < 1e-12);
+    // The converted reference cannot be exploded.
+    let ins = r["insert"].as_str().unwrap().to_string();
+    s.execute("explode", &json!({"handles": [ins.clone()]})).unwrap();
+    let ins = cadcraft_doc::Handle::parse_hex(&ins).unwrap();
+    assert!(s.doc().unwrap().entity(ins).is_some_and(|e| matches!(e.kind, EntityKind::Insert(_))));
+    // A uniformly scaled block ignores a different Y factor.
+    let r = s.execute("insert", &json!({"name": "FIXED", "at": [10, 0], "scale": [2, 5]})).unwrap();
+    let ih = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().or_else(|| r["insert"].as_str()).unwrap()).unwrap();
+    let Some(EntityKind::Insert(i)) = s.doc().unwrap().entity(ih).map(|e| e.kind.clone()) else { panic!("no insert") };
+    assert!((i.scale.y - i.scale.x).abs() < 1e-12);
+    // Defaults: explodable, not uniform, unitless; an annotative block always scales uniformly.
+    let r = s.execute("line", &json!({"points": [[0, 5], [4, 5]]})).unwrap();
+    let h = r["handles"][0].as_str().unwrap().to_string();
+    s.execute("block", &json!({"name": "ANNO", "base": [0, 0], "handles": [h], "annotative": true})).unwrap();
+    let b = s.doc().unwrap().block("ANNO").unwrap().clone();
+    assert!(b.explodable && b.scale_uniformly && b.units == 0);
+}

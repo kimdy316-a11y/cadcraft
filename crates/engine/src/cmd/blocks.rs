@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("block", "Make...", run_block)
             .menu(&["Draw", "Block", "Make..."])
             .alias(&["b", "bmake"])
-            .params("{name, base: [x,y], handles?, keep?: \"convert\"|\"retain\"|\"delete\" (default \"convert\"), description? (up to 255 characters, one line), annotative?}")
+            .params("{name, base: [x,y] | [x,y,z], handles?, keep?: \"convert\"|\"retain\"|\"delete\" (default \"convert\"), description? (up to 255 characters, one line), annotative?, units?: 0..24 (INSUNITS code, default 0 unitless), scaleUniformly?: bool (default false; true when annotative), explodable?: bool (default true)}")
             .interactive(|_| Ok(Box::new(BlockM::default()))),
         // -BLOCK erases the selected objects once the block is defined.
         CommandSpec::new("-block", "Create Block", run_dash_block)
@@ -314,6 +314,13 @@ fn insert_scaled(
     grid: Grid,
 ) -> Result<Handle> {
     let blk = s.doc()?.block(name).cloned().ok_or_else(|| EngineError::Other(format!("Block \"{name}\" not found.")))?;
+    // A block that scales uniformly takes the X factor on every axis (a mirror keeps its sign).
+    let scale = if blk.scale_uniformly {
+        let k = scale.x.abs();
+        Vec3::new(scale.x, k.copysign(scale.y), k.copysign(scale.z))
+    } else {
+        scale
+    };
     let mut ins = insert_entity(&blk, at, scale, rotation, base);
     grid.apply(&mut ins);
     let m = ins.transform(blk.base.xy());
@@ -351,9 +358,27 @@ fn run_block(s: &mut Session, p: &Value) -> Result<Value> {
     let keep = keep_param("block", p, Keep::Convert)?;
     let description = str_param(p, "description").unwrap_or("");
     description::check_text("block", description)?;
+    let units = match p.get("units") {
+        None | Some(Value::Null) => 0,
+        Some(v) => v.as_u64().and_then(|u| u8::try_from(u).ok()).filter(|u| *u <= 24).ok_or_else(|| bad("block", "`units` must be an INSUNITS code from 0 to 24"))?,
+    };
+    let annotative = bool_or(p, "annotative", false);
+    let base_z = p.get("base").and_then(|b| b.get(2)).and_then(Value::as_f64).filter(|z| z.is_finite()).unwrap_or(0.0);
     let r = make_block(s, &name, base, &hs, keep, description)?;
+    // The definition's behaviour: insertion units, uniform scaling (always for an annotative
+    // block, as in AutoCAD) and whether its references may be exploded.
+    {
+        let d = s.doc_mut()?;
+        if let Some(b) = d.blocks.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(&name)).map(|(_, b)| b) {
+            let b = Arc::make_mut(b);
+            b.units = units;
+            b.scale_uniformly = annotative || bool_or(p, "scaleUniformly", false);
+            b.explodable = bool_or(p, "explodable", true);
+            b.base.z = base_z;
+        }
+    }
     // An annotative block: its references (the converted selection too) are annotative.
-    if bool_or(p, "annotative", false) {
+    if annotative {
         let d = s.doc_mut()?;
         let cur = d.current_anno_scale();
         if let Some(b) = d.blocks.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(&name)).map(|(_, b)| b) {

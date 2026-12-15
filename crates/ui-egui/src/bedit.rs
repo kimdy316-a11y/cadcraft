@@ -110,6 +110,33 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     Some(Ok(Value::Null))
 }
 
+/// What a double-click on block reference `h` opens, as in AutoCAD: the attribute editor for a
+/// block with attributes that can be changed, REFEDIT for an external reference, otherwise this
+/// window with the block (a dynamic block's own name, not its anonymous copy's) already chosen.
+pub fn edit_reference(app: &mut CadApp, h: cadcraft_engine::doc::Handle) {
+    let Ok(st) = app.session.state() else { return };
+    let Some(EntityKind::Insert(ins)) = st.doc.entity(h).map(|e| e.kind.clone()) else { return };
+    let xref = st.doc.block(&ins.block).is_some_and(|b| b.xref_path.is_some());
+    let attributes = cadcraft_engine::attributes(&st.doc, h).iter().any(|a| a.editable);
+    let name = cadcraft_engine::doc::dynblock::reference(&st.doc, h).map_or(ins.block, |r| r.definition);
+    if xref {
+        app.start("refedit");
+        if let Err(e) = app.session.input(cadcraft_engine::Input::Pick(vec![h])) {
+            app.session.echo(e.to_string());
+        }
+        return;
+    }
+    if attributes {
+        app.session.set_selection(vec![h]);
+        if let Some(Err(e)) = crate::attedit::route(app, "eattedit", &Value::Null) {
+            app.session.echo(e);
+        }
+        return;
+    }
+    app.bedit = State { name, ..State::default() };
+    app.ui.dialog = Some("bedit".into());
+}
+
 /// The preview of block `name` in `d`, built once per drawing revision.
 fn preview(app: &mut CadApp, name: &str) -> Option<Arc<DisplayList>> {
     let st = app.session.state().ok()?;

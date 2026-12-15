@@ -537,6 +537,35 @@ fn fillet_polyline_json_and_command_line() {
 }
 
 #[test]
+fn fillet_first_and_last_segments_of_open_polyline_closes_it() {
+    // A square drawn with PL whose first and last segments overshoot the top-left corner.
+    let shape = json!([[0, 12], [0, 0], [10, 0], [10, 10], [-2, 10]]);
+    let area = |pl: &cadcraft_doc::LwPolyline| Polyline { vertices: pl.vertices.clone(), closed: true }.area().abs();
+
+    // Picked by clicking, radius 0: the overshoots go and the polyline closes at the corner.
+    let mut s = Session::new();
+    let p = pline(&mut s, shape.clone(), false);
+    s.cmdline("fillet r 0").unwrap();
+    s.cmdline("-1,10 0,11").unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    let pl = poly(&kind(&s, &p));
+    assert!(pl.closed);
+    assert_eq!(pl.vertices.len(), 4);
+    assert!((area(&pl) - 100.0).abs() < 1e-6);
+    assert!(pl.vertices.iter().any(|v| near(v.p, 0.0, 10.0)));
+
+    // With a radius, in either pick order, the corner is rounded inside the square.
+    for (p1, p2) in [([-1, 10], [0, 11]), ([0, 11], [-1, 10])] {
+        let mut s = Session::new();
+        let p = pline(&mut s, shape.clone(), false);
+        s.execute("fillet", &json!({"h1": p, "p1": p1, "h2": p, "p2": p2, "radius": 2})).unwrap();
+        let pl = poly(&kind(&s, &p));
+        assert!(pl.closed);
+        assert!((area(&pl) - (100.0 - 4.0 + std::f64::consts::PI)).abs() < 1e-6, "{}", area(&pl));
+    }
+}
+
+#[test]
 fn fillet_command_line_line_and_arc() {
     let mut s = Session::new();
     s.execute("line", &json!({"points": [[-10, 0], [10, 0]]})).unwrap();
