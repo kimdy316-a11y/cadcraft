@@ -84,6 +84,7 @@ pub mod title_bar;
 pub mod updates_ui;
 pub mod viewcube;
 pub mod vpscale;
+pub mod authoring;
 pub mod blockdlg;
 pub mod homebar;
 pub mod wblock;
@@ -123,6 +124,10 @@ pub struct UiState {
     /// existed turns it on, and the desktop app shows it on a first start.
     #[serde(default = "homebar::shown_by_default")]
     pub show_home_bar: bool,
+    /// The Block Authoring Palettes while the Block Editor is open ([`authoring`]); off in a new
+    /// `UiState` as the Home bar is, on for a saved workspace from before it and a first start.
+    #[serde(default = "homebar::shown_by_default")]
+    pub show_authoring: bool,
     pub show_file_tabs: bool,
     pub show_status_bar: bool,
     pub show_command_line: bool,
@@ -226,6 +231,7 @@ impl Default for UiState {
             show_palettes: true,
             show_toolbar: true,
             show_home_bar: false,
+            show_authoring: false,
             show_file_tabs: true,
             show_status_bar: true,
             show_command_line: true,
@@ -450,6 +456,8 @@ pub struct CadApp {
     pub bedit: bedit::State,
     /// The Block Definition dialog ([`blockdlg`]).
     pub block: blockdlg::State,
+    /// The Block Authoring Palettes ([`authoring`]).
+    pub authoring: authoring::State,
     /// The Write Block dialog ([`wblock`]).
     pub wblock: wblock::State,
     /// A file dialog shown with [`Services::start_pick`]: its answer, and what to do with it.
@@ -537,6 +545,7 @@ impl CadApp {
             attedit: attedit::State::default(),
             bedit: bedit::State::default(),
             block: blockdlg::State::default(),
+            authoring: authoring::State::default(),
             wblock: wblock::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: updates_ui::Runtime::default(),
@@ -1200,6 +1209,7 @@ impl CadApp {
         managers::plot_window_resume(self, ctx);
         hatchdlg::resume(self);
         blockdlg::resume(self);
+        authoring::tick(self);
         wblock::resume(self);
         // What follows is frame work, once per layout frame or hidden tick.
         if ctx.current_pass_index() != 0 {
@@ -1423,6 +1433,9 @@ impl CadApp {
             chrome::file_tabs(self, ui);
         }
         let has_doc = !self.session.docs.is_empty() && !self.ui.start_tab;
+        if has_doc && self.ui.show_authoring {
+            authoring::show(self, ui);
+        }
         if has_doc && !self.ui.show_toolsets {
             palettes::toolsets_strip(self, ui);
         }

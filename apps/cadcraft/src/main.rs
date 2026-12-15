@@ -762,6 +762,7 @@ fn main() -> eframe::Result {
             } else {
                 // A first start shows the Home bar; Window > Home Bar hides it.
                 app.ui.show_home_bar = true;
+                app.ui.show_authoring = true;
             }
             app.set_system_cursor_default(vars.system_cursor == Switch::On);
             // Native Wayland answers a clipboard request asynchronously; every other backend in the

@@ -141,6 +141,17 @@ pub(super) fn paint(app: &mut CadApp, ctx: &egui::Context, p: &egui::Painter, xf
                     if ui.button(crate::tl!("Close Block Editor")).clicked() {
                         action = Some(("bclose", true));
                     }
+                    ui.separator();
+                    if ui
+                        .selectable_label(app.ui.show_authoring, crate::tl!("Authoring Palettes"))
+                        .on_hover_text(crate::tl!("Show or hide the Block Authoring Palettes"))
+                        .clicked()
+                    {
+                        app.ui.show_authoring = !app.ui.show_authoring;
+                    }
+                    if ui.add_enabled(!current, egui::Button::new(crate::tl!("Attribute Definition"))).clicked() {
+                        action = Some(("attdef", true));
+                    }
                     if let Some(v) = &vis {
                         ui.separator();
                         // BVMODE: whether objects the state hides show dimmed (on) or not at all.
