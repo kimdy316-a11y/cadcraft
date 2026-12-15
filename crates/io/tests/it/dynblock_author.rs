@@ -165,7 +165,8 @@ fn the_graph_links_nodes_as_autocad_does() {
         (1, 0, 5, vec![-1, -1, 1, 4, -1]),
         (1, 0, 6, vec![-1, -1, 3, 6, -1]),
         (2, 4, 0, vec![2, -1, -1, -1, -1]),
-        (1, 0, 7, vec![-1, -1, 4, -1, -1]),
+        // The stretch action's edge carries its two deltas: 2 in AutoCAD 2018's own files.
+        (2, 0, 7, vec![-1, -1, 4, -1, -1]),
     ];
     assert_eq!(edges, want_edges);
     // The record's dictionary holds the graph and the purge preventer.

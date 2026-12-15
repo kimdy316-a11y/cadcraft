@@ -32,6 +32,7 @@ mod block_description;
 mod block_elements;
 mod block_keep;
 mod block_lookup;
+mod block_more_authoring;
 mod block_redefine;
 mod block_rotate_flip_authoring;
 mod blockreplace;

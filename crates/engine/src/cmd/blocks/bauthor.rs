@@ -138,10 +138,48 @@ fn run_bparameter(s: &mut Session, p: &Value) -> Result<Value> {
                 grips: grips_param("bparameter", p, 1, 1)?,
             }
         }
-        Some(other) if ["alignment", "base", "polar", "xy"].contains(&other) => {
-            return Err(bad("bparameter", format!("{other} parameters are not available yet")));
+        Some("polar") => {
+            let start = point_param(p, "start").ok_or_else(|| bad("bparameter", "`start` ([x, y]) is required"))?;
+            let end = point_param(p, "end").ok_or_else(|| bad("bparameter", "`end` ([x, y]) is required"))?;
+            let label_offset = point_param(p, "labelAt").map_or(0.0, |at| offset_of(start, end, at));
+            ParameterSpec::Polar {
+                base: to_block(start, base),
+                end: to_block(end, base),
+                label,
+                angle_label: str_param(p, "angleLabel").map(str::trim).filter(|l| !l.is_empty()).map(str::to_string),
+                label_offset,
+                grips: grips_param("bparameter", p, 2, 2)?,
+            }
         }
-        _ => return Err(bad("bparameter", "`type` is \"linear\", \"point\", \"rotation\", \"flip\", \"visibility\" or \"lookup\"")),
+        Some("xy") => {
+            let start = point_param(p, "start").ok_or_else(|| bad("bparameter", "`start` ([x, y]) is required"))?;
+            let end = point_param(p, "end").ok_or_else(|| bad("bparameter", "`end` ([x, y]) is required"))?;
+            let grips = grips_param("bparameter", p, 4, 1)?;
+            if grips == 3 {
+                return Err(bad("bparameter", "an XY parameter has 0, 1, 2 or 4 grips"));
+            }
+            let text = |k: &str| str_param(p, k).map(str::trim).filter(|l| !l.is_empty()).map(str::to_string);
+            ParameterSpec::Xy { base: to_block(start, base), end: to_block(end, base), x_label: text("xLabel"), y_label: text("yLabel"), grips }
+        }
+        Some("alignment") => {
+            let at = point_param(p, "base").ok_or_else(|| bad("bparameter", "`base` ([x, y]) is required"))?;
+            let end = point_param(p, "end").ok_or_else(|| bad("bparameter", "`end` ([x, y]: the alignment direction) is required"))?;
+            let perpendicular = match p.get("perpendicular") {
+                None | Some(Value::Null) => true,
+                Some(v) => v.as_bool().ok_or_else(|| bad("bparameter", "`perpendicular` is true or false"))?,
+            };
+            ParameterSpec::Alignment { base: to_block(at, base), end: to_block(end, base), perpendicular }
+        }
+        Some("base") | Some("basepoint") => {
+            let at = point_param(p, "at").ok_or_else(|| bad("bparameter", "`at` ([x, y]) is required"))?;
+            ParameterSpec::BasePoint { at: to_block(at, base) }
+        }
+        _ => {
+            return Err(bad(
+                "bparameter",
+                "`type` is \"point\", \"linear\", \"polar\", \"xy\", \"rotation\", \"alignment\", \"flip\", \"visibility\", \"lookup\" or \"base\"",
+            ));
+        }
     };
     let visibility = matches!(spec, ParameterSpec::Visibility { .. });
     let node = add_parameter(s.doc_mut()?, &block, &spec).map_err(|e| bad("bparameter", e))?;
@@ -161,10 +199,26 @@ enum Followed {
         node: i32,
         base: Vec2,
         end: Vec2,
+        /// How far the dimension line is drawn to the left of base → end.
+        offset: f64,
     },
     Point {
         node: i32,
         at: Vec2,
+        label_at: Vec2,
+    },
+    /// A polar parameter, drawn as a linear one is.
+    Polar {
+        node: i32,
+        base: Vec2,
+        end: Vec2,
+        offset: f64,
+    },
+    /// An XY parameter: the box from `base` to `end`.
+    Xy {
+        node: i32,
+        base: Vec2,
+        end: Vec2,
     },
     /// A lookup parameter (its action is its lookup table).
     Lookup {
@@ -182,6 +236,7 @@ enum Followed {
         node: i32,
         base: Vec2,
         end: Vec2,
+        label_at: Vec2,
     },
 }
 
@@ -192,7 +247,51 @@ impl Followed {
             | Followed::Point { node, .. }
             | Followed::Lookup { node, .. }
             | Followed::Rotation { node, .. }
+            | Followed::Polar { node, .. }
+            | Followed::Xy { node, .. }
             | Followed::Flip { node, .. } => *node,
+        }
+    }
+
+    /// A two-point parameter's base and end (linear, polar, XY).
+    fn two_points(&self) -> Option<(Vec2, Vec2)> {
+        match self {
+            Followed::Linear { base, end, .. } | Followed::Polar { base, end, .. } | Followed::Xy { base, end, .. } => Some((*base, *end)),
+            _ => None,
+        }
+    }
+
+    /// How far `p` is from what the Block Editor draws of the parameter: its points, its
+    /// dimension or reflection line, its grips and (counted at half the distance, as a label is
+    /// wider than a line) its label.
+    fn distance(&self, p: Vec2) -> f64 {
+        let label = |at: Vec2| (at - p).len() * 0.5;
+        match self {
+            Followed::Linear { base, end, offset, .. } | Followed::Polar { base, end, offset, .. } => {
+                let dir = (*end - *base).normalized();
+                let shift = Vec2::new(-dir.y, dir.x) * *offset;
+                let (da, db) = (*base + shift, *end + shift);
+                [
+                    segment_distance(*base, *end, p),
+                    segment_distance(da, db, p),
+                    segment_distance(*base, da, p),
+                    segment_distance(*end, db, p),
+                    label((da + db) * 0.5),
+                ]
+                .into_iter()
+                .fold(f64::INFINITY, f64::min)
+            }
+            Followed::Xy { base, end, .. } => {
+                let corner = Vec2::new(end.x, base.y);
+                [segment_distance(*base, corner, p), segment_distance(corner, *end, p), label((*base + corner) * 0.5), label((corner + *end) * 0.5), (Vec2::new(base.x, end.y) - p).len()]
+                    .into_iter()
+                    .fold(f64::INFINITY, f64::min)
+            }
+            Followed::Point { at, label_at, .. } => (*at - p).len().min(segment_distance(*at, *label_at, p)).min(label(*label_at)),
+            Followed::Lookup { at, .. } => (*at - p).len().min(label(*at)),
+            // On the circle the radius sweeps, its radius line, or the base point.
+            Followed::Rotation { base, end, .. } => ((p - *base).len() - (*end - *base).len()).abs().min(segment_distance(*base, *end, p)).min((p - *base).len()),
+            Followed::Flip { base, end, label_at, .. } => segment_distance(*base, *end, p).min(label(*label_at)),
         }
     }
 }
@@ -205,11 +304,15 @@ fn followable(d: &Drawing, block: &str, base: Vec2) -> Vec<Followed> {
     marks(d, block)
         .into_iter()
         .filter_map(|m| match m {
-            Mark::Linear { node, base: b, end, .. } => Some(Followed::Linear { node, base: b.xy() - base, end: end.xy() - base }),
-            Mark::Point { node, at, .. } => Some(Followed::Point { node, at: at.xy() - base }),
+            Mark::Linear { node, base: b, end, offset, .. } => Some(Followed::Linear { node, base: b.xy() - base, end: end.xy() - base, offset }),
+            Mark::Polar { node, base: b, end, offset, .. } => Some(Followed::Polar { node, base: b.xy() - base, end: end.xy() - base, offset }),
+            Mark::Xy { node, base: b, end, .. } => Some(Followed::Xy { node, base: b.xy() - base, end: end.xy() - base }),
+            Mark::Point { node, at, label_at, .. } => Some(Followed::Point { node, at: at.xy() - base, label_at: label_at.xy() - base }),
             Mark::List { node, at, .. } if lookups.contains(&node) => Some(Followed::Lookup { node, at: at.xy() - base }),
             Mark::Rotation { node, base: b, end, .. } => Some(Followed::Rotation { node, base: b.xy() - base, end: end.xy() - base }),
-            Mark::Flip { node, base: b, end, .. } => Some(Followed::Flip { node, base: b.xy() - base, end: end.xy() - base }),
+            Mark::Flip { node, base: b, end, label_at, .. } => {
+                Some(Followed::Flip { node, base: b.xy() - base, end: end.xy() - base, label_at: label_at.xy() - base })
+            }
             _ => None,
         })
         .collect()
@@ -232,7 +335,7 @@ fn parameter_named(d: &Drawing, block: &str, base: Vec2, v: &Value) -> Result<Fo
             m.as_ref()?
                 .parameters
                 .iter()
-                .find(|p| p.kind.label().is_some_and(|l| l.eq_ignore_ascii_case(t.trim())) || p.element.eq_ignore_ascii_case(t.trim()))
+                .find(|p| p.kind.labels().iter().any(|l| l.eq_ignore_ascii_case(t.trim())) || p.element.eq_ignore_ascii_case(t.trim()))
                 .map(|p| p.node)
         }),
         _ => None,
@@ -294,7 +397,18 @@ fn stretch_lists(d: &Drawing, handles: &[Handle], frame: &[Vec2]) -> (Vec<Handle
     (selection, vertices)
 }
 
-/// Add the action: `kind` "stretch" or "move" following `param` (at its `point`), on `handles`.
+/// What an array or polar stretch action takes besides its objects.
+#[derive(Clone, Debug, Default)]
+struct ActionOpts {
+    /// Array: the distance between columns, and rows (XY parameters; 0 for none).
+    column: f64,
+    row: f64,
+    /// Polar stretch: objects that only turn.
+    rotate_only: Vec<Handle>,
+}
+
+/// Add the action `kind` following `param` (at its `point`), on `handles`.
+#[allow(clippy::too_many_arguments)]
 fn add(
     s: &mut Session,
     param: &Followed,
@@ -303,6 +417,7 @@ fn add(
     handles: &[Handle],
     frame: Option<Vec<Vec2>>,
     at: Option<Vec2>,
+    opts: &ActionOpts,
 ) -> Result<Value> {
     let (block, base) = editing(s)?;
     if handles.len() > cadcraft_doc::dynblock::MAX_ACTION_ITEMS {
@@ -312,16 +427,16 @@ fn add(
     if !missing.is_empty() {
         return Err(bad("baction", format!("no such object in the block: {}", missing.join(", "))));
     }
-    let shown = match param {
-        Followed::Linear { base: b, end, .. } => {
-            if point == ParamPoint::Base {
-                *b
-            } else {
-                *end
-            }
-        }
-        Followed::Point { at, .. } | Followed::Lookup { at, .. } => *at,
-        Followed::Rotation { base: b, .. } | Followed::Flip { base: b, .. } => *b,
+    let shown = match (param.two_points(), param) {
+        (Some((b, e)), _) => match point {
+            ParamPoint::Base => b,
+            ParamPoint::End => e,
+            ParamPoint::BaseXEndY => Vec2::new(b.x, e.y),
+            ParamPoint::EndXBaseY => Vec2::new(e.x, b.y),
+        },
+        (None, Followed::Point { at, .. } | Followed::Lookup { at, .. }) => *at,
+        (None, Followed::Rotation { base: b, .. } | Followed::Flip { base: b, .. }) => *b,
+        (None, _) => Vec2::ZERO,
     };
     let at = to_block(at.unwrap_or(shown), base);
     match (param, kind) {
@@ -330,9 +445,13 @@ fn add(
         (_, "lookup") => return Err(bad("baction", "a lookup action needs a lookup parameter")),
         (Followed::Rotation { .. }, k) if k != "rotate" => return Err(bad("baction", "a rotation parameter's action is a rotate action")),
         (Followed::Flip { .. }, k) if k != "flip" => return Err(bad("baction", "a flip parameter's action is a flip action")),
-        (Followed::Linear { .. } | Followed::Point { .. }, "rotate" | "flip") => {
+        (Followed::Rotation { .. }, "rotate") | (Followed::Flip { .. }, "flip") => {}
+        (_, "rotate" | "flip") => {
             return Err(bad("baction", format!("a {kind} action needs a {} parameter", if kind == "rotate" { "rotation" } else { "flip" })));
         }
+        (Followed::Polar { .. }, "polarstretch") => {}
+        (_, "polarstretch") => return Err(bad("baction", "a polar stretch action needs a polar parameter")),
+        (Followed::Point { .. }, "scale" | "array") => return Err(bad("baction", format!("a point parameter can't have a {kind} action"))),
         _ => {}
     }
     let spec = match kind {
@@ -352,10 +471,26 @@ fn add(
         "lookup" => ActionSpec::Lookup { parameter: param.node(), at },
         "rotate" => ActionSpec::Rotate { parameter: param.node(), selection: handles.to_vec(), at },
         "flip" => ActionSpec::Flip { parameter: param.node(), selection: handles.to_vec(), at },
-        "array" | "scale" | "polarstretch" => {
-            return Err(bad("baction", format!("{kind} actions are not available yet")));
+        "scale" => ActionSpec::Scale { parameter: param.node(), selection: handles.to_vec(), at },
+        "array" => {
+            if !(opts.column.is_finite() && opts.column > 0.0) {
+                return Err(bad("baction", "an array needs `column`: the distance between columns, greater than zero"));
+            }
+            ActionSpec::Array { parameter: param.node(), selection: handles.to_vec(), column: opts.column, row: opts.row.max(0.0), at }
         }
-        _ => return Err(bad("baction", "`type` is \"stretch\", \"move\", \"rotate\", \"flip\" or \"lookup\"")),
+        "polarstretch" => {
+            let frame = frame.ok_or_else(|| bad("baction", "a polar stretch needs `frame` (two corners) or `polygon`"))?;
+            if frame.len() < 2 || frame.len() > cadcraft_doc::dynblock::MAX_ACTION_ITEMS || frame.iter().any(|p| !p.is_finite()) {
+                return Err(bad("baction", "`frame` needs two corners, `polygon` three or more points"));
+            }
+            let (selection, vertices) = stretch_lists(s.doc()?, handles, &frame);
+            if selection.is_empty() && opts.rotate_only.is_empty() {
+                return Err(bad("baction", "none of the objects is in the stretch frame"));
+            }
+            let frame = frame.iter().map(|p| *p + base).collect();
+            ActionSpec::PolarStretch { parameter: param.node(), point, frame, selection, vertices, rotate_only: opts.rotate_only.clone(), at }
+        }
+        _ => return Err(bad("baction", "`type` is \"move\", \"scale\", \"stretch\", \"polarstretch\", \"rotate\", \"flip\", \"array\" or \"lookup\"")),
     };
     let node = add_action(s.doc_mut()?, &block, &spec).map_err(|e| bad("baction", e))?;
     // Active in the visibility state the editor shows, as a parameter added there is.
@@ -377,11 +512,13 @@ fn run_baction(s: &mut Session, p: &Value) -> Result<Value> {
         (None, _) => return Err(bad("baction", "`type` is required")),
     };
     if kind == "lookup" {
-        return add(s, &param, &kind, ParamPoint::End, &[], None, point_param(p, "at"));
+        return add(s, &param, &kind, ParamPoint::End, &[], None, point_param(p, "at"), &ActionOpts::default());
     }
     let point = match str_param(p, "point").map(str::to_ascii_lowercase).as_deref() {
         None | Some("second") | Some("end") => ParamPoint::End,
         Some("start") | Some("base") => ParamPoint::Base,
+        Some("xcorner") | Some("endxbasey") => ParamPoint::EndXBaseY,
+        Some("ycorner") | Some("basexendy") => ParamPoint::BaseXEndY,
         Some(o) => return Err(bad("baction", format!("`point` is \"start\" or \"second\", not \"{o}\""))),
     };
     let handles: Vec<Handle> = match p.get("handles") {
@@ -401,7 +538,16 @@ fn run_baction(s: &mut Session, p: &Value) -> Result<Value> {
         (None, Some(_)) => return Err(bad("baction", "`polygon` needs three or more points")),
         (None, None) => None,
     };
-    add(s, &param, &kind, point, &handles, frame, point_param(p, "at"))
+    let number = |k: &str| p.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let rotate_only: Vec<Handle> = match p.get("rotateOnly") {
+        Some(Value::Array(a)) => {
+            a.iter().map(|v| handle_value(v).ok_or_else(|| bad("baction", format!("{v} is not an object handle")))).collect::<Result<_>>()?
+        }
+        Some(Value::Null) | None => Vec::new(),
+        Some(_) => return Err(bad("baction", "`rotateOnly` is an array of object handles")),
+    };
+    let opts = ActionOpts { column: number("column"), row: number("row"), rotate_only };
+    add(s, &param, &kind, point, &handles, frame, point_param(p, "at"), &opts)
 }
 
 /// Read keyword input: `text` (any case, an optional leading `_`) against `options`, each
@@ -468,6 +614,13 @@ enum PStage {
     RotAngle,
     RotBaseAngle,
     RotGrips,
+    /// An XY parameter's grips (after its two corners).
+    XyGrips,
+    /// An alignment parameter: its base point, then its direction (or its type).
+    AlignBase,
+    AlignDir,
+    /// A base point parameter's location.
+    BaseAt,
     /// A flip parameter: the reflection line's base and end, the label, grips.
     FlipBase,
     FlipEnd,
@@ -500,6 +653,13 @@ struct BparameterM {
     base_angle: f64,
     /// A flip parameter (`start`, `end` its reflection line).
     flip: bool,
+    /// A polar parameter (asked as a linear one is), an XY one, an alignment one and whether it
+    /// aligns perpendicular (else tangent), a base point one.
+    polar: bool,
+    xy: bool,
+    align: bool,
+    tangent: bool,
+    basept: bool,
 }
 
 const TYPES: &[(&str, &str)] = &[
@@ -518,7 +678,15 @@ const TYPES: &[(&str, &str)] = &[
 impl BparameterM {
     fn make(&self, s: &mut Session, grips: u8) -> Result<Step> {
         let label = self.label.clone();
-        let p = if self.rotation {
+        let p = if self.polar {
+            json!({ "type": "polar", "start": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "labelAt": [self.label_at.x, self.label_at.y], "label": label, "grips": grips })
+        } else if self.xy {
+            json!({ "type": "xy", "start": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "grips": grips })
+        } else if self.align {
+            json!({ "type": "alignment", "base": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "perpendicular": !self.tangent })
+        } else if self.basept {
+            json!({ "type": "base", "at": [self.start.x, self.start.y] })
+        } else if self.rotation {
             json!({ "type": "rotation", "base": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "baseAngle": self.base_angle.to_degrees(), "label": label, "grips": grips })
         } else if self.flip {
             json!({ "type": "flip", "base": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "labelAt": [self.label_at.x, self.label_at.y], "label": label, "grips": grips })
@@ -554,6 +722,11 @@ impl Interactive for BparameterM {
     fn prompt(&self, s: &Session) -> Prompt {
         match self.stage {
             PStage::Type => Prompt::new("Enter parameter type", KW).kw(&TYPES.iter().map(|(k, _)| *k).collect::<Vec<_>>()),
+            PStage::Start if self.polar || self.xy => Prompt::new("Specify base point", Accept::POINT).kw(&["Name", "Label", "Chain", "Description", "Palette"]),
+            PStage::XyGrips => Prompt::new("Enter number of grips", KW).kw(&["0", "1", "2", "4"]).default("1"),
+            PStage::AlignBase => Prompt::new("Specify base point of alignment", Accept::POINT),
+            PStage::AlignDir => Prompt::new("Specify alignment direction or alignment type", Accept::POINT).kw(&["Type"]).base(self.start),
+            PStage::BaseAt => Prompt::new("Specify parameter location", Accept::POINT),
             PStage::Start => Prompt::new("Specify start point", Accept::POINT)
                 .kw(&["Name", "Label", "Chain", "Description", "Base", "Palette", "Value set"])
                 .deferred(),
@@ -599,6 +772,10 @@ impl Interactive for BparameterM {
                     Some("Visibility") => (self.visibility, self.stage) = (true, PStage::Location),
                     Some("looKup") => (self.lookup, self.stage) = (true, PStage::Location),
                     Some("Rotation") => (self.rotation, self.stage) = (true, PStage::RotBase),
+                    Some("Polar") => (self.linear, self.polar, self.stage) = (true, true, PStage::Start),
+                    Some("Xy") => (self.xy, self.stage) = (true, PStage::Start),
+                    Some("Alignment") => (self.align, self.stage) = (true, PStage::AlignBase),
+                    Some("Base") => (self.basept, self.stage) = (true, PStage::BaseAt),
                     Some("Flip") => (self.flip, self.stage) = (true, PStage::FlipBase),
                     Some(other) => return Err(EngineError::Other(format!("{other} parameters are not available yet."))),
                     None => s.echo("Invalid option keyword."),
@@ -607,7 +784,7 @@ impl Interactive for BparameterM {
             PStage::Start | PStage::Location => match (&i, self.options(&i)) {
                 (Input::Point(p), _) => {
                     self.start = *p;
-                    self.stage = if self.linear {
+                    self.stage = if self.linear || self.xy {
                         PStage::End
                     } else if self.visibility || self.lookup {
                         PStage::VisibilityGrips
@@ -634,14 +811,17 @@ impl Interactive for BparameterM {
             },
             PStage::End => {
                 if let Input::Point(p) = i {
-                    if (p - self.start).len() <= 1e-9 {
+                    if self.xy && ((p.x - self.start.x).abs() <= 1e-9 || (p.y - self.start.y).abs() <= 1e-9) {
+                        s.echo("The corners must differ in X and in Y.");
+                    } else if (p - self.start).len() <= 1e-9 {
                         s.echo("The endpoint must differ from the start point.");
                     } else {
                         self.end = p;
-                        self.stage = PStage::LinearLabel;
+                        self.stage = if self.xy { PStage::XyGrips } else { PStage::LinearLabel };
                     }
                 }
             }
+            PStage::XyGrips | PStage::AlignBase | PStage::AlignDir | PStage::BaseAt => return self.turn_input(s, i),
             PStage::LinearLabel | PStage::PointLabel => {
                 if let Input::Point(p) = i {
                     self.label_at = p;
@@ -677,7 +857,7 @@ impl Interactive for BparameterM {
                     PStage::RotBase
                 } else if self.flip {
                     PStage::FlipBase
-                } else if self.linear {
+                } else if self.linear || self.xy {
                     PStage::Start
                 } else {
                     PStage::Location
@@ -710,15 +890,77 @@ impl Interactive for BparameterM {
         }
         Ok(Step::Continue)
     }
-    fn preview(&self, _s: &Session, cursor: Vec2) -> Vec<EntityKind> {
-        match self.stage {
-            PStage::End => vec![crate::cmd::helpers::line(self.start, cursor)],
-            PStage::LinearLabel => {
-                vec![crate::cmd::helpers::line(self.start, self.end), crate::cmd::helpers::line((self.start + self.end) * 0.5, cursor)]
+    /// What the parameter will look like where the cursor puts it, as AutoCAD shows it while it
+    /// is placed: a linear or polar parameter's dimension and label, a point's marker and label,
+    /// a rotation's circle and radius, a flip's reflection line, an XY box, an alignment line.
+    fn preview(&self, s: &Session, cursor: Vec2) -> Vec<EntityKind> {
+        use crate::cmd::helpers::{circle, line};
+        let h = (s.pixel_size() * 12.0).max(1e-9);
+        let label = |prefix: &str| self.label.clone().unwrap_or_else(|| next_name(s, prefix, true));
+        let text = |at: Vec2, value: String| EntityKind::Text(cadcraft_doc::Text {
+            insert: at.to3(0.0),
+            align_pt: None,
+            height: h,
+            value,
+            rotation: 0.0,
+            width_factor: 1.0,
+            oblique: 0.0,
+            style: "Standard".into(),
+            halign: Default::default(),
+            valign: Default::default(),
+            backwards: false,
+            upside_down: false,
+        });
+        // A dimension from `a` to `b`, its line `off` to the left, the label in the middle.
+        let dimension = |a: Vec2, b: Vec2, off: f64, name: String| {
+            let d = b - a;
+            if d.len() <= 1e-12 {
+                return Vec::new();
             }
-            PStage::PointLabel => vec![crate::cmd::helpers::line(self.start, cursor)],
-            PStage::RotRadius | PStage::FlipEnd | PStage::RotAngle | PStage::RotBaseAngle => vec![crate::cmd::helpers::line(self.start, cursor)],
-            PStage::FlipLabel => vec![crate::cmd::helpers::line(self.start, self.end), crate::cmd::helpers::line((self.start + self.end) * 0.5, cursor)],
+            let n = Vec2::new(-d.y, d.x).normalized() * off;
+            let (da, db) = (a + n, b + n);
+            vec![line(a, da), line(b, db), line(da, db), text((da + db) * 0.5 + n.normalized() * (h * 0.4), name)]
+        };
+        let marker = |at: Vec2| {
+            let r = h * 0.4;
+            vec![line(at + Vec2::new(-r, -r), at + Vec2::new(r, r)), line(at + Vec2::new(-r, r), at + Vec2::new(r, -r))]
+        };
+        match self.stage {
+            PStage::End if self.xy => {
+                let corner = Vec2::new(cursor.x, self.start.y);
+                vec![line(self.start, corner), line(corner, cursor), text((self.start + corner) * 0.5, label("X Distance")), text((corner + cursor) * 0.5, label("Y Distance"))]
+            }
+            PStage::End => dimension(self.start, cursor, h * 2.0, label("Distance")),
+            PStage::LinearLabel => dimension(self.start, self.end, offset_of(self.start, self.end, cursor), label("Distance")),
+            PStage::PointLabel => {
+                let mut v = marker(self.start);
+                v.extend([line(self.start, cursor), text(cursor, label("Position"))]);
+                v
+            }
+            PStage::Location | PStage::Start => {
+                let name = if self.visibility {
+                    label("Visibility")
+                } else if self.lookup {
+                    label("Lookup")
+                } else if self.linear || self.xy {
+                    return marker(cursor);
+                } else {
+                    label("Position")
+                };
+                let mut v = marker(cursor);
+                v.push(text(cursor + Vec2::new(h, 0.0), name));
+                v
+            }
+            PStage::RotBase | PStage::FlipBase | PStage::AlignBase | PStage::BaseAt => marker(cursor),
+            PStage::RotRadius => vec![circle(self.start, (cursor - self.start).len()), line(self.start, cursor), text(self.start, label("Angle"))],
+            PStage::RotAngle | PStage::RotBaseAngle => {
+                let r = (self.end - self.start).len();
+                let dir = (cursor - self.start).normalized();
+                vec![circle(self.start, r), line(self.start, self.start + dir * r), text(self.start, label("Angle"))]
+            }
+            PStage::FlipEnd => vec![line(self.start, cursor), text((self.start + cursor) * 0.5, label("Flip state"))],
+            PStage::FlipLabel => vec![line(self.start, self.end), line((self.start + self.end) * 0.5, cursor), text(cursor, label("Flip state"))],
+            PStage::AlignDir => vec![line(self.start, cursor), text(self.start, "Alignment".into())],
             _ => Vec::new(),
         }
     }
@@ -726,7 +968,7 @@ impl Interactive for BparameterM {
 
 
 impl BparameterM {
-    /// Input at a rotation or flip parameter's prompts.
+    /// Input at a rotation, flip, XY, alignment or base point parameter's own prompts.
     fn turn_input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         match self.stage {
             PStage::RotBase | PStage::FlipBase => match &i {
@@ -805,6 +1047,41 @@ impl BparameterM {
                     None => s.echo("Enter 0 to 1."),
                 }
             }
+            PStage::XyGrips => {
+                let grips = match &i {
+                    Input::Enter => Some(1),
+                    _ => text_of(&i).and_then(|t| t.trim().parse::<u8>().ok()).filter(|g| [0, 1, 2, 4].contains(g)),
+                };
+                match grips {
+                    Some(g) => return self.make(s, g),
+                    None => s.echo("Enter 0, 1, 2 or 4."),
+                }
+            }
+            PStage::AlignBase => {
+                if let Input::Point(p) = i {
+                    self.start = p;
+                    self.stage = PStage::AlignDir;
+                    s.echo(if self.tangent { "Alignment type = Tangent" } else { "Alignment type = Perpendicular" });
+                }
+            }
+            PStage::AlignDir => match &i {
+                Input::Point(p) if (*p - self.start).len() > 1e-9 => {
+                    self.end = *p;
+                    return self.make(s, 1);
+                }
+                _ => {
+                    if text_of(&i).and_then(|t| keyword(t, &[("Type", "T"), ("Perpendicular", "P"), ("Tangent", "T")])).is_some() {
+                        self.tangent = !self.tangent;
+                        s.echo(if self.tangent { "Alignment type = Tangent" } else { "Alignment type = Perpendicular" });
+                    }
+                }
+            },
+            PStage::BaseAt => {
+                if let Input::Point(p) = i {
+                    self.start = p;
+                    return self.make(s, 0);
+                }
+            }
             _ => {}
         }
         Ok(Step::Continue)
@@ -821,6 +1098,11 @@ enum AStage {
     Opposite,
     Polygon,
     Objects,
+    /// An array's distances between columns, then rows (XY).
+    Column,
+    Row,
+    /// A polar stretch's objects that only turn.
+    RotateOnly,
     Location,
 }
 
@@ -834,19 +1116,33 @@ struct BactionM {
     frame: Vec<Vec2>,
     select: SelectPhase,
     picked: Vec<Handle>,
+    opts: ActionOpts,
 }
 
 impl BactionM {
     /// After the parameter (and its action type): what the action asks next.
     fn after_type(&mut self) {
-        self.stage = match (&self.param, self.kind) {
-            (Some(Followed::Linear { .. }), _) => AStage::Point,
+        let two = self.param.as_ref().is_some_and(|p| p.two_points().is_some());
+        self.stage = match (two, self.kind) {
+            (true, "move" | "stretch" | "polarstretch") => AStage::Point,
             (_, "stretch") => AStage::Corner,
             _ => AStage::Objects,
         };
     }
     fn after_point(&mut self) {
-        self.stage = if self.kind == "stretch" { AStage::Corner } else { AStage::Objects };
+        self.stage = if matches!(self.kind, "stretch" | "polarstretch") { AStage::Corner } else { AStage::Objects };
+    }
+    /// The action types the chosen parameter offers: (keyword, shortcut, kind).
+    fn types(&self) -> &'static [(&'static str, &'static str, &'static str)] {
+        match self.param {
+            Some(Followed::Point { .. }) => &[("Move", "M", "move"), ("sTretch", "T", "stretch")],
+            Some(Followed::Rotation { .. }) => &[("Rotate", "R", "rotate")],
+            Some(Followed::Flip { .. }) => &[("Flip", "F", "flip")],
+            Some(Followed::Polar { .. }) => {
+                &[("Array", "A", "array"), ("Move", "M", "move"), ("Scale", "S", "scale"), ("sTretch", "T", "stretch"), ("Polar stretch", "P", "polarstretch")]
+            }
+            _ => &[("Array", "A", "array"), ("Move", "M", "move"), ("Scale", "S", "scale"), ("sTretch", "T", "stretch")],
+        }
     }
 }
 
@@ -857,15 +1153,22 @@ impl Interactive for BactionM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.stage {
             AStage::Parameter => Prompt::new("Select parameter", Accept::POINT),
-            AStage::Type => match self.param {
-                Some(Followed::Point { .. }) => Prompt::new("Enter action type", KW).kw(&["Move", "sTretch"]),
-                Some(Followed::Rotation { .. }) => Prompt::new("Enter action type", KW).kw(&["Rotate"]).default("Rotate"),
-                Some(Followed::Flip { .. }) => Prompt::new("Enter action type", KW).kw(&["Flip"]).default("Flip"),
-                _ => Prompt::new("Enter action type", KW).kw(&["Array", "Move", "Scale", "sTretch"]),
-            },
+            AStage::Type => {
+                let kws: Vec<&str> = self.types().iter().map(|t| t.0).collect();
+                let p = Prompt::new("Enter action type", KW).kw(&kws);
+                if kws.len() == 1 { p.default(kws[0]) } else { p }
+            }
+            AStage::Point if matches!(self.param, Some(Followed::Xy { .. })) => {
+                Prompt::new("Specify parameter point to associate with action or enter", Accept::POINT)
+                    .kw(&["sTart point", "Second point", "Xcorner", "Ycorner"])
+                    .default("Second")
+            }
             AStage::Point => Prompt::new("Specify parameter point to associate with action or enter", Accept::POINT)
                 .kw(&["sTart point", "Second point"])
                 .default("Second"),
+            AStage::Column => Prompt::new("Enter the distance between columns (|||)", Accept::POINT_OR_NUMBER),
+            AStage::Row => Prompt::new("Enter the distance between rows (---)", Accept::POINT_OR_NUMBER),
+            AStage::RotateOnly => self.select.prompt(),
             AStage::Corner => Prompt::new("Specify first corner of stretch frame", Accept::POINT).kw(&["CPolygon"]),
             AStage::Opposite => match self.frame.first() {
                 Some(c) => Prompt::new("Specify opposite corner", Accept::POINT).corner(*c),
@@ -877,7 +1180,7 @@ impl Interactive for BactionM {
                     .base_opt(self.frame.last().copied())
             }
             AStage::Objects => self.select.prompt(),
-            AStage::Location if matches!(self.kind, "lookup" | "rotate" | "flip") => Prompt::new("Specify action location", Accept::POINT),
+            AStage::Location if matches!(self.kind, "lookup" | "rotate" | "flip" | "scale" | "array") => Prompt::new("Specify action location", Accept::POINT),
             AStage::Location => Prompt::new("Specify action location", Accept::POINT).kw(&["Multiplier", "Offset"]),
         }
     }
@@ -891,15 +1194,7 @@ impl Interactive for BactionM {
                 let found = match &i {
                     Input::Point(p) => {
                         let reach = (s.pixel_size() * s.settings.pickbox.max(1.0) * 3.0).max(1e-9);
-                        let near = |f: &Followed| match f {
-                            Followed::Linear { base, end, .. } => segment_distance(*base, *end, *p),
-                            Followed::Point { at, .. } | Followed::Lookup { at, .. } => (*at - *p).len(),
-                            // On the circle the radius sweeps, its radius line, or the base point.
-                            Followed::Rotation { base, end, .. } => {
-                                ((*p - *base).len() - (*end - *base).len()).abs().min(segment_distance(*base, *end, *p)).min((*p - *base).len())
-                            }
-                            Followed::Flip { base, end, .. } => segment_distance(*base, *end, *p),
-                        };
+                        let near = |f: &Followed| f.distance(*p);
                         let list = followable(s.doc()?, &block, base);
                         list.into_iter().map(|f| (near(&f), f)).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, f)| f)
                     }
@@ -921,35 +1216,22 @@ impl Interactive for BactionM {
                         self.param = Some(f);
                         self.stage = AStage::Type;
                     }
-                    None => s.echo("No linear, point, rotation, flip or lookup parameter there."),
+                    None => s.echo("No parameter there."),
                 }
             }
             AStage::Type => {
-                // A rotation or flip parameter has one action; Enter takes it.
-                let only = match self.param {
-                    Some(Followed::Rotation { .. }) => Some("Rotate"),
-                    Some(Followed::Flip { .. }) => Some("Flip"),
-                    _ => None,
-                };
-                let t = match (&i, only) {
-                    (Input::Enter, Some(k)) => k,
+                // A parameter with one action type (rotation, flip): Enter takes it.
+                let types = self.types();
+                let t = match (&i, types) {
+                    (Input::Enter, [only]) => only.0,
                     _ => match text_of(&i) {
                         Some(t) => t,
                         None => return Ok(Step::Continue),
                     },
                 };
-                let opts: &[(&str, &str)] = match self.param {
-                    Some(Followed::Point { .. }) => &[("Move", "M"), ("sTretch", "T")],
-                    Some(Followed::Rotation { .. }) => &[("Rotate", "R")],
-                    Some(Followed::Flip { .. }) => &[("Flip", "F")],
-                    _ => &[("Array", "A"), ("Move", "M"), ("Scale", "S"), ("sTretch", "T")],
-                };
-                match keyword(t, opts) {
-                    Some("Move") => self.kind = "move",
-                    Some("sTretch") => self.kind = "stretch",
-                    Some("Rotate") => self.kind = "rotate",
-                    Some("Flip") => self.kind = "flip",
-                    Some(other) => return Err(EngineError::Other(format!("{other} actions are not available yet."))),
+                let opts: Vec<(&str, &str)> = types.iter().map(|(k, short, _)| (*k, *short)).collect();
+                match keyword(t, &opts).and_then(|k| types.iter().find(|ty| ty.0 == k)) {
+                    Some((_, _, kind)) => self.kind = kind,
                     None => {
                         s.echo("Invalid option keyword.");
                         return Ok(Step::Continue);
@@ -958,15 +1240,25 @@ impl Interactive for BactionM {
                 self.after_type();
             }
             AStage::Point => {
-                match (&i, &self.param) {
+                let xy = matches!(self.param, Some(Followed::Xy { .. }));
+                match (&i, self.param.as_ref().and_then(Followed::two_points)) {
                     (Input::Enter, _) => self.point = ParamPoint::End,
-                    (Input::Point(p), Some(Followed::Linear { base, end, .. })) => {
-                        self.point = if (*p - *base).len() < (*p - *end).len() { ParamPoint::Base } else { ParamPoint::End };
+                    (Input::Point(p), Some((base, end))) => {
+                        // The nearest of its points (an XY parameter's four corners).
+                        let mut points = vec![(ParamPoint::Base, base), (ParamPoint::End, end)];
+                        if xy {
+                            points.push((ParamPoint::BaseXEndY, Vec2::new(base.x, end.y)));
+                            points.push((ParamPoint::EndXBaseY, Vec2::new(end.x, base.y)));
+                        }
+                        self.point = points.into_iter().min_by(|a, b| (a.1 - *p).len().total_cmp(&(b.1 - *p).len())).map_or(ParamPoint::End, |q| q.0);
                     }
-                    _ => match text_of(&i)
-                        .and_then(|t| keyword(t, &[("sTart point", "T"), ("Second point", "S"), ("Start", "Start"), ("Second", "Second")]))
-                    {
+                    _ => match text_of(&i).and_then(|t| {
+                        keyword(t, &[("sTart point", "T"), ("Second point", "S"), ("Start", "Start"), ("Second", "Second"), ("Xcorner", "X"), ("Ycorner", "Y")])
+                    }) {
                         Some("sTart point" | "Start") => self.point = ParamPoint::Base,
+                        Some("Xcorner") if xy => self.point = ParamPoint::EndXBaseY,
+                        Some("Ycorner") if xy => self.point = ParamPoint::BaseXEndY,
+                        Some("Xcorner" | "Ycorner") => return Ok(Step::Continue),
                         Some(_) => self.point = ParamPoint::End,
                         None => return Ok(Step::Continue),
                     },
@@ -1010,14 +1302,49 @@ impl Interactive for BactionM {
                 SelOutcome::Empty => return Ok(Step::Done),
                 SelOutcome::Done(hs) => {
                     self.picked = hs;
+                    self.stage = match self.kind {
+                        "array" => AStage::Column,
+                        "polarstretch" => {
+                            self.select = SelectPhase::default();
+                            s.echo("Specify objects to rotate only");
+                            AStage::RotateOnly
+                        }
+                        _ => AStage::Location,
+                    };
+                }
+            },
+            AStage::RotateOnly => match self.select.feed(s, &i)? {
+                SelOutcome::More => {}
+                SelOutcome::Empty => self.stage = AStage::Location,
+                SelOutcome::Done(hs) => {
+                    self.opts.rotate_only = hs;
                     self.stage = AStage::Location;
                 }
             },
+            AStage::Column | AStage::Row => {
+                // A number, or a point: its distance from the parameter's base point.
+                let base = self.param.as_ref().and_then(Followed::two_points).map_or(Vec2::ZERO, |(b, _)| b);
+                let v = match &i {
+                    Input::Point(p) => Some((*p - base).len()),
+                    _ => text_of(&i).and_then(|t| number(t.trim())),
+                };
+                match v.filter(|v| v.is_finite() && *v > 0.0) {
+                    Some(v) if self.stage == AStage::Column => {
+                        self.opts.column = v;
+                        self.stage = if matches!(self.param, Some(Followed::Xy { .. })) { AStage::Row } else { AStage::Location };
+                    }
+                    Some(v) => {
+                        self.opts.row = v;
+                        self.stage = AStage::Location;
+                    }
+                    None => s.echo("Requires a distance greater than zero."),
+                }
+            }
             AStage::Location => match &i {
                 Input::Point(p) => {
                     let Some(param) = self.param.clone() else { return Ok(Step::Done) };
-                    let frame = (self.kind == "stretch").then(|| self.frame.clone());
-                    return add(s, &param, self.kind, self.point, &self.picked, frame, Some(*p)).map(|_| Step::Done);
+                    let frame = matches!(self.kind, "stretch" | "polarstretch").then(|| self.frame.clone());
+                    return add(s, &param, self.kind, self.point, &self.picked, frame, Some(*p), &self.opts).map(|_| Step::Done);
                 }
                 _ => {
                     if let Some(k) = text_of(&i).and_then(|t| keyword(t, &[("Multiplier", "M"), ("Offset", "O")])) {

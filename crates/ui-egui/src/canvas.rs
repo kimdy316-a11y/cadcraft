@@ -1569,7 +1569,7 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
 pub(crate) mod tests;
 
 /// The Block Editor's tint, base point and bar.
-mod blockedit;
+pub(crate) mod blockedit;
 /// The COMPARE overlay.
 mod compare;
 

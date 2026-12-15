@@ -1293,3 +1293,109 @@ menu	Modify	수정
 
 # ArtCraft feature naming
 	Additional Tools	추가 도구
+	(no visibility states)	(가시성 상태 없음)
+	Action Parameters	동작 매개변수
+	Actions	동작
+	Add a linear parameter (BPARAMETER)	선형 매개변수 추가 (BPARAMETER)
+	Add a move action (BACTION)	이동 동작 추가 (BACTION)
+	Add a point parameter (BPARAMETER)	점 매개변수 추가 (BPARAMETER)
+	Add a stretch action (BACTION)	신축 동작 추가 (BACTION)
+	Alignment	정렬
+	Allow exploding	분해 허용
+	An annotative block always scales uniformly	주석 블록은 항상 균일하게 축척됩니다
+	Annotation	주석
+	Annotative	주석
+	Authoring Palettes	작성 팔레트
+	Base point	기준점
+	Basepoint	기준점
+	Behavior	동작 방식
+	Block Authoring Palettes	블록 작성 팔레트
+	Block Definition	블록 정의
+	Block Table	블록 테이블
+	Block "{name}" defined.	블록 "{name}"을(를) 정의했습니다.
+	Block "{name}" is already defined. Redefine it?	블록 "{name}"이(가) 이미 정의되어 있습니다. 재정의하시겠습니까?
+	Block name	블록 이름
+	Block unit:	블록 단위:
+	Blocks in this drawing	이 도면의 블록
+	Close Block Editor	블록 편집기 닫기
+	Close the Block Editor (BCLOSE)	블록 편집기 닫기 (BCLOSE)
+	Constraints	구속조건
+	Convert to block	블록으로 변환
+	Copy Clip	클립보드로 복사
+	Create	작성
+	Define an attribute (ATTDEF)	속성 정의 (ATTDEF)
+	Do not redefine	재정의 안 함
+	Edit Attributes	속성 편집
+	Edit Block	블록 편집
+	Edit another block (BEDIT)	다른 블록 편집 (BEDIT)
+	Enter a block name.	블록 이름을 입력하십시오.
+	Flip	대칭
+	Flip Set	대칭 세트
+	Groups	그룹
+	Hide objects in this visibility state (BVHIDE)	이 가시성 상태에서 객체 숨기기 (BVHIDE)
+	Horizontal (constraint parameter)	수평 (구속조건 매개변수)
+	Hyperlink...	하이퍼링크...
+	Its references in the drawing will show the new definition.	도면의 참조가 새 정의로 바뀝니다.
+	Linear Array	선형 배열
+	Linear Move	선형 이동
+	Linear Move Pair	선형 이동 쌍
+	Linear Stretch	선형 신축
+	Linear Stretch Pair	선형 신축 쌍
+	Lookup	조회
+	Lookup Set	조회 세트
+	Make Invisible	숨기기
+	Make Visible	보이기
+	Manage	관리
+	Manage the visibility states (BVSTATE)	가시성 상태 관리 (BVSTATE)
+	Match block orientation to layout	배치에 블록 방향 일치
+	Name:	이름:
+	No objects selected	선택된 객체 없음
+	No objects selected. Select the objects for the block.	선택된 객체가 없습니다. 블록에 넣을 객체를 선택하십시오.
+	Not supported yet in this version	이 버전에서는 아직 지원하지 않습니다
+	Objects	객체
+	Objects are selected after OK	확인 후에 객체를 선택합니다
+	Open in block editor	블록 편집기에서 열기
+	Open/Save	열기/저장
+	Parameter Sets	매개변수 세트
+	Parameters	매개변수
+	Parameters and actions go on a block; the editor is open on the drawing itself.	매개변수와 동작은 블록에만 넣을 수 있습니다. 지금은 도면 자체를 편집하고 있습니다.
+	Pick point	점 선택
+	Pick the base point on the drawing	도면에서 기준점 선택
+	Point Move	점 이동
+	Polar	극좌표
+	Polar Move	극좌표 이동
+	Polar Move Pair	극좌표 이동 쌍
+	Polar Stretch	극좌표 신축
+	Polar Stretch Pair	극좌표 신축 쌍
+	Radial	반지름
+	Redefine block	블록 재정의
+	Retain	유지
+	Rotation Set	회전 세트
+	Save Block	블록 저장
+	Save Block As	다른 이름으로 블록 저장
+	Save the block (BSAVE)	블록 저장 (BSAVE)
+	Save the block under another name (BSAVEAS)	다른 이름으로 블록 저장 (BSAVEAS)
+	Scale uniformly	균일하게 축척
+	Select the objects on the drawing	도면에서 객체 선택
+	Settings	설정
+	Show objects in this visibility state (BVSHOW)	이 가시성 상태에서 객체 보이기 (BVSHOW)
+	Show or hide the Block Authoring Palettes	블록 작성 팔레트 표시/숨기기
+	Show the objects this visibility state hides, dimmed (BVMODE)	이 가시성 상태에서 숨긴 객체를 흐리게 표시 (BVMODE)
+	Specify On-screen	화면상에 지정
+	The Block Definition window was opened on another drawing; open it again.	블록 정의 창이 다른 도면에서 열렸습니다. 다시 여십시오.
+	The base point must be numbers.	기준점은 숫자여야 합니다.
+	The visibility state the editor shows	편집기에 표시할 가시성 상태
+	Unlock	잠금 해제
+	Unsaved changes	저장하지 않은 변경 사항
+	Utilities	유틸리티
+	Vertical (constraint parameter)	수직 (구속조건 매개변수)
+	Visibility	가시성
+	Visibility Mode	가시성 모드
+	Visibility Set	가시성 세트
+	Visibility States	가시성 상태
+	XY	XY
+	XY Array Box Set	XY 배열 상자 세트
+	XY Move	XY 이동
+	XY Move Box Set	XY 이동 상자 세트
+	XY Move Pair	XY 이동 쌍
+	XY Stretch Box Set	XY 신축 상자 세트

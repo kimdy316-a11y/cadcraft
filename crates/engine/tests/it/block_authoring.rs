@@ -189,21 +189,19 @@ fn bparameter_and_baction_ask_as_autocad_does() {
     assert_eq!(corners(&s, &i), [(5.0, 5.0), (17.0, 5.0), (17.0, 10.0), (5.0, 10.0)]);
 }
 
+/// Every parameter type and action type can be authored now; an action still needs its objects.
 #[test]
-fn types_not_available_yet_say_so() {
+fn every_type_is_available_and_actions_need_objects() {
     let mut s = Session::new();
     boxed(&mut s);
     s.execute("bedit", &json!({ "name": "Box" })).unwrap();
-    for t in ["polar", "xy", "base", "alignment"] {
-        let e = s.execute("bparameter", &json!({ "type": t, "start": [0, 0], "end": [1, 0] })).unwrap_err().to_string();
-        assert!(e.contains("not available yet"), "{t}: {e}");
-    }
     s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0] })).unwrap();
     let e = s.execute("baction", &json!({ "parameter": 1, "type": "scale", "handles": [] })).unwrap_err().to_string();
     assert!(e.contains("handles"), "{e}");
     let any = s.doc().unwrap().model.iter().next().unwrap().handle.hex();
-    let e = s.execute("baction", &json!({ "parameter": 1, "type": "scale", "handles": [any] })).unwrap_err().to_string();
-    assert!(e.contains("not available yet"), "{e}");
+    s.execute("baction", &json!({ "parameter": 1, "type": "scale", "handles": [any] })).unwrap();
+    let e = s.execute("bparameter", &json!({ "type": "nonsense", "start": [0, 0], "end": [1, 0] })).unwrap_err().to_string();
+    assert!(e.contains("`type`"), "{e}");
 }
 
 #[test]

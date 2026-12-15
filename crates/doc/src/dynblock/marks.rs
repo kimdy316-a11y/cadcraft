@@ -25,6 +25,12 @@ pub enum Mark {
     /// A flip parameter: its reflection line from `base` to `end`, its label at `label_at`, with
     /// a grip at `base` when it has one.
     Flip { node: i32, base: Vec3, end: Vec3, label_at: Vec3, label: String, grip: bool },
+    /// A polar parameter: drawn as a linear one is (a dimension from `base` to `end`, `offset`
+    /// to its left), its distance label in the middle.
+    Polar { node: i32, base: Vec3, end: Vec3, offset: f64, label: String, base_grip: bool, end_grip: bool },
+    /// An XY parameter: the box from `base` to `end`, its horizontal and vertical labels, and
+    /// which of its grips it has (base, end, base-X/end-Y, end-X/base-Y).
+    Xy { node: i32, base: Vec3, end: Vec3, x_label: String, y_label: String, grips: [bool; 4] },
     /// Another parameter: its name at `at`.
     Parameter { node: i32, at: Vec3, label: String },
     /// An action: a badge with its name at `at`.
@@ -39,6 +45,8 @@ impl Mark {
             | Mark::Point { node, .. }
             | Mark::List { node, .. }
             | Mark::Rotation { node, .. }
+            | Mark::Polar { node, .. }
+            | Mark::Xy { node, .. }
             | Mark::Flip { node, .. }
             | Mark::Parameter { node, .. } => Some(*node),
             Mark::Action { .. } => None,
@@ -71,9 +79,20 @@ pub fn marks(d: &Drawing, name: &str) -> Vec<Mark> {
                 let label_at = Cursor::new(section(&secs, "AcDbBlockFlipParameter")).point(1012);
                 Mark::Flip { node: p.node, base: *base, end: *end, label_at, label, grip: grip(0) }
             }
-            ParameterKind::Polar { base, .. } | ParameterKind::Xy { base, .. } | ParameterKind::Alignment { base, .. } => {
-                Mark::Parameter { node: p.node, at: *base, label }
+            ParameterKind::Polar { base, end, .. } => {
+                let mut c = Cursor::new(section(&secs, "AcDbBlockPolarParameter"));
+                c.next(308);
+                Mark::Polar { node: p.node, base: *base, end: *end, offset: c.real(140), label, base_grip: grip(0), end_grip: grip(1) }
             }
+            ParameterKind::Xy { base, end, x_label, y_label, .. } => Mark::Xy {
+                node: p.node,
+                base: *base,
+                end: *end,
+                x_label: x_label.clone(),
+                y_label: y_label.clone(),
+                grips: [grip(0), grip(1), grip(2), grip(3)],
+            },
+            ParameterKind::Alignment { base, .. } => Mark::Parameter { node: p.node, at: *base, label },
             ParameterKind::Visibility { at, .. } | ParameterKind::Lookup { at, .. } => Mark::List { node: p.node, at: *at, label, grip: grip(0) },
             ParameterKind::BasePoint { at } => Mark::Parameter { node: p.node, at: *at, label },
             ParameterKind::Other { .. } => continue,

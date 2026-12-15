@@ -105,44 +105,66 @@ const ROW_H: f32 = 24.0;
 const ICON_BTN: f32 = 24.0;
 const PAD: f32 = 6.0;
 
-fn small_width(cmds: &[Cmd]) -> f32 {
-    let longest = cmds.iter().map(|c| crate::i18n::t(c.2).chars().count()).max().unwrap_or(0) as f32;
-    SMALL_ICON + 10.0 + longest * 7.2
+/// How wide `text` is drawn at `size` points, in the interface's own fonts (Korean and Chinese
+/// glyphs are wider than Latin ones).
+fn text_w(ui: &egui::Ui, text: &str, size: f32) -> f32 {
+    ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(size), egui::Color32::WHITE).size().x
 }
 
-/// A large button is wide enough for its longest word, so a label only ever breaks between words.
-fn large_width(cmd: &Cmd) -> f32 {
-    let longest = crate::i18n::t(cmd.2).split_whitespace().map(|w| w.chars().count()).max().unwrap_or(0) as f32;
-    (longest * 7.4 + 12.0).max(LARGE_W)
+fn small_width(ui: &egui::Ui, labels: &[&str]) -> f32 {
+    let longest = labels.iter().map(|l| text_w(ui, crate::i18n::t(l), 13.0)).fold(0.0, f32::max);
+    SMALL_ICON + 14.0 + longest
 }
 
-fn item_width(item: &Item) -> f32 {
+/// A large button is wide enough for its longest word, so a label only ever breaks between words,
+/// and wider still when it would take more than two lines under the icon.
+fn large_width(ui: &egui::Ui, label: &str) -> f32 {
+    let text = crate::i18n::t(label);
+    let longest = text.split_whitespace().map(|w| text_w(ui, w, 12.0)).fold(0.0, f32::max);
+    let mut w = (longest + 12.0).max(LARGE_W);
+    let whole = text_w(ui, text, 12.0) + 12.0;
+    while w < whole {
+        let rows = ui.painter().layout(text.to_string(), FontId::proportional(12.0), egui::Color32::WHITE, w - 2.0).rows.len();
+        if rows <= 2 {
+            break;
+        }
+        w += 4.0;
+    }
+    w
+}
+
+fn item_width(ui: &egui::Ui, item: &Item) -> f32 {
     match item {
-        Large(c) => large_width(c),
-        Small(cmds) => small_width(cmds),
+        Large(c) => large_width(ui, c.2),
+        Small(cmds) => small_width(ui, &cmds.iter().map(|c| c.2).collect::<Vec<_>>()),
         Icons(_) => ICON_BTN + 4.0,
     }
 }
 
 /// The width a panel needs.
-pub fn panel_width(p: &Panel) -> f32 {
-    let items: f32 = p.items.iter().map(item_width).sum();
-    let names = crate::i18n::t(p.name).chars().count() as f32 * 7.5 + 20.0;
+pub fn panel_width(ui: &egui::Ui, p: &Panel) -> f32 {
+    let items: f32 = p.items.iter().map(|i| item_width(ui, i)).sum();
+    let names = text_w(ui, crate::i18n::t(p.name), 12.5) + 20.0;
     (items + PAD * (p.items.len() as f32 + 1.0)).max(names)
 }
 
-/// The Home bar, when shown and a drawing is open.
+/// The Home bar, when shown and a drawing is open; while the Block Editor is open, the Block
+/// Editor's own bar in its place, as AutoCAD's ribbon shows its Block Editor tab.
 pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
+    if crate::canvas::blockedit::editing(app).is_some() {
+        egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| editor_bar(app, ui));
+        return;
+    }
     let mut clicked: Option<&'static str> = None;
     egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
         let full = ui.max_rect();
-        let total: f32 = PANELS.iter().map(panel_width).sum();
+        let total: f32 = PANELS.iter().map(|p| panel_width(ui, p)).sum();
         egui::ScrollArea::horizontal().id_salt("home_bar_scroll").show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(vec2(total.max(full.width()), HEIGHT), Sense::hover());
             let mut x = area.left();
             for p in PANELS {
-                let w = panel_width(p);
+                let w = panel_width(ui, p);
                 let r = Rect::from_min_size(pos2(x, area.top()), vec2(w, HEIGHT));
                 if let Some(c) = panel(ui, p, r) {
                     clicked = Some(c);
@@ -156,19 +178,25 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 }
 
-/// One panel in `r`: its buttons, its name along the bottom and a divider on its right.
-fn panel(ui: &mut egui::Ui, p: &Panel, r: Rect) -> Option<&'static str> {
+/// A panel's frame in `r`: its name along the bottom and a divider on its right; the area left
+/// for its buttons.
+fn frame(ui: &egui::Ui, name: &str, r: Rect) -> Rect {
     let t = Tokens::get();
-    let painter = ui.painter().clone();
+    let painter = ui.painter();
     let title = Rect::from_min_max(pos2(r.left(), r.bottom() - TITLE_H), r.max);
     painter.rect_filled(title, 0.0, t.chrome_dark);
-    painter.text(title.center(), Align2::CENTER_CENTER, crate::i18n::t(p.name), FontId::proportional(12.5), t.text_dim);
+    painter.text(title.center(), Align2::CENTER_CENTER, crate::i18n::t(name), FontId::proportional(12.5), t.text_dim);
     painter.line_segment([pos2(r.right() - 0.5, r.top() + 4.0), pos2(r.right() - 0.5, r.bottom() - 4.0)], Stroke::new(1.0, t.border));
-    let body = Rect::from_min_max(r.min + vec2(0.0, 3.0), pos2(r.right(), title.top() - 2.0));
+    Rect::from_min_max(r.min + vec2(0.0, 3.0), pos2(r.right(), title.top() - 2.0))
+}
+
+/// One panel in `r`: its buttons, its name along the bottom and a divider on its right.
+fn panel(ui: &mut egui::Ui, p: &Panel, r: Rect) -> Option<&'static str> {
+    let body = frame(ui, p.name, r);
     let mut x = body.left() + PAD;
     let mut clicked = None;
     for item in p.items {
-        let w = item_width(item);
+        let w = item_width(ui, item);
         let col = Rect::from_min_size(pos2(x, body.top()), vec2(w, body.height()));
         let hit = match item {
             Large(c) => large(ui, *c, col),
@@ -230,6 +258,161 @@ fn column(ui: &mut egui::Ui, cmds: &[Cmd], col: Rect, labels: bool) -> Option<&'
         }
     }
     clicked
+}
+
+/// What a Block Editor bar button does.
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    /// Start a command as typed (its prompts follow).
+    Start(&'static str),
+    /// Run a command at once with no parameters.
+    Run(&'static str),
+    /// An authoring palette tool.
+    Tool(crate::authoring::Does),
+    ToggleAuthoring,
+    ToggleBvmode,
+    SetState(String),
+}
+
+/// A Block Editor bar button in `rect`, big (icon over label) or small (icon, label beside);
+/// dimmed and inert when not `enabled`, filled while `selected`. Whether it was clicked.
+#[allow(clippy::too_many_arguments)]
+fn tool(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, tip: &str, enabled: bool, selected: bool, big: bool) -> bool {
+    let t = Tokens::get();
+    let resp = ui.interact(rect, ui.scope_id().with(("editor", label)), if enabled { Sense::click() } else { Sense::hover() });
+    if selected {
+        ui.painter().rect_filled(rect, 3.0, t.tab_active);
+    } else if enabled && (resp.hovered() || resp.has_focus()) {
+        ui.painter().rect_filled(rect, 3.0, t.control_hover.gamma_multiply(0.6));
+    }
+    let text = crate::i18n::t(label);
+    let color = if enabled { t.text } else { t.text_dim.gamma_multiply(0.7) };
+    if big {
+        let ir = Rect::from_center_size(pos2(rect.center().x, rect.top() + 4.0 + LARGE_ICON / 2.0), vec2(LARGE_ICON, LARGE_ICON));
+        icons::paint(ui.painter(), ir, icon, !enabled);
+        let galley = ui.painter().layout(text.to_string(), FontId::proportional(12.0), color, rect.width() - 2.0);
+        ui.painter().galley(pos2(rect.center().x - galley.size().x / 2.0, ir.bottom() + 4.0), galley, color);
+    } else {
+        let ir = Rect::from_center_size(pos2(rect.left() + 3.0 + SMALL_ICON / 2.0, rect.center().y), vec2(SMALL_ICON, SMALL_ICON));
+        icons::paint(ui.painter(), ir, icon, !enabled);
+        ui.painter().text(pos2(ir.right() + 6.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(13.0), color);
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, text));
+    let resp = resp.on_hover_text(crate::i18n::t(tip));
+    enabled && resp.clicked()
+}
+
+/// The Block Editor's bar: Open/Save, Manage, Action Parameters, Visibility and Close, as
+/// AutoCAD's Block Editor tab arranges them.
+fn editor_bar(app: &mut CadApp, ui: &mut egui::Ui) {
+    let Some((name, unsaved)) = crate::canvas::blockedit::editing(app) else { return };
+    let t = Tokens::get();
+    let current = name == cadcraft_engine::blockedit::CURRENT_DRAWING;
+    let vis = crate::canvas::blockedit::states(app, ui.ctx());
+    let has_vis = vis.is_some();
+    let bvmode = app.session.settings.bvmode;
+    let full = ui.max_rect();
+    let mut act: Option<Act> = None;
+    let mut x = full.left();
+    let body_h = HEIGHT - TITLE_H - 5.0;
+    let big = |ui: &mut egui::Ui, x: &mut f32, icon: Icon, label: &str, tip: &str, enabled: bool, selected: bool, a: Act, act: &mut Option<Act>| {
+        let w = large_width(ui, label);
+        let r = Rect::from_min_size(pos2(*x, full.top() + 3.0), vec2(w, body_h));
+        if tool(ui, r, icon, label, tip, enabled, selected, true) {
+            *act = Some(a);
+        }
+        *x += w + PAD;
+    };
+    // The block being edited and whether it has changes not saved yet.
+    let label = if unsaved { format!("{name} \u{25cf}") } else { name.clone() };
+    let name_w = text_w(ui, &label, 13.0).max(text_w(ui, crate::i18n::t("Block Editor"), 12.5)) + 24.0;
+    let r = Rect::from_min_size(pos2(x, full.top()), vec2(name_w, HEIGHT));
+    let body = frame(ui, "Block Editor", r);
+    ui.painter().text(body.center(), Align2::CENTER_CENTER, &label, FontId::proportional(13.0), if unsaved { t.warn } else { t.accent });
+    x = r.right();
+    // Open/Save.
+    let start = x;
+    x += PAD;
+    big(ui, &mut x, Icon::BlockEdit, "Edit Block", "Edit another block (BEDIT)", true, false, Act::Start("bedit"), &mut act);
+    big(ui, &mut x, Icon::Save, "Save Block", "Save the block (BSAVE)", unsaved, false, Act::Run("bsave"), &mut act);
+    big(ui, &mut x, Icon::SaveAs, "Save Block As", "Save the block under another name (BSAVEAS)", !current, false, Act::Start("bsaveas"), &mut act);
+    frame(ui, "Open/Save", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
+    // Manage.
+    let start = x;
+    x += PAD;
+    big(ui, &mut x, Icon::Blocks, "Authoring Palettes", "Show or hide the Block Authoring Palettes", true, app.ui.show_authoring, Act::ToggleAuthoring, &mut act);
+    frame(ui, "Manage", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
+    // Action Parameters.
+    let start = x;
+    x += PAD;
+    use crate::authoring::Does;
+    big(ui, &mut x, Icon::Point, "Point", "Add a point parameter (BPARAMETER)", !current, false, Act::Tool(Does::Parameter("pOint")), &mut act);
+    big(ui, &mut x, Icon::DimLinear, "Linear", "Add a linear parameter (BPARAMETER)", !current, false, Act::Tool(Does::Parameter("Linear")), &mut act);
+    big(ui, &mut x, Icon::Move, "Move", "Add a move action (BACTION)", !current, false, Act::Tool(Does::Action("Move")), &mut act);
+    big(ui, &mut x, Icon::Stretch, "Stretch", "Add a stretch action (BACTION)", !current, false, Act::Tool(Does::Action("sTretch")), &mut act);
+    big(ui, &mut x, Icon::AttDef, "Attribute Definition", "Define an attribute (ATTDEF)", !current, false, Act::Start("attdef"), &mut act);
+    frame(ui, "Action Parameters", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
+    // Visibility.
+    let start = x;
+    x += PAD;
+    big(ui, &mut x, Icon::Bulb, "Visibility States", "Manage the visibility states (BVSTATE)", has_vis, false, Act::Start("bvstate"), &mut act);
+    let col_w = (small_width(ui, &["Make Visible"]) + small_width(ui, &["Make Invisible"])).max(small_width(ui, &["Visibility Mode"])).max(180.0);
+    // Three rows of 22 points fit the panel: the list, the two buttons, the mode.
+    let row_h = 22.0;
+    let combo = Rect::from_min_size(pos2(x, full.top() + 3.0), vec2(col_w, row_h));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(combo), |ui| {
+        ui.add_enabled_ui(has_vis, |ui| {
+            let shown = vis.as_ref().map_or_else(|| crate::i18n::t("(no visibility states)").to_string(), |v| v.current.clone());
+            let resp = egui::ComboBox::from_id_salt("block_editor_state").selected_text(shown).width(col_w - 4.0).show_ui(ui, |ui| {
+                if let Some(v) = &vis {
+                    for n in &v.names {
+                        if ui.selectable_label(*n == v.current, n.as_str()).clicked() && *n != v.current {
+                            act = Some(Act::SetState(n.clone()));
+                        }
+                    }
+                }
+            });
+            resp.response.on_hover_text(crate::tl!("The visibility state the editor shows"));
+        });
+    });
+    let rows: [(Icon, &str, &str, bool, Act); 3] = [
+        (Icon::Bulb, "Make Visible", "Show objects in this visibility state (BVSHOW)", false, Act::Start("bvshow")),
+        (Icon::BulbOff, "Make Invisible", "Hide objects in this visibility state (BVHIDE)", false, Act::Start("bvhide")),
+        (Icon::LayerIso, "Visibility Mode", "Show the objects this visibility state hides, dimmed (BVMODE)", bvmode, Act::ToggleBvmode),
+    ];
+    // Under the list: Make Visible and Make Invisible side by side, then Visibility Mode.
+    for (i, (icon, label, tip, selected, a)) in rows.into_iter().enumerate() {
+        let r = if i < 2 {
+            Rect::from_min_size(pos2(x + i as f32 * col_w / 2.0, combo.bottom() + 2.0), vec2(col_w / 2.0, row_h))
+        } else {
+            Rect::from_min_size(pos2(x, combo.bottom() + 4.0 + row_h), vec2(col_w, row_h))
+        };
+        if tool(ui, r, icon, label, tip, has_vis, selected, false) {
+            act = Some(a);
+        }
+    }
+    x += col_w + PAD;
+    frame(ui, "Visibility", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
+    // Close.
+    let start = x;
+    x += PAD;
+    big(ui, &mut x, Icon::Close, "Close Block Editor", "Close the Block Editor (BCLOSE)", true, false, Act::Start("bclose"), &mut act);
+    frame(ui, "Close", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
+    match act {
+        Some(Act::Start(c)) => app.start(c),
+        Some(Act::Run(c)) => {
+            let _ = app.run(c, serde_json::json!({}));
+        }
+        Some(Act::Tool(d)) => crate::authoring::run(app, d),
+        Some(Act::ToggleAuthoring) => app.ui.show_authoring = !app.ui.show_authoring,
+        Some(Act::ToggleBvmode) => {
+            let _ = app.run("setvar", serde_json::json!({ "name": "BVMODE", "value": i32::from(!bvmode) }));
+        }
+        Some(Act::SetState(n)) => {
+            let _ = app.run("bvstate", serde_json::json!({ "set": n }));
+        }
+        None => {}
+    }
 }
 
 #[cfg(test)]

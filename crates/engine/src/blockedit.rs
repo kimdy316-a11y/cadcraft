@@ -131,7 +131,7 @@ impl BlockEdit {
             match m {
                 Mark::Linear { base, end, .. } => (*base, *end) = (*base - off, *end - off),
                 Mark::Point { at, label_at, .. } => (*at, *label_at) = (*at - off, *label_at - off),
-                Mark::Rotation { base, end, .. } => (*base, *end) = (*base - off, *end - off),
+                Mark::Rotation { base, end, .. } | Mark::Polar { base, end, .. } | Mark::Xy { base, end, .. } => (*base, *end) = (*base - off, *end - off),
                 Mark::Flip { base, end, label_at, .. } => (*base, *end, *label_at) = (*base - off, *end - off, *label_at - off),
                 Mark::List { at, .. } | Mark::Parameter { at, .. } | Mark::Action { at, .. } => *at = *at - off,
             }

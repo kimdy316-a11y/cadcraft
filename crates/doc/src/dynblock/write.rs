@@ -51,6 +51,17 @@ pub enum ParameterSpec {
     /// Flipped or not (Flip state1) about the reflection line from `base` to `end`, its label at
     /// `label_at`; 0 or 1 grip (at `base`).
     Flip { base: Vec3, end: Vec3, label_at: Vec3, label: Option<String>, grips: u8 },
+    /// A distance and an angle (Distance1, Angle1) from `base` to `end`, the label
+    /// `label_offset` from the line; 0, 1 (end) or 2 grips.
+    Polar { base: Vec3, end: Vec3, label: Option<String>, angle_label: Option<String>, label_offset: f64, grips: u8 },
+    /// Horizontal and vertical distances (X Distance1, Y Distance1) from `base` to `end`; 0, 1
+    /// (end), 2 (base and end) or 4 grips (every corner).
+    Xy { base: Vec3, end: Vec3, x_label: Option<String>, y_label: Option<String>, grips: u8 },
+    /// Aligns references with other objects: from `base` towards `end`, perpendicular or
+    /// tangent; one grip, at `base`.
+    Alignment { base: Vec3, end: Vec3, perpendicular: bool },
+    /// The block's base point for its references, at `at`. A block has one at most.
+    BasePoint { at: Vec3 },
 }
 
 /// What a grip is: a linear parameter's (pointing along `Vec3`), a point's, or a visibility or
@@ -62,6 +73,7 @@ enum GripKind {
     Visibility,
     Lookup,
     Rotation,
+    Polar,
 }
 
 impl GripKind {
@@ -70,7 +82,7 @@ impl GripKind {
     }
     /// The grip's `280`: 1 on linear and XY grips, 0 on the others (AutoCAD 2018's own files).
     fn flag(self) -> i32 {
-        i32::from(matches!(self, GripKind::Linear(_) | GripKind::Xy))
+        i32::from(matches!(self, GripKind::Linear(_) | GripKind::Xy | GripKind::Polar))
     }
 }
 
@@ -80,6 +92,10 @@ pub enum ParamPoint {
     Base,
     #[default]
     End,
+    /// An XY parameter's corner at the base's X and the end's Y.
+    BaseXEndY,
+    /// An XY parameter's corner at the end's X and the base's Y.
+    EndXBaseY,
 }
 
 /// An action to add, following the parameter with graph id `parameter`.
@@ -97,6 +113,14 @@ pub enum ActionSpec {
     Rotate { parameter: i32, selection: Vec<Handle>, at: Vec3 },
     /// Mirrors the selected objects about the flip parameter's reflection line.
     Flip { parameter: i32, selection: Vec<Handle>, at: Vec3 },
+    /// Scales the selected objects about the parameter's base point as its distance changes.
+    Scale { parameter: i32, selection: Vec<Handle>, at: Vec3 },
+    /// Repeats the selected objects as the distance grows: columns `column` apart (and rows
+    /// `row` apart for an XY parameter).
+    Array { parameter: i32, selection: Vec<Handle>, column: f64, row: f64, at: Vec3 },
+    /// A polar parameter's stretch: moves the listed vertices inside `frame` with its end (or
+    /// base) and turns the other selected objects; `rotate_only` objects only turn.
+    PolarStretch { parameter: i32, point: ParamPoint, frame: Vec<Vec2>, selection: Vec<Handle>, vertices: Vec<(Handle, Vec<i32>)>, rotate_only: Vec<Handle>, at: Vec3 },
 }
 
 /// One node of the evaluation graph: its index, flags, graph id, object and the first and last
@@ -110,7 +134,9 @@ pub(super) struct Node {
     pub(super) links: [i32; 4],
 }
 
-/// One edge: its index, flags, kind (1 from a parameter, 2 from a grip; between a lookup action
+/// One edge: its index, flags, kind (how many values it carries: 1 from a parameter to a grip's
+/// location component, 2 from a grip, and from a parameter to an action as many as the action
+/// reads: move and stretch 2, rotate 3, flip and array 4, scale 5, polar stretch 6; between a lookup action
 /// and a parameter, how many of the parameter's values the table has), the nodes it joins
 /// (indices) and its neighbours in their lists: previous and next incoming of `to`, previous and
 /// next outgoing of `from`, then the edge running the other way between the same nodes (a lookup
@@ -428,6 +454,11 @@ impl<'a> Author<'a> {
                 self.class("BLOCKLOOKUPGRIP", "AcDbBlockLookupGrip");
                 "BLOCKLOOKUPGRIP"
             }
+            GripKind::Polar => {
+                tags.push(tag(100, "AcDbBlockPolarGrip"));
+                self.class("BLOCKPOLARGRIP", "AcDbBlockPolarGrip");
+                "BLOCKPOLARGRIP"
+            }
             GripKind::Rotation => {
                 tags.push(tag(100, "AcDbBlockRotationGrip"));
                 self.class("BLOCKROTATIONGRIP", "AcDbBlockRotationGrip");
@@ -486,6 +517,47 @@ impl<'a> Author<'a> {
         gid
     }
 
+    /// An XY parameter's corner grip at `at`, its components `names` (the end's valued unset as
+    /// AutoCAD writes them).
+    fn xy_corner(&mut self, param: i32, at: Vec3, name: &str, names: [&str; 2]) -> i32 {
+        let gid = self.grip(param, at, name, names, 0.0, GripKind::Xy);
+        // A component of the end point starts unset.
+        for n in self.new.iter_mut().filter(|o| o.kind == "BLOCKGRIPLOCATIONCOMPONENT") {
+            let is_mine = n.tags.iter().any(|t| t.code == 90 && t.value.trim().parse::<i32>().is_ok_and(|v| v == gid + 1 || v == gid + 2));
+            let is_end = n.tags.iter().any(|t| t.code == 300 && t.value.starts_with("UpdatedEnd"));
+            if is_mine && is_end
+                && let Some(t) = n.tags.iter_mut().find(|t| t.code == 140)
+            {
+                *t = real(140, UNSET);
+            }
+        }
+        gid
+    }
+
+    /// An alignment parameter's grip at `at` (its base point), pointing along `dir`, as AutoCAD
+    /// 2018 writes it: linked to the parameter before its two location components.
+    fn alignment_grip(&mut self, param: i32, at: Vec3, dir: Vec3) -> i32 {
+        let (gh, gid) = (self.d.new_handle(), self.graph.next_id());
+        let (xid, yid) = (gid.saturating_add(1), gid.saturating_add(2));
+        let mut tags = element_head(gh, self.graph.handle, gid, "Grip", 0);
+        tags.extend([tag(100, "AcDbBlockGrip"), tag(91, xid), tag(92, yid)]);
+        point(&mut tags, 1010, at);
+        tags.extend([tag(280, 1), tag(93, -1), tag(100, "AcDbBlockAlignmentGrip"), real(140, dir.x), real(141, dir.y), real(142, dir.z)]);
+        let grip = self.node("BLOCKALIGNMENTGRIP", gh, gid, tags);
+        self.class("BLOCKALIGNMENTGRIP", "AcDbBlockAlignmentGrip");
+        self.class("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr");
+        self.graph.link(grip, param, 1);
+        let owner = self.graph.nodes.iter().find(|n| n.index == param).map_or(0, |n| n.id);
+        for (id, name) in [(xid, "UpdatedBaseX"), (yid, "UpdatedBaseY")] {
+            let h = self.d.new_handle();
+            let mut tags = node_head(h, self.graph.handle, id);
+            tags.extend([tag(1, ""), tag(70, 40), real(140, 0.0), tag(100, "AcDbBlockGripExpr"), tag(91, owner), tag(300, name)]);
+            let c = self.node("BLOCKGRIPLOCATIONCOMPONENT", h, id, tags);
+            self.graph.link(param, c, 1);
+        }
+        gid
+    }
+
     /// An element name not used in the block yet: `base`, else `base` and the lowest free number.
     fn element_name(&self, base: &str) -> String {
         if self.name_free(base) { base.to_string() } else { self.numbered_name(base) }
@@ -533,7 +605,7 @@ pub(super) fn guid(name: &str, graph: Handle) -> String {
 /// A property name not used by the block's parameters yet: `prefix` and the lowest number from 1.
 fn free_label(d: &Drawing, record: &str, prefix: &str) -> String {
     let used: Vec<String> =
-        dynamic_block(d, record).map(|m| m.parameters.iter().flat_map(|p| p.kind.label().map(str::to_string)).collect()).unwrap_or_default();
+        dynamic_block(d, record).map(|m| m.parameters.iter().flat_map(|p| p.kind.labels().into_iter().map(str::to_string)).collect()).unwrap_or_default();
     (1..).map(|i| format!("{prefix}{i}")).find(|n| !used.iter().any(|u| u.eq_ignore_ascii_case(n))).unwrap_or_else(|| format!("{prefix}1"))
 }
 
@@ -661,78 +733,12 @@ pub fn add_parameter(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Resul
             a.finish();
             Ok(id)
         }
-        ParameterSpec::Rotation { base, end, base_angle, label, grips } => {
-            if !finite(*base) || !finite(*end) || !finite(*end - *base) || !base_angle.is_finite() {
-                return Err("Invalid point.".into());
-            }
-            let radius = (*end - *base).len();
-            if radius <= 1e-9 {
-                return Err("The radius must be greater than zero.".into());
-            }
-            if *grips > 1 {
-                return Err("A rotation parameter has 0 or 1 grip.".into());
-            }
-            let record = name.trim().to_ascii_uppercase();
-            let label = label.clone().unwrap_or_else(|| free_label(d, &record, "Angle"));
-            let mut a = Author::open(d, name)?;
-            let element = a.element_name("Rotation");
-            let (h, id) = (a.d.new_handle(), a.graph.next_id());
-            let param = a.graph.add_node(id, h);
-            let first_grip = a.new.len();
-            let grip = if *grips == 1 { a.grip(param, *end, "Grip", ["UpdatedEndX", "UpdatedEndY"], UNSET, GripKind::Rotation) } else { 0 };
-            let mut tags = element_head(h, a.graph.handle, id, &element, if *grips == 1 { 0 } else { 1 });
-            tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
-            point(&mut tags, 1010, *base);
-            point(&mut tags, 1011, *end);
-            // The grip sits on the end point: the end's connections only.
-            tags.extend([tag(170, 4), tag(91, 0), tag(91, grip), tag(91, 0), tag(91, 0), tag(171, 0), tag(172, 0)]);
-            if grip == 0 {
-                tags.extend([tag(173, 0), tag(174, 0)]);
-            } else {
-                tags.extend([tag(173, 1), tag(94, grip), tag(303, "DisplacementX"), tag(174, 1), tag(95, grip), tag(304, "DisplacementY")]);
-            }
-            tags.extend([tag(177, 0), tag(100, "AcDbBlockRotationParameter"), tag(305, &label), tag(306, "")]);
-            // Where the angle is measured from: a point at the base angle, the radius out.
-            let from = *base + Vec3::new(base_angle.cos() * radius, base_angle.sin() * radius, 0.0);
-            point(&mut tags, 1011, from);
-            tags.extend([real(140, 0.0), tag(307, ""), tag(96, 3), real(141, 0.0), real(142, std::f64::consts::TAU), real(143, 0.0), tag(175, 0)]);
-            a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKROTATIONPARAMETER".into(), tags });
-            a.class("BLOCKROTATIONPARAMETER", "AcDbBlockRotationParameter");
-            a.finish();
-            Ok(id)
-        }
-        ParameterSpec::Flip { base, end, label_at, label, grips } => {
-            if !finite(*base) || !finite(*end) || !finite(*end - *base) || !finite(*label_at) {
-                return Err("Invalid point.".into());
-            }
-            if (*end - *base).len() <= 1e-9 {
-                return Err("The endpoint must differ from the base point.".into());
-            }
-            if *grips > 1 {
-                return Err("A flip parameter has 0 or 1 grip.".into());
-            }
-            let record = name.trim().to_ascii_uppercase();
-            let label = label.clone().unwrap_or_else(|| free_label(d, &record, "Flip state"));
-            let mut a = Author::open(d, name)?;
-            let element = a.element_name("Flip");
-            let (h, id) = (a.d.new_handle(), a.graph.next_id());
-            let param = a.graph.add_node(id, h);
-            let first_grip = a.new.len();
-            let grip = if *grips == 1 { a.flip_grip(param, *base, *end - *base) } else { 0 };
-            let mut tags = element_head(h, a.graph.handle, id, &element, if *grips == 1 { 0 } else { 1 });
-            tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
-            point(&mut tags, 1010, *base);
-            point(&mut tags, 1011, *end);
-            tags.extend([tag(170, 4), tag(91, grip), tag(91, 0), tag(91, 0), tag(91, 0)]);
-            tags.extend([tag(171, 0), tag(172, 0), tag(173, 0), tag(174, 0), tag(177, 0)]);
-            tags.extend([tag(100, "AcDbBlockFlipParameter"), tag(305, &label), tag(306, ""), tag(307, "Not flipped"), tag(308, "Flipped")]);
-            point(&mut tags, 1012, *label_at);
-            tags.extend([tag(309, "UpdatedFlip"), tag(96, grip)]);
-            a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKFLIPPARAMETER".into(), tags });
-            a.class("BLOCKFLIPPARAMETER", "AcDbBlockFlipParameter");
-            a.finish();
-            Ok(id)
-        }
+        ParameterSpec::Rotation { .. } => add_rotation(d, name, spec),
+        ParameterSpec::Flip { .. } => add_flip(d, name, spec),
+        ParameterSpec::Polar { .. } => add_polar(d, name, spec),
+        ParameterSpec::Xy { .. } => add_xy(d, name, spec),
+        ParameterSpec::Alignment { .. } => add_alignment(d, name, spec),
+        ParameterSpec::BasePoint { .. } => add_base_point(d, name, spec),
         ParameterSpec::Lookup { at, label, name: element, description, show, grips } => {
             if !finite(*at) {
                 return Err("Invalid point.".into());
@@ -764,6 +770,244 @@ pub fn add_parameter(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Resul
             Ok(id)
         }
     }
+}
+
+
+/// [`add_parameter`] for one parameter type.
+fn add_rotation(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
+    let ParameterSpec::Rotation { base, end, base_angle, label, grips } = spec else { return Err("Not a rotation parameter.".into()) };
+    if !finite(*base) || !finite(*end) || !finite(*end - *base) || !base_angle.is_finite() {
+        return Err("Invalid point.".into());
+    }
+    let radius = (*end - *base).len();
+    if radius <= 1e-9 {
+        return Err("The radius must be greater than zero.".into());
+    }
+    if *grips > 1 {
+        return Err("A rotation parameter has 0 or 1 grip.".into());
+    }
+    let record = name.trim().to_ascii_uppercase();
+    let label = label.clone().unwrap_or_else(|| free_label(d, &record, "Angle"));
+    let mut a = Author::open(d, name)?;
+    let element = a.element_name("Rotation");
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let param = a.graph.add_node(id, h);
+    let first_grip = a.new.len();
+    let grip = if *grips == 1 { a.grip(param, *end, "Grip", ["UpdatedEndX", "UpdatedEndY"], UNSET, GripKind::Rotation) } else { 0 };
+    let mut tags = element_head(h, a.graph.handle, id, &element, if *grips == 1 { 0 } else { 1 });
+    tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
+    point(&mut tags, 1010, *base);
+    point(&mut tags, 1011, *end);
+    // The grip sits on the end point: the end's connections only.
+    tags.extend([tag(170, 4), tag(91, 0), tag(91, grip), tag(91, 0), tag(91, 0), tag(171, 0), tag(172, 0)]);
+    if grip == 0 {
+        tags.extend([tag(173, 0), tag(174, 0)]);
+    } else {
+        tags.extend([tag(173, 1), tag(94, grip), tag(303, "DisplacementX"), tag(174, 1), tag(95, grip), tag(304, "DisplacementY")]);
+    }
+    tags.extend([tag(177, 0), tag(100, "AcDbBlockRotationParameter"), tag(305, &label), tag(306, "")]);
+    // Where the angle is measured from: a point at the base angle, the radius out.
+    let from = *base + Vec3::new(base_angle.cos() * radius, base_angle.sin() * radius, 0.0);
+    point(&mut tags, 1011, from);
+    tags.extend([real(140, 0.0), tag(307, ""), tag(96, 3), real(141, 0.0), real(142, std::f64::consts::TAU), real(143, 0.0), tag(175, 0)]);
+    a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKROTATIONPARAMETER".into(), tags });
+    a.class("BLOCKROTATIONPARAMETER", "AcDbBlockRotationParameter");
+    a.finish();
+    Ok(id)
+}
+
+/// [`add_parameter`] for one parameter type.
+fn add_flip(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
+    let ParameterSpec::Flip { base, end, label_at, label, grips } = spec else { return Err("Not a flip parameter.".into()) };
+    if !finite(*base) || !finite(*end) || !finite(*end - *base) || !finite(*label_at) {
+        return Err("Invalid point.".into());
+    }
+    if (*end - *base).len() <= 1e-9 {
+        return Err("The endpoint must differ from the base point.".into());
+    }
+    if *grips > 1 {
+        return Err("A flip parameter has 0 or 1 grip.".into());
+    }
+    let record = name.trim().to_ascii_uppercase();
+    let label = label.clone().unwrap_or_else(|| free_label(d, &record, "Flip state"));
+    let mut a = Author::open(d, name)?;
+    let element = a.element_name("Flip");
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let param = a.graph.add_node(id, h);
+    let first_grip = a.new.len();
+    let grip = if *grips == 1 { a.flip_grip(param, *base, *end - *base) } else { 0 };
+    let mut tags = element_head(h, a.graph.handle, id, &element, if *grips == 1 { 0 } else { 1 });
+    tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
+    point(&mut tags, 1010, *base);
+    point(&mut tags, 1011, *end);
+    tags.extend([tag(170, 4), tag(91, grip), tag(91, 0), tag(91, 0), tag(91, 0)]);
+    tags.extend([tag(171, 0), tag(172, 0), tag(173, 0), tag(174, 0), tag(177, 0)]);
+    tags.extend([tag(100, "AcDbBlockFlipParameter"), tag(305, &label), tag(306, ""), tag(307, "Not flipped"), tag(308, "Flipped")]);
+    point(&mut tags, 1012, *label_at);
+    tags.extend([tag(309, "UpdatedFlip"), tag(96, grip)]);
+    a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKFLIPPARAMETER".into(), tags });
+    a.class("BLOCKFLIPPARAMETER", "AcDbBlockFlipParameter");
+    a.finish();
+    Ok(id)
+}
+
+/// [`add_parameter`] for one parameter type.
+fn add_polar(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
+    let ParameterSpec::Polar { base, end, label, angle_label, label_offset, grips } = spec else { return Err("Not a polar parameter.".into()) };
+    if !finite(*base) || !finite(*end) || !finite(*end - *base) || !label_offset.is_finite() {
+        return Err("Invalid point.".into());
+    }
+    if (*end - *base).len() <= 1e-9 {
+        return Err("The endpoint must differ from the base point.".into());
+    }
+    if *grips > 2 {
+        return Err("A polar parameter has 0, 1 or 2 grips.".into());
+    }
+    let record = name.trim().to_ascii_uppercase();
+    let label = label.clone().unwrap_or_else(|| free_label(d, &record, "Distance"));
+    let angle_label = angle_label.clone().unwrap_or_else(|| free_label(d, &record, "Angle"));
+    let mut a = Author::open(d, name)?;
+    let element = a.element_name("Polar");
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let param = a.graph.add_node(id, h);
+    let first_grip = a.new.len();
+    let end_grip = if *grips >= 1 { a.grip(param, *end, "End Grip", ["UpdatedEndX", "UpdatedEndY"], UNSET, GripKind::Polar) } else { 0 };
+    let base_grip = if *grips >= 2 { a.grip(param, *base, "Base Grip", ["UpdatedBaseX", "UpdatedBaseY"], 0.0, GripKind::Polar) } else { 0 };
+    let mut tags = element_head(h, a.graph.handle, id, &element, if *grips == 0 { 1 } else { 0 });
+    tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
+    point(&mut tags, 1010, *base);
+    point(&mut tags, 1011, *end);
+    tags.extend([tag(170, 4), tag(91, base_grip), tag(91, end_grip), tag(91, 0), tag(91, 0)]);
+    for (count, id_code, name_code, grip, value) in [
+        (171, 92, 301, base_grip, "DisplacementX"),
+        (172, 93, 302, base_grip, "DisplacementY"),
+        (173, 94, 303, end_grip, "DisplacementX"),
+        (174, 95, 304, end_grip, "DisplacementY"),
+    ] {
+        if grip == 0 {
+            tags.push(tag(count, 0));
+        } else {
+            tags.extend([tag(count, 1), tag(id_code, grip), tag(name_code, value)]);
+        }
+    }
+    tags.extend([tag(177, 0), tag(100, "AcDbBlockPolarParameter"), tag(305, &label), tag(306, ""), tag(307, &angle_label), tag(308, "")]);
+    tags.extend([real(140, *label_offset), tag(309, ""), tag(96, 1), real(141, 0.0), real(142, 0.0), real(143, 0.0), tag(175, 0)]);
+    tags.extend([tag(410, ""), tag(97, 3), real(145, 0.0), real(146, std::f64::consts::TAU), real(147, 0.0), tag(176, 0)]);
+    a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKPOLARPARAMETER".into(), tags });
+    a.class("BLOCKPOLARPARAMETER", "AcDbBlockPolarParameter");
+    a.finish();
+    Ok(id)
+}
+
+/// [`add_parameter`] for one parameter type.
+fn add_xy(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
+    let ParameterSpec::Xy { base, end, x_label, y_label, grips } = spec else { return Err("Not a xy parameter.".into()) };
+    if !finite(*base) || !finite(*end) || !finite(*end - *base) {
+        return Err("Invalid point.".into());
+    }
+    if (end.x - base.x).abs() <= 1e-9 || (end.y - base.y).abs() <= 1e-9 {
+        return Err("The corners must differ in X and in Y.".into());
+    }
+    if ![0, 1, 2, 4].contains(grips) {
+        return Err("An XY parameter has 0, 1, 2 or 4 grips.".into());
+    }
+    let record = name.trim().to_ascii_uppercase();
+    let x_label = x_label.clone().unwrap_or_else(|| free_label(d, &record, "X Distance"));
+    let y_label = y_label.clone().unwrap_or_else(|| free_label(d, &record, "Y Distance"));
+    let mut a = Author::open(d, name)?;
+    let element = a.element_name("XY");
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let param = a.graph.add_node(id, h);
+    let first_grip = a.new.len();
+    // AutoCAD's order: end, base, then the base-X/end-Y and end-X/base-Y corners.
+    let end_grip = if *grips >= 1 { a.grip(param, *end, "End Grip", ["UpdatedEndX", "UpdatedEndY"], UNSET, GripKind::Xy) } else { 0 };
+    let base_grip = if *grips >= 2 { a.grip(param, *base, "Base Grip", ["UpdatedBaseX", "UpdatedBaseY"], 0.0, GripKind::Xy) } else { 0 };
+    let (bx_ey, ex_by) = if *grips == 4 {
+        let c1 = Vec3::new(base.x, end.y, base.z);
+        let c2 = Vec3::new(end.x, base.y, base.z);
+        (a.xy_corner(param, c1, "BaseX-EndY Grip", ["UpdatedBaseX", "UpdatedEndY"]), a.xy_corner(param, c2, "BaseY-EndX Grip", ["UpdatedEndX", "UpdatedBaseY"]))
+    } else {
+        (0, 0)
+    };
+    let mut tags = element_head(h, a.graph.handle, id, &element, if *grips >= 2 { 32 } else if *grips == 1 { 0 } else { 1 });
+    tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
+    point(&mut tags, 1010, *base);
+    point(&mut tags, 1011, *end);
+    tags.extend([tag(170, 4), tag(91, base_grip), tag(91, end_grip), tag(91, bx_ey), tag(91, ex_by)]);
+    // Which grips move each value: base X (base, base-X/end-Y), base Y (base, end-X/base-Y),
+    // end X (end, end-X/base-Y), end Y (end, base-X/end-Y).
+    for (count, id_code, name_code, gs, value) in [
+        (171, 92, 301, [base_grip, bx_ey], "DisplacementX"),
+        (172, 93, 302, [base_grip, ex_by], "DisplacementY"),
+        (173, 94, 303, [end_grip, ex_by], "DisplacementX"),
+        (174, 95, 304, [end_grip, bx_ey], "DisplacementY"),
+    ] {
+        let gs: Vec<i32> = gs.into_iter().filter(|g| *g != 0).collect();
+        tags.push(tag(count, gs.len()));
+        for g in gs {
+            tags.extend([tag(id_code, g), tag(name_code, value)]);
+        }
+    }
+    tags.extend([tag(177, 0), tag(100, "AcDbBlockXYParameter"), tag(305, &y_label), tag(306, &x_label), tag(307, ""), tag(308, "")]);
+    tags.extend([real(141, 0.0), real(140, 0.0), tag(309, ""), tag(97, 1), real(146, 0.0), real(147, 0.0), real(148, 0.0), tag(176, 0)]);
+    tags.extend([tag(410, ""), tag(96, 1), real(142, 0.0), real(143, 0.0), real(144, 0.0), tag(175, 0)]);
+    a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKXYPARAMETER".into(), tags });
+    a.class("BLOCKXYPARAMETER", "AcDbBlockXYParameter");
+    a.finish();
+    Ok(id)
+}
+
+/// [`add_parameter`] for one parameter type.
+fn add_alignment(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
+    let ParameterSpec::Alignment { base, end, perpendicular } = spec else { return Err("Not a alignment parameter.".into()) };
+    if !finite(*base) || !finite(*end) || !finite(*end - *base) {
+        return Err("Invalid point.".into());
+    }
+    if (*end - *base).len() <= 1e-9 {
+        return Err("The alignment direction must differ from the base point.".into());
+    }
+    let mut a = Author::open(d, name)?;
+    let element = a.element_name("Alignment");
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let param = a.graph.add_node(id, h);
+    let first_grip = a.new.len();
+    let grip = a.alignment_grip(param, *base, *end - *base);
+    let mut tags = element_head(h, a.graph.handle, id, &element, 0);
+    tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
+    point(&mut tags, 1010, *base);
+    point(&mut tags, 1011, *end);
+    tags.extend([tag(170, 4), tag(91, grip), tag(91, 0), tag(91, 0), tag(91, 0)]);
+    tags.extend([tag(171, 0), tag(172, 0), tag(173, 0), tag(174, 0), tag(177, 0)]);
+    tags.extend([tag(100, "AcDbBlockAlignmentParameter"), tag(280, i32::from(*perpendicular))]);
+    a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKALIGNMENTPARAMETER".into(), tags });
+    a.class("BLOCKALIGNMENTPARAMETER", "AcDbBlockAlignmentParameter");
+    a.finish();
+    Ok(id)
+}
+
+/// [`add_parameter`] for one parameter type.
+fn add_base_point(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
+    let ParameterSpec::BasePoint { at } = spec else { return Err("Not a basepoint parameter.".into()) };
+    if !finite(*at) {
+        return Err("Invalid point.".into());
+    }
+    let record = name.trim().to_ascii_uppercase();
+    if dynamic_block(d, &record).is_some_and(|m| m.parameters.iter().any(|p| matches!(p.kind, ParameterKind::BasePoint { .. }))) {
+        return Err("The block already has a base point parameter.".into());
+    }
+    let mut a = Author::open(d, name)?;
+    let element = a.element_name("Base Point");
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let mut tags = element_head(h, a.graph.handle, id, &element, 0);
+    tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock1PtParameter")]);
+    point(&mut tags, 1010, *at);
+    tags.extend([tag(93, 0), tag(170, 0), tag(171, 0), tag(100, "AcDbBlockBasepointParameter")]);
+    point(&mut tags, 1011, Vec3::ZERO);
+    point(&mut tags, 1012, Vec3::ZERO);
+    a.node("BLOCKBASEPOINTPARAMETER", h, id, tags);
+    a.class("BLOCKBASEPOINTPARAMETER", "AcDbBlockBasepointParameter");
+    a.finish();
+    Ok(id)
 }
 
 /// Most visibility states one parameter is written with.
@@ -885,6 +1129,7 @@ pub fn add_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result<i32,
         ActionSpec::Lookup { parameter, at } => return add_lookup_action(d, name, *parameter, *at),
         ActionSpec::Rotate { parameter, selection, at } => return add_turn_action(d, name, *parameter, selection, *at, false),
         ActionSpec::Flip { parameter, selection, at } => return add_turn_action(d, name, *parameter, selection, *at, true),
+        ActionSpec::Scale { .. } | ActionSpec::Array { .. } | ActionSpec::PolarStretch { .. } => return add_distance_action(d, name, spec),
     };
     if !finite(at) {
         return Err("Invalid point.".into());
@@ -898,8 +1143,10 @@ pub fn add_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result<i32,
     let m = dynamic_block(d, name).ok_or("The block has no parameters; add one first (BPARAMETER).")?;
     let p = m.parameters.iter().find(|p| p.node == parameter).ok_or_else(|| format!("No parameter {parameter} in the block."))?;
     let connections = match (&p.kind, point_of) {
-        (ParameterKind::Linear { .. }, ParamPoint::End) => ["EndXDelta", "EndYDelta"],
-        (ParameterKind::Linear { .. }, ParamPoint::Base) => ["BaseXDelta", "BaseYDelta"],
+        (ParameterKind::Linear { .. } | ParameterKind::Polar { .. } | ParameterKind::Xy { .. }, ParamPoint::End) => ["EndXDelta", "EndYDelta"],
+        (ParameterKind::Linear { .. } | ParameterKind::Polar { .. } | ParameterKind::Xy { .. }, ParamPoint::Base) => ["BaseXDelta", "BaseYDelta"],
+        (ParameterKind::Xy { .. }, ParamPoint::BaseXEndY) => ["BaseXDelta", "EndYDelta"],
+        (ParameterKind::Xy { .. }, ParamPoint::EndXBaseY) => ["EndXDelta", "BaseYDelta"],
         (ParameterKind::Point { .. }, _) => ["XDelta", "YDelta"],
         _ => return Err(format!("A {} can't be followed by this action yet.", p.element)),
     };
@@ -908,8 +1155,14 @@ pub fn add_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result<i32,
     let (h, id) = (a.d.new_handle(), a.graph.next_id());
     let (kind, cpp, element) = match spec {
         ActionSpec::Stretch { .. } => ("BLOCKSTRETCHACTION", "AcDbBlockStretchAction", a.element_name("Stretch")),
-        // (Lookup, rotate and flip actions returned above.)
-        ActionSpec::Move { .. } | ActionSpec::Lookup { .. } | ActionSpec::Rotate { .. } | ActionSpec::Flip { .. } => ("BLOCKMOVEACTION", "AcDbBlockMoveAction", a.element_name("Move")),
+        // (Lookup, rotate, flip, scale, array and polar stretch actions returned above.)
+        ActionSpec::Move { .. }
+        | ActionSpec::Lookup { .. }
+        | ActionSpec::Rotate { .. }
+        | ActionSpec::Flip { .. }
+        | ActionSpec::Scale { .. }
+        | ActionSpec::Array { .. }
+        | ActionSpec::PolarStretch { .. } => ("BLOCKMOVEACTION", "AcDbBlockMoveAction", a.element_name("Move")),
     };
     let mut tags = element_head(h, a.graph.handle, id, &element, 0);
     tags.extend([tag(100, "AcDbBlockAction"), tag(70, 0), tag(71, selection.len())]);
@@ -937,7 +1190,8 @@ pub fn add_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result<i32,
     }
     tags.extend([real(140, 1.0), real(141, 0.0), tag(280, 0)]);
     let node = a.node(kind, h, id, tags);
-    a.graph.link(pindex, node, 1);
+    // The edge carries the two values the action reads (its X and Y deltas), as AutoCAD 2018 writes it.
+    a.graph.link(pindex, node, 2);
     a.class(kind, cpp);
     a.finish();
     Ok(id)
@@ -983,6 +1237,103 @@ fn add_turn_action(d: &mut Drawing, name: &str, parameter: i32, selection: &[Han
         point(&mut tags, 1012, Vec3::ZERO);
         tags.extend([tag(100, "AcDbBlockRotationAction"), tag(94, parameter), tag(303, "AngleDelta")]);
         ("BLOCKROTATEACTION", "AcDbBlockRotationAction", 3)
+    };
+    let node = a.node(kind, h, id, tags);
+    a.graph.link(pindex, node, values);
+    a.class(kind, cpp);
+    a.finish();
+    Ok(id)
+}
+
+/// A scale, array or polar stretch action, written as AutoCAD 2018 writes them, its edge from the
+/// parameter carrying as many values as it reads (scale 5, array 4, polar stretch 6). Scale and
+/// array follow a linear, polar or XY parameter; polar stretch a polar one.
+fn add_distance_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result<i32, String> {
+    let (parameter, selection, at) = match spec {
+        ActionSpec::Scale { parameter, selection, at } | ActionSpec::Array { parameter, selection, at, .. } | ActionSpec::PolarStretch { parameter, selection, at, .. } => {
+            (*parameter, selection, *at)
+        }
+        _ => return Err("Not a scale, array or polar stretch action.".into()),
+    };
+    if !finite(at) {
+        return Err("Invalid point.".into());
+    }
+    let rotate_only = if let ActionSpec::PolarStretch { rotate_only, .. } = spec { rotate_only.as_slice() } else { &[] };
+    if selection.is_empty() && rotate_only.is_empty() {
+        return Err("An action needs objects to act on.".into());
+    }
+    if selection.len() > MAX_ACTION_ITEMS || rotate_only.len() > MAX_ACTION_ITEMS {
+        return Err(format!("An action acts on at most {MAX_ACTION_ITEMS} objects."));
+    }
+    let m = dynamic_block(d, name).ok_or("The block has no parameters; add one first (BPARAMETER).")?;
+    let p = m.parameters.iter().find(|p| p.node == parameter).ok_or_else(|| format!("No parameter {parameter} in the block."))?;
+    let fits = match (spec, &p.kind) {
+        (ActionSpec::PolarStretch { .. }, ParameterKind::Polar { .. }) => true,
+        (ActionSpec::PolarStretch { .. }, _) => false,
+        (_, ParameterKind::Linear { .. } | ParameterKind::Polar { .. } | ParameterKind::Xy { .. }) => true,
+        _ => false,
+    };
+    if !fits {
+        return Err(format!("A {} can't have this action.", p.element));
+    }
+    let mut a = Author::open(d, name)?;
+    let pindex = a.graph.index_of(parameter).ok_or_else(|| format!("No parameter {parameter} in the block."))?;
+    let (h, id) = (a.d.new_handle(), a.graph.next_id());
+    let base = match spec {
+        ActionSpec::Scale { .. } => "Scale",
+        ActionSpec::Array { .. } => "Array",
+        _ => "Polar Stretch",
+    };
+    let element = a.element_name(base);
+    let mut tags = element_head(h, a.graph.handle, id, &element, 0);
+    let mut all: Vec<Handle> = selection.clone();
+    all.extend(rotate_only.iter().filter(|r| !selection.contains(r)));
+    tags.extend([tag(100, "AcDbBlockAction"), tag(70, 0), tag(71, all.len())]);
+    tags.extend(all.iter().map(|s| tag(330, s.hex())));
+    point(&mut tags, 1010, at);
+    let p_ = parameter;
+    let (kind, cpp, values) = match spec {
+        ActionSpec::Scale { .. } => {
+            tags.extend([tag(100, "AcDbBlockActionWithBasePt"), tag(92, p_), tag(93, p_), tag(301, "UpdatedBaseX"), tag(302, "UpdatedBaseY")]);
+            point(&mut tags, 1011, Vec3::ZERO);
+            tags.push(tag(280, 1));
+            point(&mut tags, 1012, Vec3::ZERO);
+            tags.extend([tag(100, "AcDbBlockScaleAction"), tag(94, p_), tag(95, p_), tag(96, p_), tag(303, "Scale"), tag(304, "XScale"), tag(305, "YScale")]);
+            ("BLOCKSCALEACTION", "AcDbBlockScaleAction", 5)
+        }
+        ActionSpec::Array { column, row, .. } => {
+            if !column.is_finite() || !row.is_finite() || *column <= 0.0 || *row < 0.0 {
+                return Err("The distance between columns must be greater than zero.".into());
+            }
+            tags.extend([tag(100, "AcDbBlockArrayAction"), tag(92, p_), tag(93, p_), tag(94, p_), tag(95, p_)]);
+            tags.extend([tag(301, "Base"), tag(302, "End"), tag(303, "UpdatedBase"), tag(304, "UpdatedEnd"), real(140, if *row > 0.0 { *row } else { 1.0 }), real(141, *column)]);
+            ("BLOCKARRAYACTION", "AcDbBlockArrayAction", 4)
+        }
+        ActionSpec::PolarStretch { point: which, frame, vertices, rotate_only, .. } => {
+            if frame.len() < 2 || frame.len() > MAX_ACTION_ITEMS || frame.iter().any(|p| !p.is_finite()) {
+                return Err("A stretch frame needs two corners or a polygon.".into());
+            }
+            if vertices.len() > MAX_ACTION_ITEMS || vertices.iter().map(|(_, v)| v.len()).sum::<usize>() > MAX_ACTION_ITEMS.saturating_mul(16) {
+                return Err("Too many vertices in the stretch frame.".into());
+            }
+            let deltas = if *which == ParamPoint::Base { ["BaseXDelta", "BaseYDelta"] } else { ["EndXDelta", "EndYDelta"] };
+            tags.extend([tag(100, "AcDbBlockPolarStretchAction"), tag(92, p_), tag(301, deltas[0]), tag(93, p_), tag(302, deltas[1])]);
+            tags.extend([tag(94, p_), tag(303, "Base"), tag(95, p_), tag(304, "End"), tag(96, p_), tag(305, "UpdatedBase"), tag(97, p_), tag(306, "UpdatedEnd")]);
+            tags.push(tag(73, frame.len()));
+            for q in frame {
+                tags.extend([real(1011, q.x), real(1021, q.y)]);
+            }
+            tags.push(tag(72, rotate_only.len()));
+            tags.extend(rotate_only.iter().map(|r| tag(331, r.hex())));
+            tags.push(tag(74, vertices.len()));
+            for (vh, idx) in vertices {
+                tags.extend([tag(332, vh.hex()), tag(75, idx.len())]);
+                tags.extend(idx.iter().map(|i| tag(76, i)));
+            }
+            tags.extend([tag(78, 0), real(141, 1.0), real(140, 0.0), tag(77, 0)]);
+            ("BLOCKPOLARSTRETCHACTION", "AcDbBlockPolarStretchAction", 6)
+        }
+        _ => return Err("Not a scale, array or polar stretch action.".into()),
     };
     let node = a.node(kind, h, id, tags);
     a.graph.link(pindex, node, values);

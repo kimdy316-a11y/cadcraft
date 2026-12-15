@@ -133,3 +133,42 @@ fn sample_flip() {
     s.execute("blocks.reference.set", &json!({ "handle": find_insert(&s, 1), "name": "Hand", "value": "Flipped" })).unwrap();
     save(&s, "sample5_flip.dxf");
 }
+
+/// A block with every newer item, one block each: XY stretch, polar stretch, scale, array,
+/// alignment, base point with a point move.
+#[test]
+fn sample_more() {
+    let mut s = Session::new();
+    let make = |s: &mut Session, name: &str, at: f64| -> Vec<String> {
+        let r = made(s.execute("rectang", &json!({ "p1": [0, 0], "p2": [400, 300] })).unwrap());
+        s.execute("block", &json!({ "name": name, "base": [0, 0], "handles": [r], "keep": "delete" })).unwrap();
+        s.execute("insert", &json!({ "name": name, "at": [at, 0] })).unwrap();
+        s.execute("bedit", &json!({ "name": name })).unwrap();
+        s.state().unwrap().doc.model.iter().map(|e| e.handle.hex()).collect()
+    };
+    let o = make(&mut s, "S_XY", 0.0);
+    s.execute("bparameter", &json!({ "type": "xy", "start": [0, 0], "end": [400, 300], "grips": 4 })).unwrap();
+    s.execute("baction", &json!({ "parameter": 1, "type": "stretch", "point": "second", "frame": [[350, 250], [450, 350]], "handles": o, "at": [450, 350] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    let o = make(&mut s, "S_POLAR", 800.0);
+    s.execute("bparameter", &json!({ "type": "polar", "start": [0, 150], "end": [400, 150], "labelAt": [200, 200] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "polarstretch", "frame": [[350, -50], [450, 350]], "handles": o, "at": [450, -50] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    let o = make(&mut s, "S_SCALE", 1600.0);
+    s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [400, 0], "labelAt": [200, -60] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "scale", "handles": o, "at": [200, -120] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    let o = make(&mut s, "S_ARRAY", 2400.0);
+    s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [400, 0], "labelAt": [200, -60] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "array", "handles": o, "column": 400, "at": [200, -120] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    make(&mut s, "S_ALIGN", 3200.0);
+    s.execute("bparameter", &json!({ "type": "alignment", "base": [0, 0], "end": [400, 0] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    let o = make(&mut s, "S_BASE", 4000.0);
+    s.execute("bparameter", &json!({ "type": "base", "at": [200, 150] })).unwrap();
+    s.execute("bparameter", &json!({ "type": "point", "at": [400, 0], "labelAt": [450, -50] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Position1", "type": "move", "handles": o, "at": [450, -100] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    save(&s, "sample6_more.dxf");
+}

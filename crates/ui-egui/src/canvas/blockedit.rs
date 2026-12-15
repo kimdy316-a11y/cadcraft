@@ -29,22 +29,22 @@ fn id() -> egui::Id {
 }
 
 /// The block the Block Editor is editing in the drawing shown, and whether it has unsaved changes.
-fn editing(app: &CadApp) -> Option<(String, bool)> {
+pub(crate) fn editing(app: &CadApp) -> Option<(String, bool)> {
     let st = app.session.state().ok()?;
     st.block_editor().map(|n| (n.to_string(), st.block_unsaved()))
 }
 
 /// The edited block's visibility states: their names, the one shown, and what it hides.
 #[derive(Clone, Default)]
-struct States {
-    names: Vec<String>,
-    current: String,
+pub(crate) struct States {
+    pub(crate) names: Vec<String>,
+    pub(crate) current: String,
     hidden: Vec<Handle>,
 }
 
 /// [`States`] when the block has a visibility parameter, worked out once per drawing revision
 /// and state shown.
-fn states(app: &CadApp, ctx: &egui::Context) -> Option<Arc<States>> {
+pub(crate) fn states(app: &CadApp, ctx: &egui::Context) -> Option<Arc<States>> {
     type Cache = Option<((u64, u64, Option<String>), Option<Arc<States>>)>;
     let st = app.session.state().ok()?;
     let be = st.block_edit.as_ref()?;
@@ -114,6 +114,10 @@ pub(super) fn paint(app: &mut CadApp, ctx: &egui::Context, p: &egui::Painter, xf
         && !v.hidden.is_empty()
     {
         paint_dimmed(app, ctx, p, xf, &v.hidden);
+    }
+    // With the Home bar shown, the Block Editor's controls are in the bar at the top instead.
+    if app.ui.show_home_bar {
+        return;
     }
     let mut action: Option<(&str, bool)> = None;
     let mut pick: Option<String> = None;
@@ -270,7 +274,16 @@ fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32>
         .0
         .iter()
         .find(|m| match m {
-            Mark::Linear { base, end, offset, label, .. } => {
+            Mark::Xy { base, end, x_label, y_label, .. } => {
+                let (b, e) = (base.xy(), end.xy());
+                let corner = xf.to_screen(Vec2::new(e.x, b.y));
+                let (sb, se) = (to(*base), to(*end));
+                segment_distance(sb, corner, pos) <= REACH
+                    || segment_distance(corner, se, pos) <= REACH
+                    || label_rect(sb + (corner - sb) * 0.5, Align2::CENTER_TOP, x_label).contains(pos)
+                    || label_rect(corner + (se - corner) * 0.5, Align2::LEFT_CENTER, y_label).contains(pos)
+            }
+            Mark::Linear { base, end, offset, label, .. } | Mark::Polar { base, end, offset, label, .. } => {
                 let (a, b) = (base.xy(), end.xy());
                 let dir = (b - a).normalized();
                 let shift = Vec2::new(-dir.y, dir.x) * *offset;
@@ -368,7 +381,25 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
         let width = if picked.contains(&mark_node(m)) { 2.5 } else { 1.0 };
         let line = Stroke::new(width, accent);
         match m {
-            Mark::Linear { base, end, offset, label, base_grip, end_grip, .. } => {
+            Mark::Xy { base, end, x_label, y_label, grips, .. } => {
+                // The horizontal distance along the base, the vertical one up the end's side, and
+                // square grips at the corners it has.
+                let (b, e) = (base.xy(), end.xy());
+                let (sb, se) = (to(*base), to(*end));
+                let corner = xf.to_screen(Vec2::new(e.x, b.y));
+                let other = xf.to_screen(Vec2::new(b.x, e.y));
+                p.line_segment([sb, corner], line);
+                p.line_segment([corner, se], line);
+                for (on, at) in grips.iter().zip([sb, se, other, corner]) {
+                    if *on {
+                        p.rect_filled(Rect::from_center_size(at, vec2(8.0, 8.0)), 0.0, grip_dyn);
+                    }
+                }
+                p.text(sb + (corner - sb) * 0.5 + vec2(0.0, 4.0), Align2::CENTER_TOP, x_label, font.clone(), accent);
+                p.text(corner + (se - corner) * 0.5 + vec2(6.0, 0.0), Align2::LEFT_CENTER, y_label, font.clone(), accent);
+            }
+            Mark::Linear { base, end, offset, label, base_grip, end_grip, .. }
+            | Mark::Polar { base, end, offset, label, base_grip, end_grip, .. } => {
                 let (a, b) = (base.xy(), end.xy());
                 let dir = (b - a).normalized();
                 let shift = Vec2::new(-dir.y, dir.x) * *offset;

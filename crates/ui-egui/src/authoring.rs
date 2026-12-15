@@ -55,24 +55,24 @@ use Does::{Action, Command, Later, Parameter, Set};
 const PARAMETERS: &[Tool] = &[
     (Icon::Point, "Point", Parameter("pOint")),
     (Icon::DimLinear, "Linear", Parameter("Linear")),
-    (Icon::DimAligned, "Polar", Later),
-    (Icon::Grid, "XY", Later),
+    (Icon::DimAligned, "Polar", Parameter("Polar")),
+    (Icon::Grid, "XY", Parameter("Xy")),
     (Icon::Rotate, "Rotation", Parameter("Rotation")),
-    (Icon::Ortho, "Alignment", Later),
+    (Icon::Ortho, "Alignment", Parameter("Alignment")),
     (Icon::Mirror, "Flip", Parameter("Flip")),
     (Icon::Bulb, "Visibility", Parameter("Visibility")),
     (Icon::Table, "Lookup", Parameter("looKup")),
-    (Icon::Osnap, "Basepoint", Later),
+    (Icon::Osnap, "Basepoint", Parameter("Base")),
 ];
 
 const ACTIONS: &[Tool] = &[
     (Icon::Move, "Move", Action("Move")),
-    (Icon::Scale, "Scale", Later),
+    (Icon::Scale, "Scale", Action("Scale")),
     (Icon::Stretch, "Stretch", Action("sTretch")),
-    (Icon::Stretch, "Polar Stretch", Later),
+    (Icon::Stretch, "Polar Stretch", Action("Polar stretch")),
     (Icon::Rotate, "Rotate", Action("Rotate")),
     (Icon::Mirror, "Flip", Action("Flip")),
-    (Icon::ArrayRect, "Array", Later),
+    (Icon::ArrayRect, "Array", Action("Array")),
     (Icon::Table, "Lookup", Action("")),
 ];
 
@@ -80,15 +80,15 @@ const SETS: &[Tool] = &[
     (Icon::Move, "Point Move", Set("pOint", "Move")),
     (Icon::Move, "Linear Move", Set("Linear", "Move")),
     (Icon::Stretch, "Linear Stretch", Set("Linear", "sTretch")),
-    (Icon::ArrayRect, "Linear Array", Later),
+    (Icon::ArrayRect, "Linear Array", Set("Linear", "Array")),
     (Icon::Move, "Linear Move Pair", Later),
     (Icon::Stretch, "Linear Stretch Pair", Later),
-    (Icon::Move, "Polar Move", Later),
-    (Icon::Stretch, "Polar Stretch", Later),
-    (Icon::ArrayPolar, "Polar Array", Later),
+    (Icon::Move, "Polar Move", Set("Polar", "Move")),
+    (Icon::Stretch, "Polar Stretch", Set("Polar", "Polar stretch")),
+    (Icon::ArrayPolar, "Polar Array", Set("Polar", "Array")),
     (Icon::Move, "Polar Move Pair", Later),
     (Icon::Stretch, "Polar Stretch Pair", Later),
-    (Icon::Move, "XY Move", Later),
+    (Icon::Move, "XY Move", Set("Xy", "Move")),
     (Icon::Move, "XY Move Pair", Later),
     (Icon::Move, "XY Move Box Set", Later),
     (Icon::Stretch, "XY Stretch Box Set", Later),
@@ -162,19 +162,10 @@ fn editing(app: &CadApp) -> Option<(String, bool)> {
 
 /// The block's parameters as the editor holds them: (count, the last one's property label).
 fn parameters(app: &CadApp) -> (usize, Option<String>) {
-    use cadcraft_engine::doc::dynblock::ParameterKind as K;
     let Some((name, _)) = editing(app) else { return (0, None) };
     let Ok(st) = app.session.state() else { return (0, None) };
     let Some(m) = cadcraft_engine::doc::dynblock::dynamic_block(&st.doc, &name) else { return (0, None) };
-    let label = m.parameters.last().and_then(|p| match &p.kind {
-        K::Linear { label, .. }
-        | K::Point { label, .. }
-        | K::Visibility { label, .. }
-        | K::Lookup { label, .. }
-        | K::Rotation { label, .. }
-        | K::Flip { label, .. } => Some(label.clone()),
-        _ => None,
-    });
+    let label = m.parameters.last().and_then(|p| p.kind.labels().first().map(|l| l.to_string()));
     (m.parameters.len(), label)
 }
 
