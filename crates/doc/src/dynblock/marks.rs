@@ -19,6 +19,12 @@ pub enum Mark {
     /// A visibility or lookup parameter: a list grip (a triangle pointing down) at `at` when it
     /// has one, its label beside it.
     List { node: i32, at: Vec3, label: String, grip: bool },
+    /// A rotation parameter: about `base`, its radius out to `end` (the default angle), with a
+    /// grip at `end` when it has one; its label near the base.
+    Rotation { node: i32, base: Vec3, end: Vec3, label: String, grip: bool },
+    /// A flip parameter: its reflection line from `base` to `end`, its label at `label_at`, with
+    /// a grip at `base` when it has one.
+    Flip { node: i32, base: Vec3, end: Vec3, label_at: Vec3, label: String, grip: bool },
     /// Another parameter: its name at `at`.
     Parameter { node: i32, at: Vec3, label: String },
     /// An action: a badge with its name at `at`.
@@ -29,7 +35,12 @@ impl Mark {
     /// The graph id of the parameter this marks (`None` for an action).
     pub fn parameter_node(&self) -> Option<i32> {
         match self {
-            Mark::Linear { node, .. } | Mark::Point { node, .. } | Mark::List { node, .. } | Mark::Parameter { node, .. } => Some(*node),
+            Mark::Linear { node, .. }
+            | Mark::Point { node, .. }
+            | Mark::List { node, .. }
+            | Mark::Rotation { node, .. }
+            | Mark::Flip { node, .. }
+            | Mark::Parameter { node, .. } => Some(*node),
             Mark::Action { .. } => None,
         }
     }
@@ -55,11 +66,14 @@ pub fn marks(d: &Drawing, name: &str) -> Vec<Mark> {
                 let label_at = Cursor::new(section(&secs, "AcDbBlockPointParameter")).point(1011);
                 Mark::Point { node: p.node, at: *at, label_at, label, grip: grip(0) }
             }
-            ParameterKind::Polar { base, .. }
-            | ParameterKind::Xy { base, .. }
-            | ParameterKind::Rotation { base, .. }
-            | ParameterKind::Alignment { base, .. }
-            | ParameterKind::Flip { base, .. } => Mark::Parameter { node: p.node, at: *base, label },
+            ParameterKind::Rotation { base, end, .. } => Mark::Rotation { node: p.node, base: *base, end: *end, label, grip: grip(0) },
+            ParameterKind::Flip { base, end, .. } => {
+                let label_at = Cursor::new(section(&secs, "AcDbBlockFlipParameter")).point(1012);
+                Mark::Flip { node: p.node, base: *base, end: *end, label_at, label, grip: grip(0) }
+            }
+            ParameterKind::Polar { base, .. } | ParameterKind::Xy { base, .. } | ParameterKind::Alignment { base, .. } => {
+                Mark::Parameter { node: p.node, at: *base, label }
+            }
             ParameterKind::Visibility { at, .. } | ParameterKind::Lookup { at, .. } => Mark::List { node: p.node, at: *at, label, grip: grip(0) },
             ParameterKind::BasePoint { at } => Mark::Parameter { node: p.node, at: *at, label },
             ParameterKind::Other { .. } => continue,

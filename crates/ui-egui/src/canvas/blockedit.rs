@@ -287,6 +287,15 @@ fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32>
                 let s = to(*at);
                 s.distance(pos) <= REACH + 2.0 || label_rect(s + vec2(8.0, 0.0), Align2::LEFT_CENTER, label).contains(pos)
             }
+            Mark::Rotation { base, end, label, .. } => {
+                let (c, e) = (to(*base), to(*end));
+                let r = c.distance(e);
+                (pos.distance(c) - r).abs() <= REACH || segment_distance(c, e, pos) <= REACH || label_rect(c, Align2::LEFT_TOP, label).contains(pos)
+            }
+            Mark::Flip { base, end, label_at, label, .. } => {
+                let (a, b, l) = (to(*base), to(*end), to(*label_at));
+                segment_distance(a, b, pos) <= REACH || label_rect(l, Align2::LEFT_BOTTOM, label).contains(pos)
+            }
             Mark::Parameter { at, label, .. } => label_rect(to(*at), Align2::LEFT_BOTTOM, label).contains(pos),
             Mark::Action { at, name, .. } => label_rect(to(*at), Align2::CENTER_CENTER, name).expand2(vec2(4.0, 2.0)).contains(pos),
         })
@@ -396,6 +405,34 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
                     p.add(Shape::convex_polygon(pts, grip_dyn, Stroke::new(1.0, fade(t.canvas))));
                 }
                 p.text(s + vec2(8.0, 0.0), Align2::LEFT_CENTER, label, font.clone(), accent);
+            }
+            Mark::Rotation { base, end, label, grip, .. } => {
+                // The circle the radius sweeps, the radius to the default angle and a round grip on it.
+                let (c, e) = (to(*base), to(*end));
+                p.circle_stroke(c, c.distance(e), Stroke::new(width, accent.gamma_multiply(0.6)));
+                p.line_segment([c, e], line);
+                p.circle_stroke(c, 3.0, line);
+                if *grip {
+                    p.circle_filled(e, 5.0, grip_dyn);
+                }
+                p.text(c + vec2(6.0, 4.0), Align2::LEFT_TOP, label, font.clone(), accent);
+            }
+            Mark::Flip { base, end, label_at, label, grip, .. } => {
+                // The reflection line, dashed, its label and an arrow grip at the base across it.
+                let (a, b, l) = (to(*base), to(*end), to(*label_at));
+                let along = b - a;
+                let len = along.length().max(1e-6);
+                let u = along / len;
+                let mut d = 0.0;
+                while d < len {
+                    let e = (d + 8.0).min(len);
+                    p.line_segment([a + u * d, a + u * e], line);
+                    d += 13.0;
+                }
+                if *grip {
+                    arrow(p, a, vec2(-u.y, u.x), grip_dyn);
+                }
+                p.text(l, Align2::LEFT_BOTTOM, label, font.clone(), accent);
             }
             Mark::Parameter { at, label, .. } => {
                 p.text(to(*at), Align2::LEFT_BOTTOM, label, font.clone(), accent);

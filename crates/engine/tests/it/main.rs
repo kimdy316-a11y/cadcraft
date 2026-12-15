@@ -33,6 +33,7 @@ mod block_elements;
 mod block_keep;
 mod block_lookup;
 mod block_redefine;
+mod block_rotate_flip_authoring;
 mod blockreplace;
 mod break_closed_polyline;
 mod break_ends_and_closing_side;

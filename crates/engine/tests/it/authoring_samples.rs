@@ -97,3 +97,39 @@ fn sample_visibility() {
 fn find_insert(s: &Session, n: usize) -> String {
     s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, cadcraft_engine::doc::EntityKind::Insert(_))).nth(n).unwrap().handle.hex()
 }
+
+/// A door swing (a leaf and an arc) that turns about its hinge (Rotation parameter + Rotate action).
+#[test]
+fn sample_rotation() {
+    let mut s = Session::new();
+    let leaf = made(s.execute("rectang", &json!({ "p1": [0, 0], "p2": [40, 900] })).unwrap());
+    let swing = made(s.execute("arc", &json!({ "center": [0, 0], "radius": 900, "start": 0, "end": 90 })).unwrap());
+    s.execute("block", &json!({ "name": "DOOR_ROTATE", "base": [0, 0], "handles": [leaf, swing], "keep": "delete" })).unwrap();
+    s.execute("insert", &json!({ "name": "DOOR_ROTATE", "at": [0, 0] })).unwrap();
+    s.execute("insert", &json!({ "name": "DOOR_ROTATE", "at": [2000, 0] })).unwrap();
+    s.execute("bedit", &json!({ "name": "DOOR_ROTATE" })).unwrap();
+    let objs: Vec<String> = s.state().unwrap().doc.model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("bparameter", &json!({ "type": "rotation", "base": [0, 0], "end": [0, 900], "label": "Swing" })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Swing", "handles": objs, "at": [300, -200] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    s.execute("blocks.reference.set", &json!({ "handle": find_insert(&s, 1), "name": "Swing", "value": "45" })).unwrap();
+    save(&s, "sample4_rotation.dxf");
+}
+
+/// A door that opens left or right (Flip parameter + Flip action on the hinge line).
+#[test]
+fn sample_flip() {
+    let mut s = Session::new();
+    let leaf = made(s.execute("rectang", &json!({ "p1": [0, 0], "p2": [40, 900] })).unwrap());
+    let swing = made(s.execute("arc", &json!({ "center": [0, 0], "radius": 900, "start": 0, "end": 90 })).unwrap());
+    s.execute("block", &json!({ "name": "DOOR_FLIP", "base": [0, 0], "handles": [leaf, swing], "keep": "delete" })).unwrap();
+    s.execute("insert", &json!({ "name": "DOOR_FLIP", "at": [0, 0] })).unwrap();
+    s.execute("insert", &json!({ "name": "DOOR_FLIP", "at": [3000, 0] })).unwrap();
+    s.execute("bedit", &json!({ "name": "DOOR_FLIP" })).unwrap();
+    let objs: Vec<String> = s.state().unwrap().doc.model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("bparameter", &json!({ "type": "flip", "base": [0, -100], "end": [0, 1000], "labelAt": [100, 1050], "label": "Hand" })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Hand", "handles": objs, "at": [-300, -200] })).unwrap();
+    s.execute("bclose", &json!({})).unwrap();
+    s.execute("blocks.reference.set", &json!({ "handle": find_insert(&s, 1), "name": "Hand", "value": "Flipped" })).unwrap();
+    save(&s, "sample5_flip.dxf");
+}

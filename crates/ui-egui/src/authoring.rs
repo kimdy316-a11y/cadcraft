@@ -57,9 +57,9 @@ const PARAMETERS: &[Tool] = &[
     (Icon::DimLinear, "Linear", Parameter("Linear")),
     (Icon::DimAligned, "Polar", Later),
     (Icon::Grid, "XY", Later),
-    (Icon::Rotate, "Rotation", Later),
+    (Icon::Rotate, "Rotation", Parameter("Rotation")),
     (Icon::Ortho, "Alignment", Later),
-    (Icon::Mirror, "Flip", Later),
+    (Icon::Mirror, "Flip", Parameter("Flip")),
     (Icon::Bulb, "Visibility", Parameter("Visibility")),
     (Icon::Table, "Lookup", Parameter("looKup")),
     (Icon::Osnap, "Basepoint", Later),
@@ -70,8 +70,8 @@ const ACTIONS: &[Tool] = &[
     (Icon::Scale, "Scale", Later),
     (Icon::Stretch, "Stretch", Action("sTretch")),
     (Icon::Stretch, "Polar Stretch", Later),
-    (Icon::Rotate, "Rotate", Later),
-    (Icon::Mirror, "Flip", Later),
+    (Icon::Rotate, "Rotate", Action("Rotate")),
+    (Icon::Mirror, "Flip", Action("Flip")),
     (Icon::ArrayRect, "Array", Later),
     (Icon::Table, "Lookup", Action("")),
 ];
@@ -93,8 +93,8 @@ const SETS: &[Tool] = &[
     (Icon::Move, "XY Move Box Set", Later),
     (Icon::Stretch, "XY Stretch Box Set", Later),
     (Icon::ArrayRect, "XY Array Box Set", Later),
-    (Icon::Rotate, "Rotation Set", Later),
-    (Icon::Mirror, "Flip Set", Later),
+    (Icon::Rotate, "Rotation Set", Set("Rotation", "Rotate")),
+    (Icon::Mirror, "Flip Set", Set("Flip", "Flip")),
     (Icon::Bulb, "Visibility Set", Parameter("Visibility")),
     (Icon::Table, "Lookup Set", Set("looKup", "")),
 ];
@@ -167,7 +167,12 @@ fn parameters(app: &CadApp) -> (usize, Option<String>) {
     let Ok(st) = app.session.state() else { return (0, None) };
     let Some(m) = cadcraft_engine::doc::dynblock::dynamic_block(&st.doc, &name) else { return (0, None) };
     let label = m.parameters.last().and_then(|p| match &p.kind {
-        K::Linear { label, .. } | K::Point { label, .. } | K::Visibility { label, .. } | K::Lookup { label, .. } => Some(label.clone()),
+        K::Linear { label, .. }
+        | K::Point { label, .. }
+        | K::Visibility { label, .. }
+        | K::Lookup { label, .. }
+        | K::Rotation { label, .. }
+        | K::Flip { label, .. } => Some(label.clone()),
         _ => None,
     });
     (m.parameters.len(), label)
@@ -365,6 +370,21 @@ mod tests {
         assert_eq!(app.session.running.as_ref().map(|r| r.id.clone()).as_deref(), Some("baction"), "{}", prompt(&app));
         assert_ne!(prompt(&app), "Select parameter", "the new parameter is already chosen");
         assert_ne!(prompt(&app), "Enter action type", "Move is already chosen");
+    }
+
+    #[test]
+    fn the_rotation_set_adds_the_parameter_then_the_rotate_action_on_it() {
+        let mut app = editor();
+        run(&mut app, Set("Rotation", "Rotate"));
+        point(&mut app, 0.0, 0.0); // base point
+        point(&mut app, 5.0, 0.0); // radius
+        app.session.input(cadcraft_engine::Input::Enter).unwrap(); // default angle
+        app.session.input(cadcraft_engine::Input::Enter).unwrap(); // grips
+        tick(&mut app);
+        assert_eq!(parameters(&app).0, 1);
+        assert_eq!(app.session.running.as_ref().map(|r| r.id.clone()).as_deref(), Some("baction"), "{}", prompt(&app));
+        assert_ne!(prompt(&app), "Select parameter");
+        assert_ne!(prompt(&app), "Enter action type");
     }
 
     #[test]
