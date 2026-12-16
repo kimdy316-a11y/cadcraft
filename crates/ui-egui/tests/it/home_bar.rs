@@ -51,3 +51,79 @@ fn home_bar_buttons_start_their_commands_and_the_bar_can_be_hidden() {
     h.run_steps(2);
     assert!(h.query_by_label("Group Edit").is_none(), "hidden");
 }
+
+/// Click the entry `name` of the open list (not a drop-down showing the same name).
+fn pick(h: &Harness<'static, CadApp>, name: &str) {
+    use egui_kittest::kittest::NodeT;
+    let node = h.query_all_by_label(name).find(|n| n.accesskit_node().role() != egui::accesskit::Role::ComboBox).expect(name);
+    node.click();
+}
+
+fn header(h: &Harness<'static, CadApp>, name: &str) -> i64 {
+    h.state().session.doc().unwrap().header.i64(name, 9999)
+}
+
+/// The Layers and Properties panels have AutoCAD's drop-downs: with nothing selected they set
+/// what new objects get; with objects selected they change the objects. Pictures with
+/// CADCRAFT_HOME_SHOTS.
+#[test]
+fn layer_and_property_drop_downs() {
+    let directory = std::env::var_os("CADCRAFT_HOME_SHOTS").map(std::path::PathBuf::from);
+    let mut app = app();
+    app.run("layer.new", json!({ "name": "WALL", "color": 1 })).unwrap();
+    app.run("linetype", json!({ "load": "HIDDEN" })).ok();
+    let mut h = harness(app, directory.is_some());
+    // Nothing selected: the current colour.
+    h.get_by_label("Color: ByLayer").click();
+    h.run_steps(2);
+    if let Some(directory) = &directory {
+        std::fs::create_dir_all(directory).unwrap();
+        h.render().unwrap().save(directory.join("home-color-list.png")).unwrap();
+    }
+    h.get_by_label("Yellow").click();
+    h.run_steps(2);
+    assert_eq!(header(&h, "CECOLOR"), 2, "the current colour");
+    // The current lineweight.
+    h.get_by_label("Lineweight: ByLayer").click();
+    h.run_steps(2);
+    h.get_by_label("0.30 mm").click();
+    h.run_steps(2);
+    assert_eq!(header(&h, "CELWEIGHT"), 30);
+    // The current layer.
+    h.get_by_label("Layer: 0").click();
+    h.run_steps(2);
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("home-layer-list.png")).unwrap();
+    }
+    pick(&h, "WALL");
+    h.run_steps(2);
+    assert_eq!(h.state().session.doc().unwrap().header.str("CLAYER", "0"), "WALL");
+    // A selected line: its colour, layer and linetype change, the current ones stay.
+    let line = h.state().session.doc().unwrap().model.iter().next().unwrap().handle.hex();
+    h.state_mut().run("select", json!({ "handles": [line.clone()] })).unwrap();
+    h.run_steps(2);
+    h.get_by_label("Color: ByLayer").click();
+    h.run_steps(2);
+    h.get_by_label("Green").click();
+    h.run_steps(2);
+    h.get_by_label("Layer: 0").click();
+    h.run_steps(2);
+    pick(&h, "WALL");
+    h.run_steps(2);
+    h.get_by_label("Linetype: ByLayer").click();
+    h.run_steps(2);
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("home-linetype-list.png")).unwrap();
+    }
+    h.get_by_label("HIDDEN").click();
+    h.run_steps(3);
+    let d = h.state().session.doc().unwrap();
+    let e = d.model.iter().next().unwrap();
+    assert_eq!(e.common.color, cadcraft_engine::doc::color::Color::Index(3));
+    assert_eq!(e.common.layer, "WALL");
+    assert_eq!(e.common.linetype, "HIDDEN");
+    assert_eq!(header(&h, "CECOLOR"), 2, "the current colour is left alone");
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("home-selected.png")).unwrap();
+    }
+}

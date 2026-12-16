@@ -87,6 +87,7 @@ pub mod vpscale;
 pub mod authoring;
 pub mod blockdlg;
 pub mod homebar;
+pub mod homebar_props;
 pub mod wblock;
 mod window_edges;
 

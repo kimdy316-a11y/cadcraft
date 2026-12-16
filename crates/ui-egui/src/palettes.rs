@@ -320,7 +320,7 @@ fn section_header(ui: &mut egui::Ui, title: &str) -> Rect {
     hr
 }
 
-fn swatch(p: &egui::Painter, r: Rect, c: Color) {
+pub(crate) fn swatch(p: &egui::Painter, r: Rect, c: Color) {
     let rgb = c.resolve(Color::Index(7), Color::Index(7));
     p.rect_filled(r, 1.0, Color32::from_rgb(rgb.0, rgb.1, rgb.2));
     p.rect_stroke(r, 1.0, Stroke::new(1.0, Color32::from_gray(30)), egui::StrokeKind::Inside);
@@ -377,7 +377,7 @@ pub fn right_palettes(app: &mut CadApp, ui: &mut egui::Ui) {
 
 /// One of a layer row's On/Off, Freeze/Thaw or Lock/Unlock buttons, named with the layer as well,
 /// so a screen reader tells the rows' buttons apart.
-fn layer_row_icon(ui: &mut egui::Ui, icon: Icon, tip: &str, layer: &str) -> egui::Response {
+pub(crate) fn layer_row_icon(ui: &mut egui::Ui, icon: Icon, tip: &str, layer: &str) -> egui::Response {
     let r = icons::button(ui, icon, 18.0, tip, false);
     let enabled = ui.is_enabled();
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, false, format!("{}, {layer}", crate::i18n::t(tip))));
@@ -387,7 +387,7 @@ fn layer_row_icon(ui: &mut egui::Ui, icon: Icon, tip: &str, layer: &str) -> egui
 /// Up and Down in the current layer list move the focus from layer name to layer name, scrolling
 /// it into view, instead of down a column of row buttons (#3400). From the combo, Down goes to the
 /// current layer. `rows` holds each row's name and whether anything in the row has the focus.
-fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)], combo_focused: bool, current: Option<usize>) {
+pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)], combo_focused: bool, current: Option<usize>) {
     let step = ui.input(|i| {
         let plain = |k| i.key_pressed(k) && !i.modifiers.any();
         if plain(egui::Key::ArrowDown) {
@@ -416,7 +416,7 @@ fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)],
 }
 
 /// Tallest a drop-down list of layers (or linetypes) grows before it scrolls.
-const LAYER_MENU_HEIGHT: f32 = 300.0;
+pub(crate) const LAYER_MENU_HEIGHT: f32 = 300.0;
 
 pub(crate) fn layers_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();

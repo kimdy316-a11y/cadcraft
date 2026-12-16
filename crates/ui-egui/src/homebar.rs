@@ -19,6 +19,10 @@ pub enum Item {
     Small(&'static [Cmd]),
     /// A column of up to three icon-only buttons.
     Icons(&'static [Cmd]),
+    /// The current layer drop-down over two rows of layer buttons.
+    LayerStack,
+    /// The colour, lineweight and linetype drop-downs.
+    PropsStack,
 }
 
 pub struct Panel {
@@ -26,7 +30,7 @@ pub struct Panel {
     pub items: &'static [Item],
 }
 
-use Item::{Icons, Large, Small};
+use Item::{Icons, LayerStack, Large, PropsStack, Small};
 
 pub const PANELS: &[Panel] = &[
     Panel {
@@ -60,9 +64,7 @@ pub const PANELS: &[Panel] = &[
         name: "Layers",
         items: &[
             Large((Icon::LayerProps, "layer", "Layer Properties")),
-            Icons(&[(Icon::LayerOff, "layoff", "Layer Off"), (Icon::LayerIso, "layiso", "Isolate"), (Icon::LayerFreeze, "layfrz", "Freeze")]),
-            Icons(&[(Icon::LayerLock, "laylck", "Lock"), (Icon::Bulb, "layon", "Turn All Layers On"), (Icon::Unlock, "layulk", "Unlock")]),
-            Small(&[(Icon::MakeCurrent, "laymcur", "Make Current"), (Icon::LayerMatch, "laymch", "Match Layer"), (Icon::LayerPrev, "layerp", "Previous")]),
+            LayerStack,
         ],
     },
     Panel {
@@ -72,7 +74,7 @@ pub const PANELS: &[Panel] = &[
             Small(&[(Icon::BlockCreate, "block", "Create"), (Icon::BlockEdit, "bedit", "Edit"), (Icon::EditAttributes, "eattedit", "Edit Attributes")]),
         ],
     },
-    Panel { name: "Properties", items: &[Large((Icon::MatchProp, "matchprop", "Match Properties"))] },
+    Panel { name: "Properties", items: &[Large((Icon::MatchProp, "matchprop", "Match Properties")), PropsStack] },
     Panel {
         name: "Groups",
         items: &[Large((Icon::Group, "group", "Group")), Icons(&[(Icon::Ungroup, "ungroup", "Ungroup"), (Icon::GroupEdit, "groupedit", "Group Edit")])],
@@ -138,6 +140,8 @@ fn item_width(ui: &egui::Ui, item: &Item) -> f32 {
         Large(c) => large_width(ui, c.2),
         Small(cmds) => small_width(ui, &cmds.iter().map(|c| c.2).collect::<Vec<_>>()),
         Icons(_) => ICON_BTN + 4.0,
+        LayerStack => crate::homebar_props::LAYER_W.max(4.0 * (ICON_BTN + 2.0) + 8.0 + small_width(ui, &["Make Current", "Match Layer"])),
+        PropsStack => crate::homebar_props::PROPS_W,
     }
 }
 
@@ -157,6 +161,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         return;
     }
     let mut clicked: Option<&'static str> = None;
+    let data = crate::homebar_props::read(app);
+    let mut changes = Vec::new();
     egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
         let full = ui.max_rect();
         let total: f32 = PANELS.iter().map(|p| panel_width(ui, p)).sum();
@@ -166,7 +172,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
             for p in PANELS {
                 let w = panel_width(ui, p);
                 let r = Rect::from_min_size(pos2(x, area.top()), vec2(w, HEIGHT));
-                if let Some(c) = panel(ui, p, r) {
+                if let Some(c) = panel(ui, p, r, &data, &mut changes) {
                     clicked = Some(c);
                 }
                 x += w;
@@ -175,6 +181,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     if let Some(c) = clicked {
         app.start(c);
+    }
+    for c in changes {
+        crate::homebar_props::apply(app, &data, c);
     }
 }
 
@@ -191,7 +200,7 @@ fn frame(ui: &egui::Ui, name: &str, r: Rect) -> Rect {
 }
 
 /// One panel in `r`: its buttons, its name along the bottom and a divider on its right.
-fn panel(ui: &mut egui::Ui, p: &Panel, r: Rect) -> Option<&'static str> {
+fn panel(ui: &mut egui::Ui, p: &Panel, r: Rect, data: &crate::homebar_props::BarData, changes: &mut Vec<crate::homebar_props::Change>) -> Option<&'static str> {
     let body = frame(ui, p.name, r);
     let mut x = body.left() + PAD;
     let mut clicked = None;
@@ -202,6 +211,15 @@ fn panel(ui: &mut egui::Ui, p: &Panel, r: Rect) -> Option<&'static str> {
             Large(c) => large(ui, *c, col),
             Small(cmds) => column(ui, cmds, col, true),
             Icons(cmds) => column(ui, cmds, col, false),
+            LayerStack => {
+                let mut hit = None;
+                crate::homebar_props::layer_stack(ui, data, col, changes, &mut hit);
+                hit
+            }
+            PropsStack => {
+                crate::homebar_props::props_stack(ui, data, col, changes);
+                None
+            }
         };
         if hit.is_some() {
             clicked = hit;
@@ -238,6 +256,23 @@ fn large(ui: &mut egui::Ui, cmd: Cmd, col: Rect) -> Option<&'static str> {
     let galley = ui.painter().layout(label.to_string(), font, t.text, col.width() - 2.0);
     ui.painter().galley(pos2(col.center().x - galley.size().x / 2.0, icon.bottom() + 4.0), galley, t.text);
     clicked.then_some(cmd.1)
+}
+
+/// An icon-only button in `rect`; true when clicked.
+pub(crate) fn icon_button(ui: &mut egui::Ui, rect: Rect, cmd: Cmd) -> bool {
+    let (_, hit) = button(ui, rect, cmd);
+    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(SMALL_ICON, SMALL_ICON)), cmd.0, false);
+    hit
+}
+
+/// A small button in `rect`, icon and label; true when clicked.
+pub(crate) fn labelled_button(ui: &mut egui::Ui, rect: Rect, cmd: Cmd) -> bool {
+    let t = Tokens::get();
+    let (_, hit) = button(ui, rect, cmd);
+    let icon = Rect::from_center_size(pos2(rect.left() + 3.0 + SMALL_ICON / 2.0, rect.center().y), vec2(SMALL_ICON, SMALL_ICON));
+    icons::paint(ui.painter(), icon, cmd.0, false);
+    ui.painter().text(pos2(icon.right() + 6.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(13.0), t.text);
+    hit
 }
 
 fn column(ui: &mut egui::Ui, cmds: &[Cmd], col: Rect, labels: bool) -> Option<&'static str> {
@@ -428,6 +463,11 @@ mod tests {
                 let cmds: Vec<Cmd> = match item {
                     Large(c) => vec![*c],
                     Small(cs) | Icons(cs) => cs.to_vec(),
+                    LayerStack => ["layoff", "layiso", "layfrz", "laylck", "laymcur", "layon", "layulk", "layerp", "laymch"]
+                        .into_iter()
+                        .map(|id| (Icon::LayerProps, id, id))
+                        .collect(),
+                    PropsStack => Vec::new(),
                 };
                 for (_, id, _) in cmds {
                     let known = cadcraft_engine::cmd::find_command(&cadcraft_engine::cmd::resolve_alias(id)).is_some()
