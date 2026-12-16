@@ -201,13 +201,13 @@ pub fn rotation_arc(center: Vec2, end: Vec2, base_angle: Vec2, offset: f64, n: u
 }
 
 /// An XY parameter's two dimension lines: the horizontal one `x_offset` out beyond the base's
-/// side of the box (from `base` to `end`), the vertical one `y_offset` out beyond the end's side;
-/// each from its first point to its second.
+/// side of the box (from `base` to `end`), the vertical one `y_offset` out beyond the end's side
+/// (a negative offset is inward); each from its first point to its second.
 pub fn xy_dimensions(base: Vec2, end: Vec2, x_offset: f64, y_offset: f64) -> [(Vec2, Vec2); 2] {
     // Away from the box: below a base under the end, left of an end left of the base, and so on.
     let down = if base.y <= end.y { -1.0 } else { 1.0 };
     let right = if end.x >= base.x { 1.0 } else { -1.0 };
-    let hy = base.y + down * x_offset.abs();
-    let vx = end.x + right * y_offset.abs();
+    let hy = base.y + down * x_offset;
+    let vx = end.x + right * y_offset;
     [(Vec2::new(base.x, hy), Vec2::new(end.x, hy)), (Vec2::new(vx, base.y), Vec2::new(vx, end.y))]
 }

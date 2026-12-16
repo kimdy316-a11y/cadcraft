@@ -180,6 +180,12 @@ pub struct CanvasState {
     grip_editing: bool,
     /// The grip whose menu (Stretch, Add Vertex, Lengthen…) a right-click opened.
     pub(crate) grip_menu: Option<(Handle, usize)>,
+    /// The Block Editor action whose menu (Delete, Action Selection Set, Rename Action, Show or
+    /// Hide All Actions) a right-click on its icon opened; the action being renamed, with the
+    /// name typed so far; and whether the actions' icons are hidden (Hide All Actions).
+    pub action_menu: Option<i32>,
+    pub rename_action: Option<(i32, String)>,
+    pub hide_actions: bool,
     /// Dynamic block grips of the selection (cached), the one being dragged, and the list grip
     /// whose choices are open (and whether it opened this frame).
     pub(crate) dyn_grips: crate::dyngrips::Cache,
@@ -1256,7 +1262,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     if inside && pressed_secondary && idle && !app.canvas.snap_menu {
         app.canvas.grip_menu = grip_at(app, &xf, hover_pos).filter(|g| !grip_options(app, *g).is_empty());
     }
-    let enter = crate::context_menu::in_command(app, ui, inside, pressed_secondary);
+    // Right-click on an action's icon in the Block Editor opens its menu, as in AutoCAD.
+    if inside && pressed_secondary && idle && !app.canvas.snap_menu {
+        app.canvas.action_menu = blockedit::action_at(app, ui.ctx(), &xf, hover_pos);
+    }
+    let enter = app.canvas.action_menu.is_none() && crate::context_menu::in_command(app, ui, inside, pressed_secondary);
     if enter {
         if right_click_cancels_placing(app) {
             crate::cmdline::escape(app);
@@ -1266,7 +1276,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     }
     crate::dyngrips::menu(app, ui.ctx(), &xf);
-    if idle && !app.canvas.snap_menu && app.canvas.grip_menu.is_some() {
+    blockedit::rename_dialog(app, ui.ctx());
+    if idle && !app.canvas.snap_menu && app.canvas.action_menu.is_some() {
+        blockedit::action_menu(app, &resp);
+    } else if idle && !app.canvas.snap_menu && app.canvas.grip_menu.is_some() {
         grip_menu(app, &resp);
     } else if (idle && !enter) || app.canvas.snap_menu {
         crate::context_menu::show(app, &resp);

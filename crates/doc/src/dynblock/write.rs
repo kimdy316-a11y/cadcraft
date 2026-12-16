@@ -56,7 +56,9 @@ pub enum ParameterSpec {
     Polar { base: Vec3, end: Vec3, label: Option<String>, angle_label: Option<String>, label_offset: f64, grips: u8 },
     /// Horizontal and vertical distances (X Distance1, Y Distance1) from `base` to `end`; 0, 1
     /// (end), 2 (base and end) or 4 grips (every corner).
-    Xy { base: Vec3, end: Vec3, x_label: Option<String>, y_label: Option<String>, grips: u8 },
+    /// `x_offset`, `y_offset`: how far out from the box its horizontal and vertical dimensions
+    /// stand (None: as AutoCAD places them by default).
+    Xy { base: Vec3, end: Vec3, x_label: Option<String>, y_label: Option<String>, grips: u8, x_offset: Option<f64>, y_offset: Option<f64> },
     /// Aligns references with other objects: from `base` towards `end`, perpendicular or
     /// tangent; one grip, at `base`.
     Alignment { base: Vec3, end: Vec3, perpendicular: bool },
@@ -901,7 +903,7 @@ fn add_polar(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, S
 
 /// [`add_parameter`] for one parameter type.
 fn add_xy(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
-    let ParameterSpec::Xy { base, end, x_label, y_label, grips } = spec else { return Err("Not a xy parameter.".into()) };
+    let ParameterSpec::Xy { base, end, x_label, y_label, grips, x_offset, y_offset } = spec else { return Err("Not a xy parameter.".into()) };
     if !finite(*base) || !finite(*end) || !finite(*end - *base) {
         return Err("Invalid point.".into());
     }
@@ -951,7 +953,8 @@ fn add_xy(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, Stri
     tags.extend([tag(177, 0), tag(100, "AcDbBlockXYParameter"), tag(305, &y_label), tag(306, &x_label), tag(307, ""), tag(308, "")]);
     // The dimensions stand off the box as AutoCAD draws them (28.97 for a box 444.7 wide).
     let off = ((*end - *base).x.abs().max((*end - *base).y.abs()) * 0.065).max(1e-6);
-    tags.extend([real(141, off), real(140, off), tag(309, ""), tag(97, 1), real(146, 0.0), real(147, 0.0), real(148, 0.0), tag(176, 0)]);
+    let (xo, yo) = (x_offset.filter(|v| v.is_finite()).unwrap_or(off), y_offset.filter(|v| v.is_finite()).unwrap_or(off));
+    tags.extend([real(141, yo), real(140, xo), tag(309, ""), tag(97, 1), real(146, 0.0), real(147, 0.0), real(148, 0.0), tag(176, 0)]);
     tags.extend([tag(410, ""), tag(96, 1), real(142, 0.0), real(143, 0.0), real(144, 0.0), tag(175, 0)]);
     a.new.insert(first_grip, ForeignObject { handle: h, kind: "BLOCKXYPARAMETER".into(), tags });
     a.class("BLOCKXYPARAMETER", "AcDbBlockXYParameter");

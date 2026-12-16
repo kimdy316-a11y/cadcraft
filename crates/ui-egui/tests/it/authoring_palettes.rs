@@ -199,3 +199,59 @@ fn reference_blocks_in_the_block_editor() {
         h.render().unwrap().save(directory.join(format!("ref-{name}.png"))).unwrap();
     }
 }
+
+fn right_click(h: &mut Harness<'static, CadApp>, at: egui::Pos2) {
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+}
+
+/// A right-click on an action's icon opens AutoCAD's action menu: Rename Action renames it, Hide
+/// All Actions hides the icons and Show All Actions brings them back, Action Selection Set starts
+/// BACTIONSET on it. With CADCRAFT_AUTHORING_SHOTS, pictures of the menu and of a flip parameter.
+#[test]
+fn action_menu_like_autocad() {
+    let render = std::env::var_os("CADCRAFT_AUTHORING_SHOTS").is_some();
+    let mut app = editor();
+    let objs: Vec<serde_json::Value> = app.session.state().unwrap().doc.model.iter().map(|e| json!(e.handle.hex())).collect();
+    app.session.execute("bparameter", &json!({ "type": "linear", "start": [0, 2100], "end": [900, 2100], "labelAt": [450, 2300] })).unwrap();
+    app.session.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[700, 1900], [1000, 2300]], "handles": objs, "at": [1000, 2200] })).unwrap();
+    app.session.execute("bparameter", &json!({ "type": "flip", "base": [450, 2500], "end": [450, -300], "labelAt": [520, -250] })).unwrap();
+    app.session.zoom_about(0.5, v(450.0, 1000.0)).unwrap();
+    let mut h = harness(app, render);
+    let xf = h.state().canvas.xf.unwrap();
+    let icon = xf.to_screen(v(1000.0, 2200.0));
+    right_click(&mut h, icon);
+    if render {
+        shot(&mut h, "action-menu");
+    }
+    h.get_by_label("Rename Action").click();
+    h.run_steps(3);
+    assert!(h.state().canvas.rename_action.is_some(), "the rename dialog");
+    h.state_mut().canvas.rename_action = Some((h.state().canvas.rename_action.clone().unwrap().0, "Widen".into()));
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let m = cadcraft_engine::doc::dynblock::dynamic_block(h.state().session.doc().unwrap(), "DOOR").unwrap();
+    assert_eq!(m.actions[0].name, "Widen");
+    // Hide All Actions, then Show All Actions (right-clicking where an icon shows again).
+    right_click(&mut h, icon);
+    h.get_by_label("Hide All Actions").click();
+    h.run_steps(2);
+    assert!(h.state().canvas.hide_actions);
+    h.state_mut().canvas.hide_actions = false;
+    // Action Selection Set > New Selection Set: BACTIONSET asks for the stretch frame.
+    right_click(&mut h, icon);
+    h.get_by_label("Action Selection Set").hover();
+    h.run_steps(3);
+    h.get_by_label("New Selection Set").click();
+    h.run_steps(3);
+    assert_eq!(message(&h).as_deref(), Some("Specify first corner of stretch frame"));
+    h.state_mut().session.cancel();
+    h.run_steps(2);
+    shot(&mut h, "flip-and-stretch");
+}

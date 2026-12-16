@@ -97,8 +97,20 @@ pub(super) fn wash(app: &CadApp, p: &egui::Painter, rect: Rect) {
 /// With the pointer on an action's badge: the objects it acts on highlighted and, for a stretch,
 /// its frame as a dashed outline (as AutoCAD shows an action's selection set and frame).
 fn paint_action_reach(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf, block: &str) {
+    // The action under the pointer, or else the one picked (AutoCAD shows a picked action's
+    // objects and frame too).
+    let picked = app.session.picked_elements();
+    let node = hovered_mark(app, ctx, xf).or_else(|| match picked[..] {
+        [one] => Some(one),
+        _ => None,
+    });
+    if let Some(node) = node {
+        paint_one_reach(app, ctx, p, xf, block, node);
+    }
+}
+
+fn paint_one_reach(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf, block: &str, node: i32) {
     type Cache = Option<((u64, u64, i32, i64), Arc<DisplayList>)>;
-    let Some(node) = hovered_mark(app, ctx, xf) else { return };
     let Ok(st) = app.session.state() else { return };
     let Some(m) = dynamic_block(&st.doc, block) else { return };
     let Some(a) = m.actions.iter().find(|a| a.node == node) else { return };
@@ -359,11 +371,145 @@ fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32>
                 segment_distance(a, b, pos) <= REACH || label_rect(l, Align2::LEFT_BOTTOM, label).contains(pos)
             }
             Mark::Parameter { at, label, .. } => label_rect(to(*at), Align2::LEFT_BOTTOM, label).contains(pos),
-            Mark::Action { at, .. } => action_rect(to(*at)).contains(pos),
+            Mark::Action { at, .. } => !app.canvas.hide_actions && action_rect(to(*at)).contains(pos),
             Mark::Alignment { base, end, .. } => segment_distance(to(*base), to(*end), pos) <= REACH,
             Mark::BasePoint { at, .. } => to(*at).distance(pos) <= 12.0,
         })
         .map(mark_node)
+}
+
+/// The action whose icon is under `pos`, when the Block Editor waits for a pick.
+pub(super) fn action_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Option<Pos2>) -> Option<i32> {
+    let pos = pos?;
+    if app.session.prompting() || editing(app).is_none() || app.canvas.hide_actions {
+        return None;
+    }
+    let marks = marks(app, ctx);
+    marks.0.iter().find_map(|m| match m {
+        Mark::Action { node, at, .. } if action_rect(xf.to_screen(at.xy())).contains(pos) => Some(*node),
+        _ => None,
+    })
+}
+
+/// What the action menu's items do.
+enum ActionChoice {
+    Delete,
+    Selection(&'static str),
+    Rename,
+    ShowAll(bool),
+}
+
+/// The menu a right-click on an action's icon opens, as AutoCAD's: Delete, Action Selection Set
+/// (New Selection Set, Modify Selection Set), Rename Action, Show All Actions, Hide All Actions.
+pub(super) fn action_menu(app: &mut CadApp, resp: &egui::Response) {
+    let Some(node) = app.canvas.action_menu else { return };
+    let mut chosen = None;
+    let open = crate::context_menu::popup(resp)
+        .show(|ui| {
+            if ui.button(crate::tl!("Delete")).clicked() {
+                chosen = Some(ActionChoice::Delete);
+                ui.close();
+            }
+            ui.menu_button(crate::tl!("Action Selection Set"), |ui| {
+                if ui.button(crate::tl!("New Selection Set")).clicked() {
+                    chosen = Some(ActionChoice::Selection("New"));
+                    ui.close();
+                }
+                if ui.button(crate::tl!("Modify Selection Set")).clicked() {
+                    chosen = Some(ActionChoice::Selection("Modify"));
+                    ui.close();
+                }
+            });
+            if ui.button(crate::tl!("Rename Action")).clicked() {
+                chosen = Some(ActionChoice::Rename);
+                ui.close();
+            }
+            ui.separator();
+            if ui.button(crate::tl!("Show All Actions")).clicked() {
+                chosen = Some(ActionChoice::ShowAll(true));
+                ui.close();
+            }
+            if ui.button(crate::tl!("Hide All Actions")).clicked() {
+                chosen = Some(ActionChoice::ShowAll(false));
+                ui.close();
+            }
+        })
+        .is_some();
+    if !open || chosen.is_some() {
+        app.canvas.action_menu = None;
+    }
+    let Some(choice) = chosen else { return };
+    let r = match choice {
+        ActionChoice::Delete => app.run("blocks.element.erase", json!({ "nodes": [node] })).map(|_| ()),
+        ActionChoice::Selection(mode) => {
+            // BACTIONSET on the action: picked first, so it asks New or Modify straight away.
+            let picked = app.session.pick_elements(&[node], false).map_err(|e| e.to_string());
+            picked.map(|()| {
+                app.start("bactionset");
+                if let Err(e) = app.session.input(cadcraft_engine::Input::Keyword(mode.into())) {
+                    app.session.echo(e.to_string());
+                }
+            })
+        }
+        ActionChoice::Rename => {
+            let name = marks_of(app).into_iter().find_map(|m| match m {
+                Mark::Action { node: n, name, .. } if n == node => Some(name),
+                _ => None,
+            });
+            app.canvas.rename_action = Some((node, name.unwrap_or_default()));
+            Ok(())
+        }
+        ActionChoice::ShowAll(show) => {
+            app.canvas.hide_actions = !show;
+            Ok(())
+        }
+    };
+    if let Err(e) = r {
+        app.session.echo(e);
+    }
+}
+
+/// The Block Editor's marks now (uncached), for the menu's choices.
+fn marks_of(app: &CadApp) -> Vec<Mark> {
+    app.session.state().ok().and_then(|st| st.block_edit.as_ref().map(|be| be.marks(&st.doc))).unwrap_or_default()
+}
+
+/// Rename Action: the action's name to edit, OK renames it (BACTIONRENAME).
+pub(super) fn rename_dialog(app: &mut CadApp, ctx: &egui::Context) {
+    let Some((node, mut name)) = app.canvas.rename_action.take() else { return };
+    let (mut ok, mut cancel) = (false, false);
+    crate::modal::instant(ctx, egui::Id::unique("cc_rename_action")).show(ctx, |ui| {
+        ui.set_width(320.0);
+        ui.label(RichText::new(crate::tl!("Rename Action")).strong());
+        ui.add_space(6.0);
+        let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(300.0));
+        if !edit.has_focus() && !edit.lost_focus() {
+            edit.request_focus();
+        }
+        if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            ok = true;
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button(crate::tl!("OK")).clicked() {
+                ok = true;
+            }
+            if ui.button(crate::tl!("Cancel")).clicked() || crate::framework::escape_pressed(ui.ctx()) {
+                cancel = true;
+            }
+        });
+    });
+    if cancel {
+        return;
+    }
+    if ok {
+        if let Err(e) = app.run("bactionrename", json!({ "action": node, "name": name.trim() })) {
+            app.session.echo(e);
+            app.canvas.rename_action = Some((node, name));
+        }
+        return;
+    }
+    app.canvas.rename_action = Some((node, name));
 }
 
 /// A double-click on a lookup action's mark opens its Property Lookup Table; whether it did.
@@ -447,6 +593,18 @@ fn dimension(p: &Painter, from: [Pos2; 2], to: [Pos2; 2], line: Stroke, color: C
     }
 }
 
+/// AutoCAD's flip grip: a broad arrow whose tip is at `at`, coming from the `-n` side (`n` a
+/// unit vector across the reflection line).
+fn flip_grip(p: &Painter, at: Pos2, n: egui::Vec2, color: Color32) {
+    let u = -n;
+    // Its tail out on the far side, a shaft, and the head ending at the line.
+    let (tail, neck) = (at - u * 20.0, at - u * 9.0);
+    let t = vec2(-u.y, u.x);
+    let shaft = [tail + t * 4.0, neck + t * 4.0, neck - t * 4.0, tail - t * 4.0];
+    p.add(Shape::convex_polygon(shaft.to_vec(), color, Stroke::NONE));
+    p.add(Shape::convex_polygon(vec![neck + t * 9.0, at, neck - t * 9.0], color, Stroke::NONE));
+}
+
 /// A dashed line from `a` to `b` on screen.
 fn dashed(p: &Painter, a: Pos2, b: Pos2, line: Stroke) {
     let along = b - a;
@@ -513,6 +671,9 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
     let hovered = hovered_mark(app, ctx, xf);
     let boxed = &app.canvas.band.elements;
     for m in all {
+        if app.canvas.hide_actions && matches!(m, Mark::Action { .. }) {
+            continue;
+        }
         let node = mark_node(m);
         // A parameter the visibility state leaves out shows dimmed (BVMODE 1).
         let dim = m.parameter_node().is_some_and(|n| inactive.contains(&n));
@@ -671,17 +832,15 @@ fn draw_mark(p: &Painter, xf: &Xf, m: &Mark, st: &MarkStyle) {
             along_text(p, l0, l1, label, &font, accent);
         }
         Mark::Flip { base, end, label_at, label, grip, .. } => {
-            // The reflection line, its label and a flip grip at the base: two arrows pointing
-            // across the line, as AutoCAD's flip grip.
+            // As AutoCAD draws a flip parameter: the reflection line dotted, its label, and the
+            // flip grip at the base, a broad arrow beside the line pointing at it.
             let (a, b, l) = (to(*base), to(*end), to(*label_at));
             let along = b - a;
             let len = along.length().max(1e-6);
             let u = along / len;
-            p.line_segment([a, b], line);
+            dashed(p, a, b, line);
             if *grip {
-                let n = vec2(-u.y, u.x);
-                arrow(p, a + n * 5.0, n, grip_dyn);
-                arrow(p, a - n * 5.0, -n, grip_dyn);
+                flip_grip(p, a, vec2(-u.y, u.x), grip_dyn);
             }
             p.text(l, Align2::LEFT_BOTTOM, label, font.clone(), accent);
         }

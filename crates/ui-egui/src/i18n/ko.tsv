@@ -1405,3 +1405,9 @@ menu	Modify	수정
 	The changes you made have not been saved. What do you want to do?	변경 사항이 저장되지 않았습니다. 어떻게 하시겠습니까?
 	Save the changes to {name}	변경 사항을 {name}에 저장
 	Discard the changes and close the Block Editor	변경 사항을 버리고 블록 편집기 닫기
+	Action Selection Set	액션 선택 세트
+	New Selection Set	새 선택 세트
+	Modify Selection Set	선택 세트 수정
+	Rename Action	액션 이름 바꾸기
+	Show All Actions	모든 액션 표시
+	Hide All Actions	모든 액션 숨기기

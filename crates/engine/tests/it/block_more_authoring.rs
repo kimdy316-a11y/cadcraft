@@ -284,3 +284,77 @@ fn marks_carry_what_autocad_draws() {
     assert!(!s.elements_in_box(Vec2::new(-0.1, -0.1), Vec2::new(10.1, 4.1), false).contains(&xy));
     assert!(s.elements_in_box(Vec2::new(-50.0, -50.0), Vec2::new(60.0, 60.0), false).contains(&xy));
 }
+
+fn action(s: &Session, name: &str) -> cadcraft_engine::doc::dynblock::Action {
+    dynamic_block(s.doc().unwrap(), "B").unwrap().actions.into_iter().find(|a| a.name == name).expect(name)
+}
+
+/// BACTIONSET makes a stretch again with a new frame and objects, under its name and where it
+/// was; Modify adds to its objects or takes some away; BACTIONRENAME renames it.
+#[test]
+fn action_selection_set_and_rename() {
+    let mut s = Session::new();
+    let (_, objs) = boxed(&mut s);
+    let c = made(s.execute("circle", &json!({ "center": [5, 2], "radius": 1 })).unwrap());
+    s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[8, -1], [11, 5]], "handles": objs, "at": [12, -2] })).unwrap();
+    let was = action(&s, "Stretch");
+    // New: another frame, the circle with the box.
+    let mut both: Vec<Value> = objs.iter().map(|h| json!(h)).collect();
+    both.push(c.clone());
+    s.execute("bactionset", &json!({ "action": "Stretch", "mode": "new", "frame": [[3, -1], [11, 5]], "handles": both })).unwrap();
+    let now = action(&s, "Stretch");
+    assert_ne!(now.node, was.node, "made again");
+    assert_eq!(now.at, was.at, "where it was");
+    assert_eq!(now.selection.len(), 2);
+    let ActionKind::Stretch { frame, .. } = &now.kind else { panic!() };
+    assert!((frame[0].x - 3.0).abs() < 1e-9, "{frame:?}");
+    // Modify: take the circle away, the frame kept.
+    s.execute("bactionset", &json!({ "action": "Stretch", "mode": "modify", "remove": [c] })).unwrap();
+    let now = action(&s, "Stretch");
+    assert_eq!(now.selection.len(), 1);
+    let ActionKind::Stretch { frame, .. } = &now.kind else { panic!() };
+    assert!((frame[0].x - 3.0).abs() < 1e-9, "the frame kept: {frame:?}");
+    // Rename; a name another element has is refused.
+    s.execute("bactionrename", &json!({ "action": "Stretch", "name": "Widen" })).unwrap();
+    action(&s, "Widen");
+    assert!(s.execute("bactionrename", &json!({ "action": "Widen", "name": "Linear" })).is_err());
+    // Typed: the action picked, New, the frame, the objects.
+    let node = action(&s, "Widen").node;
+    s.pick_elements(&[node], false).unwrap();
+    s.cmdline("bactionset").unwrap();
+    s.input(cadcraft_engine::Input::Keyword("New".into())).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(8.0, -1.0))).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(11.0, 5.0))).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(-1.0, -1.0))).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(11.0, 5.0))).unwrap();
+    s.input(cadcraft_engine::Input::Enter).unwrap();
+    assert!(s.current_prompt().is_none(), "done");
+    let now = action(&s, "Widen");
+    let ActionKind::Stretch { frame, .. } = &now.kind else { panic!() };
+    assert!((frame[0].x - 8.0).abs() < 1e-9, "{frame:?}");
+}
+
+/// An XY parameter placed at the command line asks where each dimension goes, as a linear one
+/// is placed, and keeps those offsets.
+#[test]
+fn xy_dimensions_are_placed_like_linear_ones() {
+    use cadcraft_engine::doc::dynblock::Mark;
+    let mut s = Session::new();
+    boxed(&mut s);
+    s.cmdline("bparameter").unwrap();
+    s.input(cadcraft_engine::Input::Keyword("Xy".into())).unwrap();
+    for p in [Vec2::new(0.0, 0.0), Vec2::new(10.0, 4.0), Vec2::new(5.0, -2.0), Vec2::new(13.0, 2.0)] {
+        s.input(cadcraft_engine::Input::Point(p)).unwrap();
+    }
+    s.input(cadcraft_engine::Input::Enter).unwrap();
+    assert!(s.current_prompt().is_none(), "done: {:?}", s.current_prompt().map(|p| p.message));
+    let st = s.state().unwrap();
+    let marks = st.block_edit.as_ref().unwrap().marks(&st.doc);
+    let found = marks.iter().find_map(|m| match m {
+        Mark::Xy { x_offset, y_offset, .. } => Some((*x_offset, *y_offset)),
+        _ => None,
+    });
+    let (x, y) = found.expect("an XY mark");
+    assert!((x - 2.0).abs() < 1e-9 && (y - 3.0).abs() < 1e-9, "{x} {y}");
+}

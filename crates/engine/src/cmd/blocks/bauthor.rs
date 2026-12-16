@@ -19,8 +19,11 @@ use crate::cmd::machines::{SelOutcome, SelectPhase, number};
 use crate::cmd::{CommandSpec, bad, point_param, points_param, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
+mod actionset;
+
 pub(super) fn specs() -> Vec<CommandSpec> {
-    vec![
+    let mut out = actionset::specs();
+    out.extend([
         CommandSpec::new("bparameter", "Parameter", run_bparameter)
             .alias(&["-bparameter"])
             .params(
@@ -35,7 +38,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             )
             .enabled(authoring)
             .interactive(|_| Ok(Box::new(BactionM::default()))),
-    ]
+    ]);
+    out
 }
 
 /// The Block Editor is open on a block (parameters and actions belong to a block).
@@ -159,7 +163,16 @@ fn run_bparameter(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(bad("bparameter", "an XY parameter has 0, 1, 2 or 4 grips"));
             }
             let text = |k: &str| str_param(p, k).map(str::trim).filter(|l| !l.is_empty()).map(str::to_string);
-            ParameterSpec::Xy { base: to_block(start, base), end: to_block(end, base), x_label: text("xLabel"), y_label: text("yLabel"), grips }
+            let offset = |k: &str| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+            ParameterSpec::Xy {
+                base: to_block(start, base),
+                end: to_block(end, base),
+                x_label: text("xLabel"),
+                y_label: text("yLabel"),
+                grips,
+                x_offset: offset("xOffset"),
+                y_offset: offset("yOffset"),
+            }
         }
         Some("alignment") => {
             let at = point_param(p, "base").ok_or_else(|| bad("bparameter", "`base` ([x, y]) is required"))?;
@@ -401,6 +414,22 @@ fn stretch_lists(d: &Drawing, handles: &[Handle], frame: &[Vec2]) -> (Vec<Handle
 pub const ACTION_POINT_RED: cadcraft_color::Rgb = cadcraft_color::Rgb(0xff, 0x3b, 0x3b);
 /// The blue of a stretch frame being set up (light enough to see on the dark canvas).
 pub const STRETCH_FRAME_BLUE: cadcraft_color::Rgb = cadcraft_color::Rgb(0x4d, 0xa3, 0xff);
+
+/// The closed outline through `frame` (two points or more) as blue dashes, as a stretch frame is
+/// drawn while it is set up.
+fn dashed_outline(s: &Session, frame: &[Vec2]) -> Vec<cadcraft_doc::Entity> {
+    let px = s.pixel_size();
+    let mut out = Vec::new();
+    if frame.len() > 1 {
+        let closed = frame.iter().copied().chain(frame.first().copied()).collect::<Vec<_>>();
+        for w in closed.windows(2) {
+            for (a, b) in dashes(w[0], w[1], px * 8.0, px * 5.0) {
+                out.push(colored(crate::cmd::helpers::line(a, b), STRETCH_FRAME_BLUE));
+            }
+        }
+    }
+    out
+}
 
 /// An object of `kind` drawn in colour `rgb` (a preview mark).
 fn colored(kind: EntityKind, rgb: cadcraft_color::Rgb) -> cadcraft_doc::Entity {
@@ -648,7 +677,10 @@ enum PStage {
     RotAngle,
     RotBaseAngle,
     RotGrips,
-    /// An XY parameter's grips (after its two corners).
+    /// An XY parameter: where its horizontal dimension goes, then its vertical one (each placed
+    /// as a linear parameter's is), then its grips (after its two corners).
+    XyX,
+    XyY,
     XyGrips,
     /// An alignment parameter: its base point, then its direction (or its type).
     AlignBase,
@@ -694,6 +726,9 @@ struct BparameterM {
     align: bool,
     tangent: bool,
     basept: bool,
+    /// An XY parameter's dimensions: how far out from the box each stands (None: the default).
+    x_offset: Option<f64>,
+    y_offset: Option<f64>,
 }
 
 const TYPES: &[(&str, &str)] = &[
@@ -715,7 +750,7 @@ impl BparameterM {
         let p = if self.polar {
             json!({ "type": "polar", "start": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "labelAt": [self.label_at.x, self.label_at.y], "label": label, "grips": grips })
         } else if self.xy {
-            json!({ "type": "xy", "start": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "grips": grips })
+            json!({ "type": "xy", "start": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "grips": grips, "xOffset": self.x_offset, "yOffset": self.y_offset })
         } else if self.align {
             json!({ "type": "alignment", "base": [self.start.x, self.start.y], "end": [self.end.x, self.end.y], "perpendicular": !self.tangent })
         } else if self.basept {
@@ -734,6 +769,33 @@ impl BparameterM {
             json!({ "type": "point", "at": [self.start.x, self.start.y], "labelAt": [self.label_at.x, self.label_at.y], "label": label, "grips": grips })
         };
         run_bparameter(s, &p).map(|_| Step::Done)
+    }
+
+    /// An XY parameter's dimension offsets that put its horizontal dimension through `p`'s Y and
+    /// its vertical one through `p`'s X (out from the box, as [`xy_dimensions`] takes them).
+    fn xy_offsets(&self, p: Vec2) -> (f64, f64) {
+        let down = if self.start.y <= self.end.y { -1.0 } else { 1.0 };
+        let right = if self.end.x >= self.start.x { 1.0 } else { -1.0 };
+        ((p.y - self.start.y) * down, (p.x - self.end.x) * right)
+    }
+
+    /// An XY parameter's preview: its two dimensions, each with extension lines and its label,
+    /// out from the box `start`–`end` by `x_off` and `y_off`.
+    fn xy_preview(&self, end: Vec2, x_off: f64, y_off: f64, labels: [String; 2], h: f64, text: &dyn Fn(Vec2, String) -> EntityKind) -> Vec<EntityKind> {
+        use crate::cmd::helpers::line;
+        let (b, e) = (self.start, end);
+        let [hd, vd] = cadcraft_doc::dynblock::xy_dimensions(b, e, x_off, y_off);
+        let [xl, yl] = labels;
+        vec![
+            line(b, hd.0),
+            line(Vec2::new(e.x, b.y), hd.1),
+            line(hd.0, hd.1),
+            line(Vec2::new(e.x, b.y), vd.0),
+            line(e, vd.1),
+            line(vd.0, vd.1),
+            text((hd.0 + hd.1) * 0.5 + Vec2::new(0.0, h * 0.3), xl),
+            text((vd.0 + vd.1) * 0.5 + Vec2::new(h * 0.3, 0.0), yl),
+        ]
     }
 
     /// The option keywords of the first point's prompt.
@@ -757,6 +819,8 @@ impl Interactive for BparameterM {
         match self.stage {
             PStage::Type => Prompt::new("Enter parameter type", KW).kw(&TYPES.iter().map(|(k, _)| *k).collect::<Vec<_>>()),
             PStage::Start if self.polar || self.xy => Prompt::new("Specify base point", Accept::POINT).kw(&["Name", "Label", "Chain", "Description", "Palette"]),
+            PStage::XyX => Prompt::new("Specify location of the horizontal dimension", Accept::POINT),
+            PStage::XyY => Prompt::new("Specify location of the vertical dimension", Accept::POINT),
             PStage::XyGrips => Prompt::new("Enter number of grips", KW).kw(&["0", "1", "2", "4"]).default("1"),
             PStage::AlignBase => Prompt::new("Specify base point of alignment", Accept::POINT),
             PStage::AlignDir => Prompt::new("Specify alignment direction or alignment type", Accept::POINT).kw(&["Type"]).base(self.start),
@@ -851,11 +915,11 @@ impl Interactive for BparameterM {
                         s.echo("The endpoint must differ from the start point.");
                     } else {
                         self.end = p;
-                        self.stage = if self.xy { PStage::XyGrips } else { PStage::LinearLabel };
+                        self.stage = if self.xy { PStage::XyX } else { PStage::LinearLabel };
                     }
                 }
             }
-            PStage::XyGrips | PStage::AlignBase | PStage::AlignDir | PStage::BaseAt => return self.turn_input(s, i),
+            PStage::XyX | PStage::XyY | PStage::XyGrips | PStage::AlignBase | PStage::AlignDir | PStage::BaseAt => return self.turn_input(s, i),
             PStage::LinearLabel | PStage::PointLabel => {
                 if let Input::Point(p) = i {
                     self.label_at = p;
@@ -981,9 +1045,14 @@ impl Interactive for BparameterM {
             vec![line(at + Vec2::new(-r, -r), at + Vec2::new(r, r)), line(at + Vec2::new(-r, r), at + Vec2::new(r, -r))]
         };
         match self.stage {
-            PStage::End if self.xy => {
-                let corner = Vec2::new(cursor.x, self.start.y);
-                vec![line(self.start, corner), line(corner, cursor), text((self.start + corner) * 0.5, label("X Distance")), text((corner + cursor) * 0.5, label("Y Distance"))]
+            PStage::End if self.xy => self.xy_preview(cursor, h * 2.0, h * 2.0, [label("X Distance"), label("Y Distance")], h, &text),
+            PStage::XyX => {
+                let x = self.xy_offsets(cursor).0;
+                self.xy_preview(self.end, x, self.y_offset.unwrap_or(h * 2.0), [label("X Distance"), label("Y Distance")], h, &text)
+            }
+            PStage::XyY => {
+                let y = self.xy_offsets(cursor).1;
+                self.xy_preview(self.end, self.x_offset.unwrap_or(h * 2.0), y, [label("X Distance"), label("Y Distance")], h, &text)
             }
             PStage::End => dimension(self.start, cursor, h * 2.0, label("Distance")),
             PStage::LinearLabel => dimension(self.start, self.end, offset_of(self.start, self.end, cursor), label("Distance")),
@@ -1013,8 +1082,17 @@ impl Interactive for BparameterM {
                 let dir = (cursor - self.start).normalized();
                 vec![circle(self.start, r), line(self.start, self.start + dir * r), text(self.start, label("Angle"))]
             }
-            PStage::FlipEnd => vec![line(self.start, cursor), text((self.start + cursor) * 0.5, label("Flip state"))],
-            PStage::FlipLabel => vec![line(self.start, self.end), line((self.start + self.end) * 0.5, cursor), text(cursor, label("Flip state"))],
+            // The reflection line dashed, as AutoCAD draws it, then its label.
+            PStage::FlipEnd => {
+                let mut v: Vec<EntityKind> = dashes(self.start, cursor, h * 0.6, h * 0.4).into_iter().map(|(a, b)| line(a, b)).collect();
+                v.push(text((self.start + cursor) * 0.5, label("Flip state")));
+                v
+            }
+            PStage::FlipLabel => {
+                let mut v: Vec<EntityKind> = dashes(self.start, self.end, h * 0.6, h * 0.4).into_iter().map(|(a, b)| line(a, b)).collect();
+                v.push(text(cursor, label("Flip state")));
+                v
+            }
             PStage::AlignDir => vec![line(self.start, cursor), text(self.start, "Alignment".into())],
             _ => Vec::new(),
         }
@@ -1101,6 +1179,23 @@ impl BparameterM {
                     Some(g) => return self.make(s, g),
                     None => s.echo("Enter 0 to 1."),
                 }
+            }
+            // Each dimension where it is clicked (Enter: the default), as a linear one is placed.
+            PStage::XyX => {
+                match &i {
+                    Input::Point(p) => self.x_offset = Some(self.xy_offsets(*p).0),
+                    Input::Enter => {}
+                    _ => return Ok(Step::Continue),
+                }
+                self.stage = PStage::XyY;
+            }
+            PStage::XyY => {
+                match &i {
+                    Input::Point(p) => self.y_offset = Some(self.xy_offsets(*p).1),
+                    Input::Enter => {}
+                    _ => return Ok(Step::Continue),
+                }
+                self.stage = PStage::XyGrips;
             }
             PStage::XyGrips => {
                 let grips = match &i {
@@ -1460,15 +1555,7 @@ impl Interactive for BactionM {
                 out.push(colored(crate::cmd::helpers::line(c + a, c + b), ACTION_POINT_RED));
             }
         }
-        let frame = self.frame_so_far(cursor);
-        if frame.len() > 1 {
-            let closed = frame.iter().copied().chain(frame.first().copied()).collect::<Vec<_>>();
-            for w in closed.windows(2) {
-                for (a, b) in dashes(w[0], w[1], px * 8.0, px * 5.0) {
-                    out.push(colored(crate::cmd::helpers::line(a, b), STRETCH_FRAME_BLUE));
-                }
-            }
-        }
+        out.extend(dashed_outline(s, &self.frame_so_far(cursor)));
         out
     }
 }

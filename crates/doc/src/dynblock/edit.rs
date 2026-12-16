@@ -121,6 +121,28 @@ fn move_grip(d: &mut Drawing, grip: Handle, at: Vec3, dir: Option<Vec3>) {
     }
 }
 
+/// Rename parameter or action `node` of block `block` (any case): its element name, which the
+/// Block Editor shows ("Stretch", "Flip1"). A name another element of the block has is refused.
+pub fn rename_element(d: &mut Drawing, block: &str, node: i32, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 255 || name.chars().any(char::is_control) {
+        return Err("Invalid name.".into());
+    }
+    let e = element(d, block, node)?;
+    if let Some(m) = super::dynamic_block(d, block) {
+        let taken = m.parameters.iter().map(|p| (p.node, p.element.as_str())).chain(m.actions.iter().map(|a| (a.node, a.name.as_str())));
+        if let Some((_, n)) = taken.filter(|(n, _)| *n != node).find(|(_, n)| n.eq_ignore_ascii_case(name)) {
+            return Err(format!("Another parameter or action is named \"{n}\"."));
+        }
+    }
+    let o = object_mut(d, e.handle).ok_or("No such element.")?;
+    let i = find(&o.tags, "AcDbBlockElement", 300).ok_or("No such element.")?;
+    if let Some(t) = o.tags.get_mut(i) {
+        *t = RawTag { code: 300, value: name.to_string() };
+    }
+    Ok(())
+}
+
 /// Move parameter or action `node` of block `block` (any case) by `delta`.
 pub fn move_element(d: &mut Drawing, block: &str, node: i32, delta: Vec3) -> Result<(), String> {
     if !finite(delta) {
