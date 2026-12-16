@@ -102,12 +102,12 @@ const BAR_EDGE: Color32 = Color32::from_rgb(120, 120, 120);
 
 /// Whether the canvas shows the Block Editor (its colours apply).
 pub(crate) fn in_editor(app: &CadApp) -> bool {
-    editing(app).is_some()
+    editing(app).is_some() || app.session.state().is_ok_and(|st| st.test_block.is_some())
 }
 
-/// The Block Editor's background over `rect`, as AutoCAD's: grey.
+/// The Block Editor's background over `rect`, as AutoCAD's: grey (its Test Block window's too).
 pub(super) fn wash(app: &CadApp, p: &egui::Painter, rect: Rect) {
-    if editing(app).is_some() {
+    if in_editor(app) {
         p.rect_filled(rect, 0.0, EDITOR_BG);
     }
 }

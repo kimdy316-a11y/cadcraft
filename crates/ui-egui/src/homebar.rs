@@ -160,6 +160,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| editor_bar(app, ui));
         return;
     }
+    // A Test Block window: AutoCAD's Test Block tab, Close Test Block.
+    if let Some(block) = app.session.state().ok().and_then(|st| st.test_block.clone()) {
+        egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| test_bar(app, ui, &block));
+        return;
+    }
     let mut clicked: Option<&'static str> = None;
     let data = crate::homebar_props::read(app);
     let mut changes = Vec::new();
@@ -339,6 +344,25 @@ fn tool(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, tip: &str, enabl
 
 /// The Block Editor's bar: Open/Save, Manage, Action Parameters, Visibility and Close, as
 /// AutoCAD's Block Editor tab arranges them.
+/// The Test Block window's bar: the block tested, and Close Test Block (closes the window, back
+/// to the Block Editor; nothing done here is kept).
+fn test_bar(app: &mut CadApp, ui: &mut egui::Ui, block: &str) {
+    let t = Tokens::get();
+    let full = ui.max_rect();
+    let label = block.to_string();
+    let name_w = text_w(ui, &label, 13.0).max(text_w(ui, crate::i18n::t("Test Block"), 12.5)) + 24.0;
+    let r = Rect::from_min_size(full.min, vec2(name_w, HEIGHT));
+    let body = frame(ui, "Test Block", r);
+    ui.painter().text(body.center(), Align2::CENTER_CENTER, &label, FontId::proportional(13.0), t.accent);
+    let w = large_width(ui, "Close Test Block");
+    let b = Rect::from_min_size(pos2(r.right() + PAD, full.top() + 3.0), vec2(w, HEIGHT - TITLE_H - 5.0));
+    let close = tool(ui, b, Icon::Close, "Close Test Block", "Close the Test Block window and go back to the Block Editor", true, false, true);
+    frame(ui, "Close", Rect::from_min_max(pos2(r.right(), full.top()), pos2(b.right() + PAD, full.top() + HEIGHT)));
+    if close {
+        app.request_close(None);
+    }
+}
+
 fn editor_bar(app: &mut CadApp, ui: &mut egui::Ui) {
     let Some((name, unsaved)) = crate::canvas::blockedit::editing(app) else { return };
     let t = Tokens::get();
@@ -371,6 +395,7 @@ fn editor_bar(app: &mut CadApp, ui: &mut egui::Ui) {
     big(ui, &mut x, Icon::BlockEdit, "Edit Block", "Edit another block (BEDIT)", true, false, Act::Start("bedit"), &mut act);
     big(ui, &mut x, Icon::Save, "Save Block", "Save the block (BSAVE)", unsaved, false, Act::Run("bsave"), &mut act);
     big(ui, &mut x, Icon::SaveAs, "Save Block As", "Save the block under another name (BSAVEAS)", !current, false, Act::Start("bsaveas"), &mut act);
+    big(ui, &mut x, Icon::Preview, "Test Block", "Try the block's grips in a Test Block window (BTESTBLOCK)", !current, false, Act::Run("btestblock"), &mut act);
     frame(ui, "Open/Save", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
     // Manage.
     let start = x;

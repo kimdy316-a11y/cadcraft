@@ -11,6 +11,7 @@ use crate::theme::Tokens;
 
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
+mod elements;
 #[cfg(test)]
 mod layer_menu_tests;
 /// The hatch pattern picker.
@@ -845,7 +846,7 @@ fn properties_header(app: &mut CadApp, ui: &mut egui::Ui) {
     let Some(types) = selected_types(ui, app, &sel) else { return };
     let count: usize = types.iter().map(|(_, hs)| hs.len()).sum();
     let header = match (count, types.as_slice()) {
-        (0, _) => crate::tl!("No selection").to_string(),
+        (0, _) => elements::title(app).unwrap_or_else(|| crate::tl!("No selection").to_string()),
         (1, [(n, _)]) => crate::i18n::t(n).to_string(),
         (n, [(ty, _)]) => format!("{} ({n})", crate::i18n::t(ty)),
         (n, _) => format!("{} ({n})", crate::tl!("All")),
@@ -1005,6 +1006,10 @@ fn plot_style_table_row(
 pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     properties_header(app, ui);
+    // A parameter or action picked in the Block Editor (nothing else selected): its properties.
+    if elements::show(app, ui) {
+        return;
+    }
     let sel = app.session.selection();
     let uid = app.session.state().ok().map(|st| st.uid);
     let Ok(d) = app.session.doc() else { return };

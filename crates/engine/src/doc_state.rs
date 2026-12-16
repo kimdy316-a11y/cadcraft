@@ -71,6 +71,9 @@ pub struct DocState {
     /// The Block Editor as BCLOSE left it after saving into the block: U right after (nothing
     /// done since) takes the save back and opens the editor again as it was.
     pub(crate) block_resume: Option<Box<crate::blockedit::BlockResume>>,
+    /// A Test Block window (BTESTBLOCK): a throwaway drawing to try the block's grips in, never
+    /// saved and closed without asking.
+    pub test_block: Option<String>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -105,12 +108,13 @@ impl DocState {
             chosen_links: Default::default(),
             open_fit_refused: false,
             block_resume: None,
+            test_block: None,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet
     /// saved into its block.
     pub fn is_dirty(&self) -> bool {
-        !Arc::ptr_eq(self.drawing(), &self.saved) || self.block_unsaved()
+        self.test_block.is_none() && (!Arc::ptr_eq(self.drawing(), &self.saved) || self.block_unsaved())
     }
     /// Show the drawing an undo or redo step holds, with nothing selected; returns the drawing as
     /// it was, as the step back.

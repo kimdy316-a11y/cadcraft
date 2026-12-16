@@ -27,12 +27,37 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             .enabled(editing_a_block)
             .noundo()
             .interactive(|_| Ok(Box::new(BsaveasM::default()))),
+        CommandSpec::new("btestblock", "Test Block", run_btestblock)
+            .params("{} → {block, title}: opens the Test Block window, a drawing of its own with one reference to the block as the editor has it (saved or not), to try its grips; closing it changes nothing")
+            .enabled(editing_a_block)
+            .noundo(),
         CommandSpec::new("bclose", "Close Block Editor", run_bclose)
             .params("{save?: bool (default true; false discards the changes not saved into the block)} → {block, saved}")
             .enabled(editing)
             .noundo()
             .interactive(|_| Ok(Box::new(BcloseM))),
     ]
+}
+
+/// BTESTBLOCK: the block as the Block Editor has it, saved or not, in a Test Block window of its
+/// own (a new drawing tab) with one reference at the origin; nothing done there comes back.
+fn run_btestblock(s: &mut Session, _p: &Value) -> Result<Value> {
+    let st = s.state()?;
+    let be = st.block_edit.as_ref().filter(|b| !b.current).ok_or_else(|| bad("btestblock", "the Block Editor is not open on a block"))?;
+    let name = be.name.clone();
+    let mut d = be.compose(&st.doc, &name)?;
+    // Only the reference to test: the drawing's own objects stay out.
+    d.model = cadcraft_doc::EntityStore::new();
+    let title = format!("Test Block - {name}");
+    s.open_drawing(d, &title, None);
+    s.execute("insert", &json!({ "name": name, "at": [0, 0] }))?;
+    let _ = s.zoom_extents();
+    let _ = s.execute("zoom", &json!({ "mode": "realtime", "factor": 0.7 }));
+    let st = s.state_mut()?;
+    st.test_block = Some(name.clone());
+    st.saved = st.doc.clone();
+    st.undo.clear();
+    Ok(json!({ "block": name, "title": title }))
 }
 
 fn editing(s: &Session) -> std::result::Result<(), String> {

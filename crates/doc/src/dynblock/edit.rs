@@ -183,6 +183,46 @@ pub fn rename_label(d: &mut Drawing, block: &str, node: i32, which: usize, name:
     Ok(())
 }
 
+/// Set the value set of parameter `node` (AutoCAD's Value Set in Properties: Dist type None,
+/// Increment or List, with its minimum, maximum and increment or its list): a linear parameter's
+/// distance, a polar parameter's distance, a rotation parameter's angle (radians). The grips
+/// then stop only at the allowed values, as in AutoCAD.
+pub fn set_value_set(d: &mut Drawing, block: &str, node: i32, set: &super::ValueSet) -> Result<(), String> {
+    if ![set.minimum, set.maximum, set.increment].iter().all(|v| v.is_finite()) || set.list.iter().any(|v| !v.is_finite()) {
+        return Err("Invalid value.".into());
+    }
+    if set.list.len() > 10_000 {
+        return Err("Too many values in the list.".into());
+    }
+    let e = element(d, block, node)?;
+    let marker = match &e.param {
+        Some(ParameterKind::Linear { .. }) => "AcDbBlockLinearParameter",
+        Some(ParameterKind::Polar { .. }) => "AcDbBlockPolarParameter",
+        Some(ParameterKind::Rotation { .. }) => "AcDbBlockRotationParameter",
+        _ => return Err("This parameter has no value set.".into()),
+    };
+    let o = object_mut(d, e.handle).ok_or("No such parameter.")?;
+    // Its flags (96), minimum, maximum and increment (141–143), the list's count (175) and values
+    // (144 each), in that order.
+    let i = find(&o.tags, marker, 96).ok_or("The parameter's value set is missing.")?;
+    let codes_ok = [141, 142, 143, 175].iter().enumerate().all(|(k, c)| o.tags.get(i + 1 + k).is_some_and(|t| t.code == *c));
+    if !codes_ok {
+        return Err("The parameter's value set can't be changed.".into());
+    }
+    let n = o.tags.get(i + 4).and_then(|t| t.value.trim().parse::<usize>().ok()).unwrap_or(0);
+    let end = (i + 5 + n).min(o.tags.len());
+    let mut new = vec![
+        RawTag { code: 96, value: set.flags.to_string() },
+        real(141, set.minimum),
+        real(142, set.maximum),
+        real(143, set.increment),
+        RawTag { code: 175, value: set.list.len().to_string() },
+    ];
+    new.extend(set.list.iter().map(|v| real(144, *v)));
+    o.tags.splice(i..end, new);
+    Ok(())
+}
+
 /// Move parameter or action `node` of block `block` (any case) by `delta`.
 pub fn move_element(d: &mut Drawing, block: &str, node: i32, delta: Vec3) -> Result<(), String> {
     if !finite(delta) {

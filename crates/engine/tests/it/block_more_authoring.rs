@@ -384,3 +384,51 @@ fn stretch_frame_corner_grips_and_label_rename() {
     let m = dynamic_block(s.doc().unwrap(), "B").unwrap();
     assert_eq!(m.parameters.iter().find(|q| i64::from(q.node) == p).unwrap().kind.label(), Some("Width"));
 }
+
+/// BTESTBLOCK opens the block as the editor has it (unsaved too) in a Test Block window: a
+/// drawing of its own with one reference, never asking to be saved; the editor stays as it was.
+#[test]
+fn test_block_window() {
+    let mut s = Session::new();
+    boxed(&mut s);
+    s.execute("circle", &json!({ "center": [5, 2], "radius": 1 })).unwrap();
+    let editor = s.active;
+    let r = s.execute("btestblock", &json!({})).unwrap();
+    assert_eq!(r["block"], "B");
+    assert_ne!(s.active, editor, "a window of its own");
+    let st = s.state().unwrap();
+    assert_eq!(st.test_block.as_deref(), Some("B"));
+    let refs: Vec<_> = st.doc.model.iter().collect();
+    assert_eq!(refs.len(), 1, "one reference");
+    let EntityKind::Insert(i) = &refs[0].kind else { panic!() };
+    assert_eq!(st.doc.block(&i.block).map(|b| b.entities.iter().count()), Some(2), "with the unsaved circle");
+    s.execute("move", &json!({ "handles": [refs[0].handle.hex()], "from": [0, 0], "to": [5, 0] })).ok();
+    assert!(!s.state().unwrap().is_dirty(), "never asks to be saved");
+    assert_eq!(s.docs[editor].block_editor(), Some("B"), "the editor stays open");
+    assert!(s.docs[editor].block_unsaved());
+}
+
+/// BPARAMETERVALUES sets a linear parameter's value set as AutoCAD's Properties does: an
+/// increment between limits, or a list; the parameter reads it back.
+#[test]
+fn value_sets() {
+    let mut s = Session::new();
+    boxed(&mut s);
+    let p = s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap()["node"].as_i64().unwrap();
+    s.execute("bparametervalues", &json!({ "parameter": p, "type": "increment", "increment": 5, "minimum": 10, "maximum": 50 })).unwrap();
+    let values = |s: &Session| match &dynamic_block(s.doc().unwrap(), "B").unwrap().parameters.iter().find(|q| i64::from(q.node) == p).unwrap().kind {
+        ParameterKind::Linear { values, .. } => values.clone(),
+        _ => panic!(),
+    };
+    let v = values(&s);
+    assert!(v.has_increment() && v.has_minimum() && v.has_maximum() && !v.is_list(), "{v:?}");
+    assert_eq!((v.increment, v.minimum, v.maximum), (5.0, 10.0, 50.0));
+    s.execute("bparametervalues", &json!({ "parameter": p, "type": "list", "list": [30, 10, 20, 20] })).unwrap();
+    let v = values(&s);
+    assert!(v.is_list());
+    assert_eq!(v.list, [10.0, 20.0, 30.0]);
+    s.execute("bparametervalues", &json!({ "parameter": p, "type": "none" })).unwrap();
+    let v = values(&s);
+    assert!(!v.is_list() && !v.has_increment());
+    assert!(s.execute("bparametervalues", &json!({ "parameter": p, "type": "increment", "increment": 0 })).is_err());
+}

@@ -1415,3 +1415,32 @@ menu	Modify	수정
 	Rename Label	라벨 이름 바꾸기
 	Show Action Bar	액션 바 표시
 	Hide Action Bar	액션 바 숨기기
+	Distance Name	거리 이름
+	Angle Name	각도 이름
+	Horizontal Name	수평 이름
+	Vertical Name	수직 이름
+	Number of Grips	그립 수
+	Show Properties	특성 표시
+	Action Name	액션 이름
+	Action Type	액션 유형
+	Distance Multiplier	거리 배율
+	Angle Offset	각도 간격띄우기
+	Frame	프레임
+	Test Block	블록 테스트
+	Close Test Block	블록 테스트 닫기
+	Try the block's grips in a Test Block window (BTESTBLOCK)	블록 테스트 창에서 그립 동작 확인 (BTESTBLOCK)
+	Close the Test Block window and go back to the Block Editor	블록 테스트 창을 닫고 블록 편집기로 돌아가기
+	Dist Type	거리 유형
+	Dist Increment	거리 증분
+	Dist Minimum	거리 최소값
+	Dist Maximum	거리 최대값
+	Dist Value List	거리 값 목록
+	Ang Type	각도 유형
+	Ang Increment	각도 증분
+	Ang Minimum	각도 최소값
+	Ang Maximum	각도 최대값
+	Ang Value List	각도 값 목록
+	Increment	증분
+	Parameter	파라미터
+	Label	라벨
+	Value Set	값 세트

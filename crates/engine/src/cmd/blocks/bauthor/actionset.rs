@@ -25,6 +25,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("bactionrename", "Rename Action", run_rename)
             .params("{action: graph id or name, name} → {node, name}")
             .enabled(super::authoring),
+        CommandSpec::new("bparametervalues", "Value Set", run_values)
+            .params("{parameter: graph id, type: \"none\"|\"increment\"|\"list\", minimum?, maximum?, increment? (increment), list?: [values] (list); a rotation parameter's in degrees} → {node}")
+            .enabled(super::authoring),
         CommandSpec::new("bparameterrename", "Rename Label", run_rename_label)
             .params("{parameter: graph id, which?: 0|1 (a polar parameter's angle, an XY parameter's vertical distance: 1), name} → {node, name}")
             .enabled(super::authoring),
@@ -195,6 +198,54 @@ fn run_rename_label(s: &mut Session, p: &Value) -> Result<Value> {
     cadcraft_doc::dynblock::rename_label(&mut d, &block, node, which, &name).map_err(|why| bad("bparameterrename", why))?;
     *s.doc_mut()? = d;
     Ok(json!({ "node": node, "name": name }))
+}
+
+/// A parameter's value set, as AutoCAD's Properties sets it: no limits (just no negative
+/// distance), an increment between a minimum and a maximum, or a list of values.
+fn run_values(s: &mut Session, p: &Value) -> Result<Value> {
+    use cadcraft_doc::dynblock::{ParameterKind, ValueSet, set_value_set};
+    let (block, _) = editing(s)?;
+    let node = p.get("parameter").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bparametervalues", "`parameter`: a graph id"))?;
+    let angle = dynamic_block(s.doc()?, &block)
+        .and_then(|m| m.parameters.into_iter().find(|q| q.node == node))
+        .is_some_and(|q| matches!(q.kind, ParameterKind::Rotation { .. }));
+    // A rotation parameter's values are given in degrees and kept in radians.
+    let unit = |v: f64| if angle { v.to_radians() } else { v };
+    let num = |k: &str| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite()).map(unit);
+    let set = match str_param(p, "type").map(str::to_ascii_lowercase).as_deref() {
+        None | Some("none") => ValueSet { flags: if angle { 3 } else { 1 }, minimum: 0.0, maximum: if angle { std::f64::consts::TAU } else { 0.0 }, increment: 0.0, list: Vec::new() },
+        Some("increment") => {
+            let increment = num("increment").filter(|v| *v > 0.0).ok_or_else(|| bad("bparametervalues", "`increment` greater than zero is required"))?;
+            let (minimum, maximum) = (num("minimum"), num("maximum"));
+            if let (Some(a), Some(b)) = (minimum, maximum)
+                && a > b
+            {
+                return Err(bad("bparametervalues", "`minimum` is more than `maximum`"));
+            }
+            let flags = 4 | i32::from(minimum.is_some()) | (i32::from(maximum.is_some()) << 1);
+            ValueSet { flags, minimum: minimum.unwrap_or(0.0), maximum: maximum.unwrap_or(0.0), increment, list: Vec::new() }
+        }
+        Some("list") => {
+            let mut list: Vec<f64> = p
+                .get("list")
+                .and_then(Value::as_array)
+                .ok_or_else(|| bad("bparametervalues", "`list`: the allowed values"))?
+                .iter()
+                .map(|v| v.as_f64().filter(|v| v.is_finite()).map(unit).ok_or_else(|| bad("bparametervalues", format!("{v} is not a number"))))
+                .collect::<Result<_>>()?;
+            list.sort_by(f64::total_cmp);
+            list.dedup();
+            if list.is_empty() {
+                return Err(bad("bparametervalues", "the list needs a value"));
+            }
+            ValueSet { flags: 8, minimum: 0.0, maximum: 0.0, increment: 0.0, list }
+        }
+        Some(o) => return Err(bad("bparametervalues", format!("`type` is \"none\", \"increment\" or \"list\", not \"{o}\""))),
+    };
+    let mut d = s.doc()?.clone();
+    set_value_set(&mut d, &block, node, &set).map_err(|why| bad("bparametervalues", why))?;
+    *s.doc_mut()? = d;
+    Ok(json!({ "node": node }))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

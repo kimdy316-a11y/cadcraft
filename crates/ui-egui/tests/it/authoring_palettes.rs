@@ -288,3 +288,50 @@ fn parameter_menu_like_autocad() {
     assert!(h.state().canvas.hidden_bars.contains(&node));
     shot(&mut h, "bar-hidden-alert");
 }
+
+/// A parameter or action picked in the Block Editor shows in Properties, as in AutoCAD: its
+/// label, geometry and grips; an action's name, type and objects.
+#[test]
+fn picked_elements_show_in_properties() {
+    let render = std::env::var_os("CADCRAFT_AUTHORING_SHOTS").is_some();
+    let mut app = editor();
+    let objs: Vec<serde_json::Value> = app.session.state().unwrap().doc.model.iter().map(|e| json!(e.handle.hex())).collect();
+    let p = app.session.execute("bparameter", &json!({ "type": "linear", "start": [0, 2100], "end": [900, 2100], "labelAt": [450, 2300] })).unwrap()["node"].as_i64().unwrap() as i32;
+    let a = app.session.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[700, 1900], [1000, 2300]], "handles": objs, "at": [1000, 2200] })).unwrap()["node"].as_i64().unwrap() as i32;
+    app.ui.show_authoring = false;
+    let mut h = harness(app, render);
+    h.state_mut().session.pick_elements(&[p], false).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Number of Grips").is_some(), "the parameter's properties");
+    assert!(h.query_by_label("Distance").is_some());
+    assert!(h.query_by_label("Dist Type").is_some(), "its value set");
+    h.state_mut().session.execute("bparametervalues", &json!({ "parameter": p, "type": "increment", "increment": 100 })).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Dist Increment").is_some());
+    shot(&mut h, "properties-parameter");
+    h.state_mut().session.pick_elements(&[a], false).unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Action Name").is_some(), "the action's properties");
+    assert!(h.query_by_label("Frame").is_some());
+    shot(&mut h, "properties-action");
+}
+
+/// Test Block on the Block Editor's bar opens the Test Block window (its own tab, grey as the
+/// editor, with Close Test Block); closing it goes back to the editor.
+#[test]
+fn test_block_window_from_the_bar() {
+    let render = std::env::var_os("CADCRAFT_AUTHORING_SHOTS").is_some();
+    let mut app = editor();
+    app.session.execute("bparameter", &json!({ "type": "linear", "start": [0, 2100], "end": [900, 2100], "labelAt": [450, 2300] })).unwrap();
+    let mut h = harness(app, render);
+    let docs = h.state().session.docs.len();
+    h.get_by_label("Test Block").click();
+    h.run_steps(4);
+    assert_eq!(h.state().session.docs.len(), docs + 1, "a window of its own");
+    assert!(h.state().session.state().unwrap().test_block.is_some());
+    shot(&mut h, "test-block");
+    h.get_by_label("Close Test Block").click();
+    h.run_steps(4);
+    assert_eq!(h.state().session.docs.len(), docs, "closed without asking");
+    assert_eq!(h.state().session.state().unwrap().block_editor(), Some("DOOR"), "back in the Block Editor");
+}
