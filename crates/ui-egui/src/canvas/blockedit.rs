@@ -17,7 +17,7 @@ use cadcraft_engine::doc::Handle;
 use cadcraft_engine::doc::dynblock::{ElementPoint, Mark, ParameterKind, dynamic_block};
 use cadcraft_engine::geom::Vec2;
 use cadcraft_render::DisplayList;
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, RichText, Shape, Stroke, vec2};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, RichText, Shape, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::Xf;
@@ -88,9 +88,27 @@ fn paint_dimmed(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf, hidden:
 }
 
 /// Tint the drawing area while the Block Editor is open (under the drawing).
+/// AutoCAD's Block Editor colours: its grey background, the grid's minor and major lines in a
+/// greyish blue (sampled from AutoCAD 2027's Block Editor), the parameters and their labels in
+/// blue, and its grips in cyan.
+pub(crate) const EDITOR_BG: Color32 = Color32::from_rgb(158, 158, 158);
+pub(crate) const EDITOR_GRID_MINOR: Color32 = Color32::from_rgb(152, 155, 166);
+pub(crate) const EDITOR_GRID_MAJOR: Color32 = Color32::from_rgb(144, 152, 176);
+const PARAM_BLUE: Color32 = Color32::from_rgb(28, 36, 210);
+const GRIP_CYAN: Color32 = Color32::from_rgb(110, 205, 250);
+/// AutoCAD's action bar: light grey with a darker edge.
+const BAR_FILL: Color32 = Color32::from_rgb(214, 214, 214);
+const BAR_EDGE: Color32 = Color32::from_rgb(120, 120, 120);
+
+/// Whether the canvas shows the Block Editor (its colours apply).
+pub(crate) fn in_editor(app: &CadApp) -> bool {
+    editing(app).is_some()
+}
+
+/// The Block Editor's background over `rect`, as AutoCAD's: grey.
 pub(super) fn wash(app: &CadApp, p: &egui::Painter, rect: Rect) {
     if editing(app).is_some() {
-        p.rect_filled(rect, 0.0, Tokens::get().accent.gamma_multiply(0.12));
+        p.rect_filled(rect, 0.0, EDITOR_BG);
     }
 }
 
@@ -153,7 +171,7 @@ pub(super) fn paint(app: &mut CadApp, ctx: &egui::Context, p: &egui::Painter, xf
     // The base point: the origin of the editor's coordinates.
     let o = xf.to_screen(Vec2::ZERO);
     if rect.expand(16.0).contains(o) {
-        let st = Stroke::new(1.5, t.accent);
+        let st = Stroke::new(1.5, PARAM_BLUE);
         p.circle_stroke(o, 6.0, st);
         p.line_segment([o - vec2(12.0, 0.0), o + vec2(12.0, 0.0)], st);
         p.line_segment([o - vec2(0.0, 12.0), o + vec2(0.0, 12.0)], st);
@@ -276,12 +294,75 @@ fn marks(app: &CadApp, ctx: &egui::Context) -> Arc<(Vec<Mark>, Vec<i32>)> {
     m
 }
 
+/// The parameters AutoCAD marks with its yellow alert: those that need an action and have none
+/// (a visibility, alignment or base point parameter needs none). Cached per drawing revision.
+fn alerts(app: &CadApp, ctx: &egui::Context) -> Arc<Vec<i32>> {
+    type Cache = Option<((u64, u64), Arc<Vec<i32>>)>;
+    let Ok(st) = app.session.state() else { return Arc::default() };
+    let Some(be) = &st.block_edit else { return Arc::default() };
+    let key = (st.uid, st.revision);
+    let cid = egui::Id::unique("cadcraft-block-editor-alerts");
+    if let Some((k, a)) = ctx.data(|d| d.get_temp::<Cache>(cid)).flatten()
+        && k == key
+    {
+        return a;
+    }
+    let a = Arc::new(dynamic_block(&st.doc, &be.name).map(|m| unattached(&m)).unwrap_or_default());
+    ctx.data_mut(|d| d.insert_temp::<Cache>(cid, Some((key, a.clone()))));
+    a
+}
+
+/// The parameters of `m` that need an action and have none.
+fn unattached(m: &cadcraft_engine::doc::dynblock::DynamicBlock) -> Vec<i32> {
+    use cadcraft_engine::doc::dynblock::ActionKind;
+    // A lookup table counts for the parameters it lists.
+    let used: std::collections::HashSet<i32> = m
+        .actions
+        .iter()
+        .flat_map(|a| {
+            let listed: Vec<i32> = match &a.kind {
+                ActionKind::Lookup { columns, .. } => columns.iter().map(|c| c.node).collect(),
+                _ => Vec::new(),
+            };
+            a.connections.iter().map(|c| c.0).chain(listed)
+        })
+        .collect();
+    m.parameters
+        .iter()
+        .filter(|p| !matches!(p.kind, ParameterKind::Visibility { .. } | ParameterKind::Alignment { .. } | ParameterKind::BasePoint { .. } | ParameterKind::Other { .. }))
+        .filter(|p| !used.contains(&p.node))
+        .map(|p| p.node)
+        .collect()
+}
+
+/// Where a parameter's alert shows on screen: up and right of its first point, as AutoCAD puts it.
+fn alert_rect(m: &Mark, xf: &Xf) -> Option<Rect> {
+    let at = match m {
+        Mark::Linear { base, .. } | Mark::Polar { base, .. } | Mark::Xy { base, .. } | Mark::Rotation { base, .. } | Mark::Flip { base, .. } => base,
+        Mark::Point { at, .. } | Mark::List { at, .. } => at,
+        _ => return None,
+    };
+    Some(Rect::from_center_size(xf.to_screen(at.xy()) + vec2(16.0, -16.0), vec2(14.0, 14.0)))
+}
+
+/// AutoCAD's alert: a yellow square with an exclamation mark.
+fn paint_alert(p: &Painter, r: Rect) {
+    let ink = Color32::from_rgb(40, 30, 0);
+    p.rect_filled(r, 1.5, Color32::from_rgb(250, 222, 40));
+    p.rect_stroke(r, 1.5, Stroke::new(1.0, Color32::from_rgb(150, 120, 0)), egui::StrokeKind::Inside);
+    let x = r.center().x;
+    p.line_segment([pos2(x, r.top() + 3.0), pos2(x, r.bottom() - 5.5)], Stroke::new(2.0, ink));
+    p.circle_filled(pos2(x, r.bottom() - 3.0), 1.2, ink);
+}
+
 /// What a click in the Block Editor hits first: a picked parameter's or action's grip, or a
 /// parameter or action.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Target {
     Grip(i32, ElementPoint),
     Mark(i32),
+    /// An action bar's close box (its key).
+    CloseBar(i32),
 }
 
 /// How far from the cursor (screen points) a mark or grip still counts as hit.
@@ -316,12 +397,16 @@ pub(super) fn target(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Option<Pos
     if let Some((n, w, _)) = app.session.element_grips().into_iter().find(|(_, _, at)| xf.to_screen(*at).distance(pos) <= REACH) {
         return Some(Target::Grip(n, w));
     }
+    if let Some(key) = close_at(app, ctx, xf, pos) {
+        return Some(Target::CloseBar(key));
+    }
     mark_at(app, ctx, xf, pos).map(Target::Mark)
 }
 
 /// The graph id of the parameter or action whose mark is under `pos` (grips aside).
 fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32> {
     let to = |v: cadcraft_engine::geom::Vec3| xf.to_screen(v.xy());
+    let bars = bars_now(app, ctx, xf);
     let marks = marks(app, ctx);
     marks
         .0
@@ -371,7 +456,7 @@ fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32>
                 segment_distance(a, b, pos) <= REACH || label_rect(l, Align2::LEFT_BOTTOM, label).contains(pos)
             }
             Mark::Parameter { at, label, .. } => label_rect(to(*at), Align2::LEFT_BOTTOM, label).contains(pos),
-            Mark::Action { at, .. } => !app.canvas.hide_actions && action_rect(to(*at)).contains(pos),
+            Mark::Action { node, .. } => icon_rect(&bars, *node).is_some_and(|r| r.contains(pos)),
             Mark::Alignment { base, end, .. } => segment_distance(to(*base), to(*end), pos) <= REACH,
             Mark::BasePoint { at, .. } => to(*at).distance(pos) <= 12.0,
         })
@@ -384,11 +469,7 @@ pub(super) fn action_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Option<
     if app.session.prompting() || editing(app).is_none() || app.canvas.hide_actions {
         return None;
     }
-    let marks = marks(app, ctx);
-    marks.0.iter().find_map(|m| match m {
-        Mark::Action { node, at, .. } if action_rect(xf.to_screen(at.xy())).contains(pos) => Some(*node),
-        _ => None,
-    })
+    bars_now(app, ctx, xf).into_iter().flat_map(|b| b.icons).find(|(_, r)| r.contains(pos)).map(|(n, _)| n)
 }
 
 /// What the action menu's items do.
@@ -461,6 +542,90 @@ pub(super) fn action_menu(app: &mut CadApp, resp: &egui::Response) {
         }
         ActionChoice::ShowAll(show) => {
             app.canvas.hide_actions = !show;
+            if show {
+                app.canvas.hidden_bars.clear();
+            }
+            Ok(())
+        }
+    };
+    if let Err(e) = r {
+        app.session.echo(e);
+    }
+}
+
+/// The parameter whose mark is under `pos`, when the Block Editor waits for a pick.
+pub(super) fn parameter_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Option<Pos2>) -> Option<i32> {
+    let pos = pos?;
+    if app.session.prompting() || editing(app).is_none() {
+        return None;
+    }
+    let n = mark_at(app, ctx, xf, pos)?;
+    marks(app, ctx).0.iter().any(|m| m.parameter_node() == Some(n)).then_some(n)
+}
+
+/// What the parameter menu's items do.
+enum ParamChoice {
+    Delete,
+    Rename(usize),
+    Bar(bool),
+}
+
+/// The menu a right-click on a parameter opens: Delete, Rename Label (a polar or XY parameter's
+/// two), and Show or Hide its action bar.
+pub(super) fn parameter_menu(app: &mut CadApp, resp: &egui::Response) {
+    let Some(node) = app.canvas.param_menu else { return };
+    let mark = marks_of(app).into_iter().find(|m| m.parameter_node() == Some(node));
+    let labels: Vec<String> = match &mark {
+        Some(Mark::Polar { label, angle_label, .. }) => vec![label.clone(), angle_label.clone()],
+        Some(Mark::Xy { x_label, y_label, .. }) => vec![x_label.clone(), y_label.clone()],
+        Some(Mark::Linear { label, .. } | Mark::Point { label, .. } | Mark::List { label, .. } | Mark::Rotation { label, .. } | Mark::Flip { label, .. }) => {
+            vec![label.clone()]
+        }
+        _ => Vec::new(),
+    };
+    let has_bar = marks_of(app).iter().any(|m| matches!(m, Mark::Action { parameter: Some(p), .. } if *p == node));
+    let hidden = app.canvas.hidden_bars.contains(&node);
+    let mut chosen = None;
+    let open = crate::context_menu::popup(resp)
+        .show(|ui| {
+            if ui.button(crate::tl!("Delete")).clicked() {
+                chosen = Some(ParamChoice::Delete);
+                ui.close();
+            }
+            for (i, l) in labels.iter().enumerate() {
+                let text = if labels.len() > 1 { format!("{} ({l})", crate::tl!("Rename Label")) } else { crate::tl!("Rename Label").to_string() };
+                if ui.button(text).clicked() {
+                    chosen = Some(ParamChoice::Rename(i));
+                    ui.close();
+                }
+            }
+            if has_bar {
+                ui.separator();
+                let (label, show) = if hidden { (crate::tl!("Show Action Bar"), true) } else { (crate::tl!("Hide Action Bar"), false) };
+                if ui.button(label).clicked() {
+                    chosen = Some(ParamChoice::Bar(show));
+                    ui.close();
+                }
+            }
+        })
+        .is_some();
+    if !open || chosen.is_some() {
+        app.canvas.param_menu = None;
+    }
+    let r = match chosen {
+        None => return,
+        Some(ParamChoice::Delete) => app.run("blocks.element.erase", json!({ "nodes": [node] })).map(|_| ()),
+        Some(ParamChoice::Rename(i)) => {
+            app.canvas.rename_label = Some((node, i, labels.get(i).cloned().unwrap_or_default()));
+            Ok(())
+        }
+        Some(ParamChoice::Bar(show)) => {
+            app.canvas.hidden_bars.retain(|k| *k != node);
+            if !show {
+                app.canvas.hidden_bars.push(node);
+            } else {
+                app.canvas.hide_actions = false;
+            }
             Ok(())
         }
     };
@@ -474,13 +639,21 @@ fn marks_of(app: &CadApp) -> Vec<Mark> {
     app.session.state().ok().and_then(|st| st.block_edit.as_ref().map(|be| be.marks(&st.doc))).unwrap_or_default()
 }
 
-/// Rename Action: the action's name to edit, OK renames it (BACTIONRENAME).
+/// Rename Action or Rename Label: the name to edit; OK renames it (BACTIONRENAME,
+/// BPARAMETERRENAME).
 pub(super) fn rename_dialog(app: &mut CadApp, ctx: &egui::Context) {
-    let Some((node, mut name)) = app.canvas.rename_action.take() else { return };
+    let (title, mut name, run): (&str, String, Box<dyn Fn(&str) -> (&'static str, Value)>) = if let Some((node, name)) = app.canvas.rename_action.take() {
+        (crate::tl!("Rename Action"), name, Box::new(move |n: &str| ("bactionrename", json!({ "action": node, "name": n }))))
+    } else if let Some((node, which, name)) = app.canvas.rename_label.take() {
+        (crate::tl!("Rename Label"), name, Box::new(move |n: &str| ("bparameterrename", json!({ "parameter": node, "which": which, "name": n }))))
+    } else {
+        return;
+    };
+    let label = title == crate::tl!("Rename Label");
     let (mut ok, mut cancel) = (false, false);
-    crate::modal::instant(ctx, egui::Id::unique("cc_rename_action")).show(ctx, |ui| {
+    crate::modal::instant(ctx, egui::Id::unique("cc_rename_element")).show(ctx, |ui| {
         ui.set_width(320.0);
-        ui.label(RichText::new(crate::tl!("Rename Action")).strong());
+        ui.label(RichText::new(title).strong());
         ui.add_space(6.0);
         let edit = ui.add(egui::TextEdit::singleline(&mut name).desired_width(300.0));
         if !edit.has_focus() && !edit.lost_focus() {
@@ -503,13 +676,27 @@ pub(super) fn rename_dialog(app: &mut CadApp, ctx: &egui::Context) {
         return;
     }
     if ok {
-        if let Err(e) = app.run("bactionrename", json!({ "action": node, "name": name.trim() })) {
-            app.session.echo(e);
-            app.canvas.rename_action = Some((node, name));
+        let (cmd, params) = run(name.trim());
+        match app.run(cmd, params) {
+            Ok(_) => return,
+            Err(e) => app.session.echo(e),
         }
-        return;
     }
-    app.canvas.rename_action = Some((node, name));
+    // Still open: keep what was typed.
+    keep_renaming(app, label, &run, name);
+}
+
+/// Put the rename dialog's state back (it stays open), from the command it would run.
+fn keep_renaming(app: &mut CadApp, label: bool, run: &dyn Fn(&str) -> (&'static str, Value), name: String) {
+    let (_, p) = run("");
+    if label {
+        let node = p.get("parameter").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
+        let which = p.get("which").and_then(Value::as_u64).unwrap_or(0) as usize;
+        app.canvas.rename_label = Some((node, which, name));
+    } else {
+        let node = p.get("action").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
+        app.canvas.rename_action = Some((node, name));
+    }
 }
 
 /// A double-click on a lookup action's mark opens its Property Lookup Table; whether it did.
@@ -527,6 +714,10 @@ pub(super) fn double_click(app: &mut CadApp, ctx: &egui::Context, xf: &Xf, pos: 
 pub(super) fn click(app: &mut CadApp, t: Target, shift: bool) {
     let r = match t {
         Target::Grip(n, w) => app.session.start_element_grip(n, w).map(|_| Value::Null).map_err(|e| e.to_string()),
+        Target::CloseBar(key) => {
+            app.canvas.hidden_bars.push(key);
+            Ok(Value::Null)
+        }
         Target::Mark(n) => {
             let picked = app.session.picked_elements();
             if shift && picked.contains(&n) {
@@ -559,9 +750,114 @@ fn arrow(p: &Painter, at: Pos2, u: egui::Vec2, color: Color32) {
     p.add(Shape::convex_polygon(vec![at - u * (len * 0.4) + n * half, at + u * (len * 0.6), at - u * (len * 0.4) - n * half], color, Stroke::NONE));
 }
 
-/// Where an action's icon is drawn, around `at` on screen.
-fn action_rect(at: Pos2) -> Rect {
-    Rect::from_center_size(at, vec2(22.0, 22.0))
+/// One of AutoCAD's action bars: the actions of one parameter side by side on a grey bar, at the
+/// place of the first of them, with a close box at its end.
+struct Bar {
+    key: i32,
+    rect: Rect,
+    close: Rect,
+    /// Each action's graph id and where its icon is.
+    icons: Vec<(i32, Rect)>,
+}
+
+/// Size of an action icon's cell on its bar.
+const ICON_CELL: f32 = 22.0;
+
+/// The action bars of `marks` on screen, leaving out those closed (`hidden`).
+fn action_bars(marks: &[Mark], xf: &Xf, hidden: &[i32]) -> Vec<Bar> {
+    let mut bars: Vec<Bar> = Vec::new();
+    for m in marks {
+        let Mark::Action { node, at, parameter, .. } = m else { continue };
+        let key = parameter.unwrap_or(-*node);
+        if hidden.contains(&key) {
+            continue;
+        }
+        match bars.iter_mut().find(|b| b.key == key && parameter.is_some()) {
+            Some(b) => {
+                let r = Rect::from_min_size(b.icons.last().map_or(b.rect.min, |(_, r)| r.right_top()), vec2(ICON_CELL, ICON_CELL));
+                b.icons.push((*node, r));
+            }
+            None => {
+                let r = Rect::from_center_size(xf.to_screen(at.xy()), vec2(ICON_CELL, ICON_CELL));
+                bars.push(Bar { key, rect: r, close: Rect::NOTHING, icons: vec![(*node, r)] });
+            }
+        }
+    }
+    for b in &mut bars {
+        let end = b.icons.last().map_or(b.rect.max, |(_, r)| r.right_top());
+        b.close = Rect::from_min_size(end + vec2(1.0, 1.0), vec2(9.0, 9.0));
+        b.rect = Rect::from_min_max(b.rect.min, pos2(b.close.right() + 2.0, b.rect.bottom()));
+    }
+    bars
+}
+
+/// The action bars on screen now.
+fn bars_now(app: &CadApp, ctx: &egui::Context, xf: &Xf) -> Vec<Bar> {
+    if app.canvas.hide_actions {
+        return Vec::new();
+    }
+    action_bars(&marks(app, ctx).0, xf, &app.canvas.hidden_bars)
+}
+
+/// Where action `node`'s icon is on screen, if its bar shows.
+fn icon_rect(bars: &[Bar], node: i32) -> Option<Rect> {
+    bars.iter().flat_map(|b| b.icons.iter()).find(|(n, _)| *n == node).map(|(_, r)| *r)
+}
+
+/// Draw the action bars: grey bars, the icons (lit when picked, under the pointer or in a
+/// selection window being dragged), a close box on each, and the name of the action under the
+/// pointer beside it.
+fn paint_bars(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf, hovered: Option<i32>) {
+    let t = Tokens::get();
+    let bars = bars_now(app, ctx, xf);
+    let marks = marks(app, ctx);
+    let picked = app.session.picked_elements();
+    for b in &bars {
+        p.rect_filled(b.rect, 3.0, BAR_FILL);
+        p.rect_stroke(b.rect, 3.0, Stroke::new(1.0, BAR_EDGE), egui::StrokeKind::Middle);
+        for (node, r) in &b.icons {
+            let lit = if picked.contains(node) {
+                Some(t.selection)
+            } else if hovered == Some(*node) || app.canvas.band.elements.contains(node) {
+                Some(t.hover)
+            } else {
+                None
+            };
+            if let Some(c) = lit {
+                p.rect_filled(r.shrink(1.0), 2.0, c.gamma_multiply(0.35));
+                p.rect_stroke(r.shrink(1.0), 2.0, Stroke::new(1.5, c), egui::StrokeKind::Inside);
+            }
+            let kind = marks.0.iter().find_map(|m| match m {
+                Mark::Action { node: n, kind, .. } if n == node => Some(*kind),
+                _ => None,
+            });
+            crate::icons::paint(p, r.shrink(3.0), action_icon(kind.unwrap_or("other")), false);
+        }
+        // The close box: a small x.
+        let c = b.close;
+        let ink = Stroke::new(1.2, Color32::from_gray(70));
+        p.rect_stroke(c, 1.0, Stroke::new(1.0, BAR_EDGE), egui::StrokeKind::Inside);
+        p.line_segment([c.min + vec2(2.0, 2.0), c.max - vec2(2.0, 2.0)], ink);
+        p.line_segment([pos2(c.left() + 2.0, c.bottom() - 2.0), pos2(c.right() - 2.0, c.top() + 2.0)], ink);
+    }
+    let Some(h) = hovered else { return };
+    let Some(r) = icon_rect(&bars, h) else { return };
+    let Some(name) = marks.0.iter().find_map(|m| match m {
+        Mark::Action { node, name, .. } if *node == h => Some(name.clone()),
+        _ => None,
+    }) else {
+        return;
+    };
+    let g = p.layout_no_wrap(name, FontId::proportional(12.0), t.text);
+    let tr = Rect::from_min_size(r.left_bottom() + vec2(0.0, 4.0), g.size() + vec2(8.0, 4.0));
+    p.rect_filled(tr, 3.0, t.cmd_bg);
+    p.rect_stroke(tr, 3.0, Stroke::new(1.0, t.border), egui::StrokeKind::Middle);
+    p.galley(tr.min + vec2(4.0, 2.0), g, t.text);
+}
+
+/// The action bar whose close box is under `pos`: its key.
+fn close_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32> {
+    bars_now(app, ctx, xf).into_iter().find(|b| b.close.expand(1.0).contains(pos)).map(|b| b.key)
 }
 
 /// The icon an action of `kind` shows (its palette's).
@@ -640,8 +936,6 @@ struct MarkStyle {
     accent: Color32,
     grip: Color32,
     fill: Color32,
-    text: Color32,
-    badge: Color32,
 }
 
 impl MarkStyle {
@@ -653,8 +947,6 @@ impl MarkStyle {
             accent: none,
             grip: none,
             fill: none,
-            text: none,
-            badge: color.gamma_multiply(0.35),
         }
     }
 }
@@ -670,8 +962,24 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
     let picked = app.session.picked_elements();
     let hovered = hovered_mark(app, ctx, xf);
     let boxed = &app.canvas.band.elements;
+    let alerts = alerts(app, ctx);
+    let pointer = ctx.pointer_hover_pos();
     for m in all {
-        if app.canvas.hide_actions && matches!(m, Mark::Action { .. }) {
+        // A parameter without the action it needs: AutoCAD's yellow alert, its explanation while
+        // the pointer is on it.
+        if let Some(r) = m.parameter_node().filter(|n| alerts.contains(n)).and_then(|_| alert_rect(m, xf)) {
+            paint_alert(p, r);
+            if pointer.is_some_and(|q| r.contains(q)) {
+                let tip = crate::tl!("No action has been associated with this parameter. To associate an action, use the BACTION command or the Actions tab of the Block Authoring Palettes.");
+                let g = p.layout(tip.to_string(), FontId::proportional(12.0), t.text, 280.0);
+                let tr = Rect::from_min_size(r.right_bottom() + vec2(6.0, 4.0), g.size() + vec2(10.0, 8.0));
+                p.rect_filled(tr, 3.0, t.cmd_bg);
+                p.rect_stroke(tr, 3.0, Stroke::new(1.0, t.border), egui::StrokeKind::Middle);
+                p.galley(tr.min + vec2(5.0, 4.0), g, t.text);
+            }
+        }
+        // Actions are drawn on their bars.
+        if matches!(m, Mark::Action { .. }) {
             continue;
         }
         let node = mark_node(m);
@@ -688,32 +996,23 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
         let st = match lit {
             Some((color, width)) => {
                 draw_mark(p, xf, m, &MarkStyle::glow(color));
-                MarkStyle { line: Stroke::new(width, color), accent: color, grip: fade(t.grip_dyn), fill: t.cmd_bg, text: t.text, badge: color }
+                MarkStyle { line: Stroke::new(width, color), accent: color, grip: fade(GRIP_CYAN), fill: BAR_FILL }
             }
             None => {
-                let accent = fade(t.accent);
-                MarkStyle { line: Stroke::new(1.0, accent), accent, grip: fade(t.grip_dyn), fill: fade(t.canvas), text: t.text, badge: t.warn }
+                let accent = fade(PARAM_BLUE);
+                MarkStyle { line: Stroke::new(1.0, accent), accent, grip: fade(GRIP_CYAN), fill: fade(BAR_FILL) }
             }
         };
         draw_mark(p, xf, m, &st);
-        // An action shows its name beside its icon while the pointer is on it.
-        if hovered == Some(node)
-            && let Mark::Action { at, name, .. } = m
-        {
-            let g = p.layout_no_wrap(name.clone(), FontId::proportional(12.0), st.text);
-            let r = Rect::from_min_size(action_rect(xf.to_screen(at.xy())).right_top() + vec2(4.0, -2.0), g.size() + vec2(8.0, 4.0));
-            p.rect_filled(r, 3.0, t.cmd_bg);
-            p.rect_stroke(r, 3.0, Stroke::new(1.0, t.border), egui::StrokeKind::Middle);
-            p.galley(r.min + vec2(4.0, 2.0), g, st.text);
-        }
     }
+    paint_bars(app, ctx, p, xf, hovered);
 }
 
 /// The mark under the pointer, when the Block Editor waits for a pick (no command running).
 fn hovered_mark(app: &CadApp, ctx: &egui::Context, xf: &Xf) -> Option<i32> {
     match target(app, ctx, xf, ctx.pointer_hover_pos())? {
         Target::Mark(n) => Some(n),
-        Target::Grip(..) => None,
+        Target::Grip(..) | Target::CloseBar(_) => None,
     }
 }
 
@@ -868,12 +1167,7 @@ fn draw_mark(p: &Painter, xf: &Xf, m: &Mark, st: &MarkStyle) {
             p.line_segment([c - vec2(11.0, 0.0), c + vec2(11.0, 0.0)], line);
             p.line_segment([c - vec2(0.0, 11.0), c + vec2(0.0, 11.0)], line);
         }
-        Mark::Action { at, kind, .. } => {
-            // AutoCAD's action bar: the action's icon on a small grey bar.
-            let r = action_rect(to(*at));
-            p.rect_filled(r, 4.0, st.fill);
-            p.rect_stroke(r, 4.0, Stroke::new(line.width, st.badge), egui::StrokeKind::Middle);
-            crate::icons::paint(p, r.shrink(3.0), action_icon(kind), false);
-        }
+        // Drawn on its action bar ([`paint_bars`]).
+        Mark::Action { .. } => {}
     }
 }

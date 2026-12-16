@@ -1411,3 +1411,7 @@ menu	Modify	수정
 	Rename Action	액션 이름 바꾸기
 	Show All Actions	모든 액션 표시
 	Hide All Actions	모든 액션 숨기기
+	No action has been associated with this parameter. To associate an action, use the BACTION command or the Actions tab of the Block Authoring Palettes.	이 파라미터에 연결된 액션이 없습니다. 액션을 연결하려면 BACTION 명령이나 블록 저작 팔레트의 액션 탭을 사용하십시오.
+	Rename Label	라벨 이름 바꾸기
+	Show Action Bar	액션 바 표시
+	Hide Action Bar	액션 바 숨기기

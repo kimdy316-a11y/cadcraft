@@ -185,7 +185,14 @@ pub struct CanvasState {
     /// name typed so far; and whether the actions' icons are hidden (Hide All Actions).
     pub action_menu: Option<i32>,
     pub rename_action: Option<(i32, String)>,
+    /// The parameter whose menu (Delete, Rename Label, Action Bar) a right-click on it opened;
+    /// the label being renamed (graph id, which label, the name typed so far).
+    pub param_menu: Option<i32>,
+    pub rename_label: Option<(i32, usize, String)>,
     pub hide_actions: bool,
+    /// The action bars closed with their x (AutoCAD's), by their key: the parameter they belong
+    /// to, or minus the action's graph id for an action of no parameter.
+    pub hidden_bars: Vec<i32>,
     /// Dynamic block grips of the selection (cached), the one being dragged, and the list grip
     /// whose choices are open (and whether it opened this frame).
     pub(crate) dyn_grips: crate::dyngrips::Cache,
@@ -1265,8 +1272,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // Right-click on an action's icon in the Block Editor opens its menu, as in AutoCAD.
     if inside && pressed_secondary && idle && !app.canvas.snap_menu {
         app.canvas.action_menu = blockedit::action_at(app, ui.ctx(), &xf, hover_pos);
+        app.canvas.param_menu = if app.canvas.action_menu.is_none() { blockedit::parameter_at(app, ui.ctx(), &xf, hover_pos) } else { None };
     }
-    let enter = app.canvas.action_menu.is_none() && crate::context_menu::in_command(app, ui, inside, pressed_secondary);
+    let enter = app.canvas.action_menu.is_none() && app.canvas.param_menu.is_none() && crate::context_menu::in_command(app, ui, inside, pressed_secondary);
     if enter {
         if right_click_cancels_placing(app) {
             crate::cmdline::escape(app);
@@ -1279,6 +1287,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     blockedit::rename_dialog(app, ui.ctx());
     if idle && !app.canvas.snap_menu && app.canvas.action_menu.is_some() {
         blockedit::action_menu(app, &resp);
+    } else if idle && !app.canvas.snap_menu && app.canvas.param_menu.is_some() {
+        blockedit::parameter_menu(app, &resp);
     } else if idle && !app.canvas.snap_menu && app.canvas.grip_menu.is_some() {
         grip_menu(app, &resp);
     } else if (idle && !enter) || app.canvas.snap_menu {
@@ -1488,7 +1498,9 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
         None => {
             blockedit::wash(app, painter, rect);
             draw_grid(app, painter, &xf);
-            (Rgb(t.canvas.r(), t.canvas.g(), t.canvas.b()), None)
+            // On the Block Editor's grey, colour 7 draws black, as in AutoCAD.
+            let bg = if blockedit::in_editor(app) { blockedit::EDITOR_BG } else { t.canvas };
+            (Rgb(bg.r(), bg.g(), bg.b()), None)
         }
     };
     let sel = app.session.selection();

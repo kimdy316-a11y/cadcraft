@@ -96,7 +96,7 @@ fn rotation_and_flip_are_asked_as_autocad_asks() {
     // BACTION on the rotation parameter: its one action type, then objects.
     s.cmdline("baction").unwrap();
     pt(&mut s, 0.0, 5.0);
-    assert_eq!(prompt(&s), "Enter action type");
+    assert_eq!(prompt(&s), "Select action type");
     s.input(Input::Enter).unwrap();
-    assert_ne!(prompt(&s), "Enter action type", "Enter takes Rotate");
+    assert_ne!(prompt(&s), "Select action type", "Enter takes Rotate");
 }

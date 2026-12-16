@@ -20,6 +20,7 @@ use crate::cmd::{CommandSpec, bad, point_param, points_param, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
 mod actionset;
+pub(super) use actionset::move_frame_corner;
 
 pub(super) fn specs() -> Vec<CommandSpec> {
     let mut out = actionset::specs();
@@ -1339,7 +1340,7 @@ impl Interactive for BactionM {
             AStage::Parameter => Prompt::new("Select parameter", Accept::POINT),
             AStage::Type => {
                 let kws: Vec<&str> = self.types().iter().map(|t| t.0).collect();
-                let p = Prompt::new("Enter action type", KW).kw(&kws);
+                let p = Prompt::new("Select action type", KW).kw(&kws);
                 if kws.len() == 1 { p.default(kws[0]) } else { p }
             }
             AStage::Point if matches!(self.param, Some(Followed::Xy { .. })) => {

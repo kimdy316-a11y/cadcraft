@@ -26,6 +26,10 @@ pub enum ElementPoint {
     At,
     /// A point parameter's label, or the line of a linear parameter's label (its offset).
     Label,
+    /// Point `n` of a stretch or polar stretch action's frame (a rectangle's two corners, a
+    /// polygon's vertices). Moving one makes the action again with its new frame (the engine
+    /// works out which vertices it then stretches), so [`set_element_point`] refuses it.
+    Corner(u8),
 }
 
 /// The block's graph object and its graph.
@@ -139,6 +143,42 @@ pub fn rename_element(d: &mut Drawing, block: &str, node: i32, name: &str) -> Re
     let i = find(&o.tags, "AcDbBlockElement", 300).ok_or("No such element.")?;
     if let Some(t) = o.tags.get_mut(i) {
         *t = RawTag { code: 300, value: name.to_string() };
+    }
+    Ok(())
+}
+
+/// Rename parameter `node`'s property name (its label: "Distance1"), as AutoCAD's Rename Label;
+/// `which` picks a polar parameter's angle (1) over its distance (0), an XY parameter's vertical
+/// distance (1) over its horizontal one (0). A name another property of the block has is refused.
+pub fn rename_label(d: &mut Drawing, block: &str, node: i32, which: usize, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 255 || name.chars().any(char::is_control) {
+        return Err("Invalid name.".into());
+    }
+    let e = element(d, block, node)?;
+    let (marker, code) = match (&e.param, which) {
+        (Some(ParameterKind::Linear { .. }), _) => ("AcDbBlockLinearParameter", 305),
+        (Some(ParameterKind::Point { .. }), _) => ("AcDbBlockPointParameter", 303),
+        (Some(ParameterKind::Lookup { .. }), _) => ("AcDbBlockLookupParameter", 303),
+        (Some(ParameterKind::Visibility { .. }), _) => ("AcDbBlockVisibilityParameter", 301),
+        (Some(ParameterKind::Rotation { .. }), _) => ("AcDbBlockRotationParameter", 305),
+        (Some(ParameterKind::Flip { .. }), _) => ("AcDbBlockFlipParameter", 305),
+        (Some(ParameterKind::Polar { .. }), 0) => ("AcDbBlockPolarParameter", 305),
+        (Some(ParameterKind::Polar { .. }), _) => ("AcDbBlockPolarParameter", 307),
+        (Some(ParameterKind::Xy { .. }), 0) => ("AcDbBlockXYParameter", 306),
+        (Some(ParameterKind::Xy { .. }), _) => ("AcDbBlockXYParameter", 305),
+        _ => return Err("This parameter has no label to rename.".into()),
+    };
+    if let Some(m) = super::dynamic_block(d, block) {
+        let others = m.parameters.iter().filter(|p| p.node != node).flat_map(|p| p.kind.labels().into_iter().map(str::to_string).collect::<Vec<_>>());
+        if let Some(n) = others.into_iter().find(|n| n.eq_ignore_ascii_case(name)) {
+            return Err(format!("Another parameter's property is named \"{n}\"."));
+        }
+    }
+    let o = object_mut(d, e.handle).ok_or("No such parameter.")?;
+    let i = find(&o.tags, marker, code).ok_or("No such parameter.")?;
+    if let Some(t) = o.tags.get_mut(i) {
+        *t = RawTag { code, value: name.to_string() };
     }
     Ok(())
 }
@@ -358,7 +398,17 @@ pub fn element_points(d: &Drawing, block: &str, node: i32) -> Vec<(ElementPoint,
     let Ok(e) = element(d, block, node) else { return Vec::new() };
     let Some(tags) = d.foreign.objects.iter().find(|o| o.handle == e.handle).map(|o| &o.tags) else { return Vec::new() };
     match &e.param {
-        None if is_action(&e.kind) => point_at(tags, "AcDbBlockAction", 1010).map(|p| vec![(ElementPoint::At, p)]).unwrap_or_default(),
+        None if is_action(&e.kind) => {
+            let mut v: Vec<(ElementPoint, Vec3)> = point_at(tags, "AcDbBlockAction", 1010).map(|p| vec![(ElementPoint::At, p)]).unwrap_or_default();
+            let frame = dynamic_block(d, block).and_then(|m| m.actions.into_iter().find(|a| a.node == node)).map(|a| match a.kind {
+                super::ActionKind::Stretch { frame, .. } | super::ActionKind::PolarStretch { frame, .. } => frame,
+                _ => Vec::new(),
+            });
+            for (i, q) in frame.unwrap_or_default().into_iter().enumerate().take(usize::from(u8::MAX)) {
+                v.push((ElementPoint::Corner(i as u8), q.to3(0.0)));
+            }
+            v
+        }
         Some(ParameterKind::Linear { base, end, .. }) => {
             // The label's grip: the middle of its line, `offset` to the left of base → end.
             let offset =

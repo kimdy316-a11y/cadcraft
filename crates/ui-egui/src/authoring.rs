@@ -37,7 +37,7 @@ impl Tab {
 pub enum Does {
     /// BPARAMETER with this type keyword.
     Parameter(&'static str),
-    /// BACTION, answering "Enter action type" with this keyword (empty: the parameter decides).
+    /// BACTION, answering "Select action type" with this keyword (empty: the parameter decides).
     Action(&'static str),
     /// A parameter, then an action on it (keyword as for `Action`).
     Set(&'static str, &'static str),
@@ -220,7 +220,7 @@ pub fn tick(app: &mut CadApp) {
         Script::ActionType(kw) => {
             if app.session.running.is_none() {
                 app.authoring.script = Script::Idle;
-            } else if app.session.current_prompt().is_some_and(|p| p.message == "Enter action type") {
+            } else if app.session.current_prompt().is_some_and(|p| p.message == "Select action type") {
                 app.authoring.script = Script::Idle;
                 if let Err(e) = app.session.input(cadcraft_engine::Input::Keyword(kw.into())) {
                     app.session.echo(e.to_string());
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(parameters(&app).0, 1);
         assert_eq!(app.session.running.as_ref().map(|r| r.id.clone()).as_deref(), Some("baction"), "{}", prompt(&app));
         assert_ne!(prompt(&app), "Select parameter", "the new parameter is already chosen");
-        assert_ne!(prompt(&app), "Enter action type", "Move is already chosen");
+        assert_ne!(prompt(&app), "Select action type", "Move is already chosen");
     }
 
     #[test]
@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(parameters(&app).0, 1);
         assert_eq!(app.session.running.as_ref().map(|r| r.id.clone()).as_deref(), Some("baction"), "{}", prompt(&app));
         assert_ne!(prompt(&app), "Select parameter");
-        assert_ne!(prompt(&app), "Enter action type");
+        assert_ne!(prompt(&app), "Select action type");
     }
 
     #[test]

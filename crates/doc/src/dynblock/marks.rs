@@ -45,7 +45,8 @@ pub enum Mark {
     /// An action: its icon at `at` (as AutoCAD's action bar shows it), its name for a tooltip;
     /// `kind` says which icon: move, stretch, polarstretch, scale, rotate, flip, array, lookup, or
     /// other.
-    Action { node: i32, at: Vec3, name: String, kind: &'static str },
+    /// `parameter`: the parameter it follows (its action bar's), if any.
+    Action { node: i32, at: Vec3, name: String, kind: &'static str, parameter: Option<i32> },
 }
 
 impl Mark {
@@ -173,7 +174,11 @@ pub fn marks(d: &Drawing, name: &str) -> Vec<Mark> {
             K::Lookup { .. } => "lookup",
             K::Other { .. } => "other",
         };
-        Mark::Action { node: a.node, at: a.at - authored, name: a.name.clone(), kind }
+        let parameter = match &a.kind {
+            K::Lookup { columns, .. } => columns.first().map(|c| c.node),
+            _ => a.connections.first().map(|c| c.0),
+        };
+        Mark::Action { node: a.node, at: a.at - authored, name: a.name.clone(), kind, parameter }
     }));
     out
 }

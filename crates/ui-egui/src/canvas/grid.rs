@@ -24,8 +24,18 @@ fn grid_index_ranges(wb: &Bounds2, minor: f64) -> Option<((i64, i64), (i64, i64)
     Some((range(wb.min.x, wb.max.x)?, range(wb.min.y, wb.max.y)?))
 }
 
+/// The theme's colours, with the grid's in the Block Editor as AutoCAD's.
+fn editor_tokens(app: &CadApp) -> Tokens {
+    let mut t = Tokens::get();
+    if super::blockedit::in_editor(app) {
+        t.grid_minor = super::blockedit::EDITOR_GRID_MINOR;
+        t.grid_major = super::blockedit::EDITOR_GRID_MAJOR;
+    }
+    t
+}
+
 pub(super) fn draw_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
-    let t = Tokens::get();
+    let t = editor_tokens(app);
     let s = app.session.drafting_settings();
     let wb = xf.world_bounds();
     if s.gridmode && s.isodraft {
@@ -77,7 +87,7 @@ pub(super) fn draw_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
 /// Y apart along the axes, coarsened while they would crowd closer than 8 pixels.
 fn draw_iso_grid(app: &CadApp, p: &egui::Painter, xf: &Xf) {
     use cadcraft_engine::snap::iso;
-    let t = Tokens::get();
+    let t = editor_tokens(app);
     let s = app.session.drafting_settings();
     let mut d = s.gridunit.y.max(1e-12);
     for _ in 0..40 {

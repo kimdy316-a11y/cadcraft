@@ -255,3 +255,36 @@ fn action_menu_like_autocad() {
     h.run_steps(2);
     shot(&mut h, "flip-and-stretch");
 }
+
+/// A right-click on a parameter opens its menu: Rename Label renames it; Hide Action Bar hides its
+/// actions' bar. A parameter without an action shows AutoCAD's alert.
+#[test]
+fn parameter_menu_like_autocad() {
+    let render = std::env::var_os("CADCRAFT_AUTHORING_SHOTS").is_some();
+    let mut app = editor();
+    let objs: Vec<serde_json::Value> = app.session.state().unwrap().doc.model.iter().map(|e| json!(e.handle.hex())).collect();
+    let node = app.session.execute("bparameter", &json!({ "type": "linear", "start": [0, 2100], "end": [900, 2100], "labelAt": [450, 2300] })).unwrap()["node"].as_i64().unwrap() as i32;
+    app.session.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[700, 1900], [1000, 2300]], "handles": objs, "at": [1000, 2200] })).unwrap();
+    app.session.execute("bparameter", &json!({ "type": "point", "at": [450, 1000], "labelAt": [600, 900] })).unwrap();
+    app.session.zoom_about(0.5, v(450.0, 1000.0)).unwrap();
+    let mut h = harness(app, render);
+    let xf = h.state().canvas.xf.unwrap();
+    // On the dimension line.
+    right_click(&mut h, xf.to_screen(v(450.0, 2300.0)));
+    shot(&mut h, "parameter-menu");
+    h.get_by_label("Rename Label").click();
+    h.run_steps(3);
+    let (n, which, _) = h.state().canvas.rename_label.clone().expect("the rename dialog");
+    assert_eq!((n, which), (node, 0));
+    h.state_mut().canvas.rename_label = Some((n, which, "Width".into()));
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let m = cadcraft_engine::doc::dynblock::dynamic_block(h.state().session.doc().unwrap(), "DOOR").unwrap();
+    assert_eq!(m.parameters.iter().find(|p| p.node == node).unwrap().kind.label(), Some("Width"));
+    right_click(&mut h, xf.to_screen(v(450.0, 2300.0)));
+    h.get_by_label("Hide Action Bar").click();
+    h.run_steps(2);
+    assert!(h.state().canvas.hidden_bars.contains(&node));
+    shot(&mut h, "bar-hidden-alert");
+}

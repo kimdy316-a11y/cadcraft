@@ -25,6 +25,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("bactionrename", "Rename Action", run_rename)
             .params("{action: graph id or name, name} → {node, name}")
             .enabled(super::authoring),
+        CommandSpec::new("bparameterrename", "Rename Label", run_rename_label)
+            .params("{parameter: graph id, which?: 0|1 (a polar parameter's angle, an XY parameter's vertical distance: 1), name} → {node, name}")
+            .enabled(super::authoring),
     ]
 }
 
@@ -118,6 +121,19 @@ fn remake(s: &mut Session, node: i32, e: &Existing, selection: &[Handle], frame:
     made
 }
 
+/// Move point `corner` of stretch action `node`'s frame to `to` (editor coordinates), as dragging
+/// its grip does in AutoCAD: the action is made again with that frame and its objects. Its new
+/// graph id.
+pub(crate) fn move_frame_corner(s: &mut Session, node: i32, corner: u8, to: Vec2) -> Result<i32> {
+    let (node, e) = existing(s, &json!(node))?;
+    let mut frame = e.frame.clone();
+    let slot = frame.get_mut(usize::from(corner)).ok_or_else(|| bad("bactionset", "the frame has no such corner"))?;
+    *slot = to;
+    let selection = e.selection.clone();
+    let r = remake(s, node, &e, &selection, frame)?;
+    r.get("node").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bactionset", "the action wasn't made"))
+}
+
 fn handles(p: &Value, key: &str) -> Result<Vec<Handle>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(Vec::new()),
@@ -166,6 +182,17 @@ fn run_rename(s: &mut Session, p: &Value) -> Result<Value> {
     .ok_or_else(|| bad("bactionrename", format!("no action {which} in the block")))?;
     let mut d = s.doc()?.clone();
     rename_element(&mut d, &block, node, &name).map_err(|why| bad("bactionrename", why))?;
+    *s.doc_mut()? = d;
+    Ok(json!({ "node": node, "name": name }))
+}
+
+fn run_rename_label(s: &mut Session, p: &Value) -> Result<Value> {
+    let (block, _) = editing(s)?;
+    let node = p.get("parameter").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bparameterrename", "`parameter`: a graph id"))?;
+    let which = p.get("which").and_then(Value::as_u64).unwrap_or(0).min(1) as usize;
+    let name = str_param(p, "name").ok_or_else(|| bad("bparameterrename", "`name` is required"))?.trim().to_string();
+    let mut d = s.doc()?.clone();
+    cadcraft_doc::dynblock::rename_label(&mut d, &block, node, which, &name).map_err(|why| bad("bparameterrename", why))?;
     *s.doc_mut()? = d;
     Ok(json!({ "node": node, "name": name }))
 }

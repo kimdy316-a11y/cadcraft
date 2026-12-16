@@ -67,12 +67,13 @@ fn node_param(cmd: &str, p: &Value) -> Result<i32> {
     p.get("node").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad(cmd, "`node`: a graph id"))
 }
 
-fn point_name(p: ElementPoint) -> &'static str {
+fn point_name(p: ElementPoint) -> String {
     match p {
-        ElementPoint::Base => "base",
-        ElementPoint::End => "end",
-        ElementPoint::At => "at",
-        ElementPoint::Label => "label",
+        ElementPoint::Base => "base".into(),
+        ElementPoint::End => "end".into(),
+        ElementPoint::At => "at".into(),
+        ElementPoint::Label => "label".into(),
+        ElementPoint::Corner(n) => format!("corner{n}"),
     }
 }
 
@@ -112,9 +113,16 @@ fn run_point(s: &mut Session, p: &Value) -> Result<Value> {
         Some("end") => ElementPoint::End,
         Some("at") => ElementPoint::At,
         Some("label") => ElementPoint::Label,
-        _ => return Err(bad("blocks.element.point", "`point` is \"base\", \"end\", \"at\" or \"label\"")),
+        Some(c) if c.strip_prefix("corner").and_then(|n| n.parse::<u8>().ok()).is_some() => {
+            ElementPoint::Corner(c.strip_prefix("corner").and_then(|n| n.parse::<u8>().ok()).unwrap_or(0))
+        }
+        _ => return Err(bad("blocks.element.point", "`point` is \"base\", \"end\", \"at\", \"label\" or \"corner0\", \"corner1\"… (a stretch frame's)")),
     };
     let to = point_param(p, "to").ok_or_else(|| bad("blocks.element.point", "`to`: [x, y]"))?;
+    if let ElementPoint::Corner(n) = which {
+        let node = super::bauthor::move_frame_corner(s, node, n, to)?;
+        return Ok(json!({ "node": node }));
+    }
     let mut doc = s.doc()?.clone();
     dynblock::set_element_point(&mut doc, &block, node, which, (to + base).to3(0.0)).map_err(|e| bad("blocks.element.point", e))?;
     *s.doc_mut()? = doc;
@@ -170,6 +178,12 @@ impl Interactive for ElementGrip {
             Input::Enter | Input::Cancel => return Ok(Step::Done),
             _ => return Err(EngineError::Other("Requires a point.".into())),
         };
+        // A stretch frame's corner: the action is made again with its new frame, and stays picked.
+        if let ElementPoint::Corner(n) = self.which {
+            let node = super::bauthor::move_frame_corner(s, self.node, n, to)?;
+            s.pick_elements(&[node], false)?;
+            return Ok(Step::Done);
+        }
         let (block, base) = edited(s)?;
         let mut doc = s.doc()?.clone();
         dynblock::set_element_point(&mut doc, &block, self.node, self.which, (to + base).to3(0.0)).map_err(EngineError::Other)?;

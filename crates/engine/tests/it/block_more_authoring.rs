@@ -120,7 +120,7 @@ fn a_parameter_is_picked_by_its_drawn_dimension_line_and_label() {
     // The dimension line is drawn 3 below the measured points; pick on it, away from both.
     s.cmdline("baction").unwrap();
     s.input(cadcraft_engine::Input::Point(Vec2::new(5.0, -3.0))).unwrap();
-    assert_eq!(s.current_prompt().map(|p| p.message).as_deref(), Some("Enter action type"));
+    assert_eq!(s.current_prompt().map(|p| p.message).as_deref(), Some("Select action type"));
 }
 
 fn prompt(s: &Session) -> Option<String> {
@@ -357,4 +357,30 @@ fn xy_dimensions_are_placed_like_linear_ones() {
     });
     let (x, y) = found.expect("an XY mark");
     assert!((x - 2.0).abs() < 1e-9 && (y - 3.0).abs() < 1e-9, "{x} {y}");
+}
+
+/// A picked stretch action has grips at its frame's corners; moving one makes the action again
+/// with that frame, under its name, and keeps it picked. BPARAMETERRENAME renames a label.
+#[test]
+fn stretch_frame_corner_grips_and_label_rename() {
+    use cadcraft_engine::doc::dynblock::ElementPoint;
+    let mut s = Session::new();
+    let (_, objs) = boxed(&mut s);
+    let p = s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap()["node"].as_i64().unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[8, -1], [11, 5]], "handles": objs, "at": [12, -2] })).unwrap();
+    let node = action(&s, "Stretch").node;
+    s.pick_elements(&[node], false).unwrap();
+    let grips = s.element_grips();
+    assert!(grips.contains(&(node, ElementPoint::Corner(0), Vec2::new(8.0, -1.0))), "{grips:?}");
+    assert!(grips.contains(&(node, ElementPoint::Corner(1), Vec2::new(11.0, 5.0))), "{grips:?}");
+    s.start_element_grip(node, ElementPoint::Corner(0)).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(6.0, -2.0))).unwrap();
+    let now = action(&s, "Stretch");
+    let ActionKind::Stretch { frame, .. } = &now.kind else { panic!() };
+    assert!((frame[0].x - 6.0).abs() < 1e-9 && (frame[0].y + 2.0).abs() < 1e-9, "{frame:?}");
+    assert_eq!(s.picked_elements(), [now.node], "still picked");
+    // Rename Label.
+    s.execute("bparameterrename", &json!({ "parameter": p, "name": "Width" })).unwrap();
+    let m = dynamic_block(s.doc().unwrap(), "B").unwrap();
+    assert_eq!(m.parameters.iter().find(|q| i64::from(q.node) == p).unwrap().kind.label(), Some("Width"));
 }

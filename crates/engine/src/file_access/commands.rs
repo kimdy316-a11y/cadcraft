@@ -285,6 +285,7 @@ pub const NO_FILES: &[&str] = &[
     "baction",
     "bactionset",
     "bactionrename",
+    "bparameterrename",
     "bvstate",
     "bvhide",
     "bvshow",
