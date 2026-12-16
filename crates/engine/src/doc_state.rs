@@ -68,6 +68,9 @@ pub struct DocState {
     /// pass, for the drawing with its xrefs; RECOVER says it after its repair, if still true.
     /// The replies of OPEN and RECOVER report it.
     pub(crate) open_fit_refused: bool,
+    /// The Block Editor as BCLOSE left it after saving into the block: U right after (nothing
+    /// done since) takes the save back and opens the editor again as it was.
+    pub(crate) block_resume: Option<Box<crate::blockedit::BlockResume>>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -101,6 +104,7 @@ impl DocState {
             fonts_noted: String::new(),
             chosen_links: Default::default(),
             open_fit_refused: false,
+            block_resume: None,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet

@@ -145,10 +145,15 @@ fn run_undo(s: &mut Session, p: &Value) -> Result<Value> {
             // Undoing inside a BEgin group ends it: the whole group is undone as one step.
             s.state_mut()?.end_undo_group();
             let mut labels = Vec::new();
+            let in_editor = s.state()?.block_editor().is_some();
             for _ in 0..n {
                 match s.undo()? {
                     Some(l) => labels.push(l),
                     None => break,
+                }
+                // Back into the Block Editor: its own history is not the drawing's to go on with.
+                if s.state()?.block_editor().is_some() != in_editor {
+                    break;
                 }
             }
             if labels.is_empty() {
@@ -218,8 +223,10 @@ fn undo_back(s: &mut Session, confirm: bool) -> Result<Value> {
         None => return undo_state(s, "Nothing undone"),
     };
     let mut labels = Vec::new();
-    // Each step pops one entry, so this ends within the stack's depth.
-    while s.state()?.undo.len() > target {
+    let in_editor = s.state()?.block_editor().is_some();
+    // Each step pops one entry, so this ends within the stack's depth (or on going back into the
+    // Block Editor, whose history is another one).
+    while s.state()?.undo.len() > target && s.state()?.block_editor().is_some() == in_editor {
         match s.undo()? {
             Some(l) => labels.push(l),
             None => break,

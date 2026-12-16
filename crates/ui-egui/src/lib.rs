@@ -86,6 +86,7 @@ pub mod viewcube;
 pub mod vpscale;
 pub mod authoring;
 pub mod blockdlg;
+pub mod bclose_dialog;
 pub mod homebar;
 pub mod homebar_props;
 pub mod wblock;
@@ -1469,6 +1470,7 @@ impl CadApp {
         dialogs::show(self, ui.ctx());
         palettes::patterns::prompt_picker(self, ui.ctx());
         closing::prompt(self, ui.ctx());
+        bclose_dialog::show(self, ui.ctx());
         save_loss::prompt(self, ui.ctx());
         save_changed::prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());

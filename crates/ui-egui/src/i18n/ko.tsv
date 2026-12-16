@@ -1401,3 +1401,7 @@ menu	Modify	수정
 	XY Stretch Box Set	XY 신축 상자 세트
 	Select Colors...	색상 선택...
 	Other...	기타...
+	Block - Changes Not Saved	블록 - 변경 사항이 저장되지 않음
+	The changes you made have not been saved. What do you want to do?	변경 사항이 저장되지 않았습니다. 어떻게 하시겠습니까?
+	Save the changes to {name}	변경 사항을 {name}에 저장
+	Discard the changes and close the Block Editor	변경 사항을 버리고 블록 편집기 닫기

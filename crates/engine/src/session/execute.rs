@@ -112,6 +112,12 @@ impl Session {
             return Ok(Some(label));
         }
         let st = self.state_mut()?;
+        // Right after BCLOSE saved: back into the Block Editor as it was.
+        if let Some(label) = st.resume_block_editor() {
+            self.lisp_rebase();
+            return Ok(Some(label));
+        }
+        let st = self.state_mut()?;
         if let Some(why) = st.undo.last().and_then(|snap| cmd::blocks::refedit::undo_barrier(&st.doc, &snap.doc)) {
             return Err(EngineError::Other(why));
         }

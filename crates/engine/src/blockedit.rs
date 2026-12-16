@@ -65,6 +65,19 @@ pub struct BlockEdit {
     /// The parameters and actions picked in the editor (graph ids): MOVE, ERASE and Delete act on
     /// them with the selected objects, and their points have grips.
     pub picked: Vec<i32>,
+    /// What `saved` and `original` were before the last save into the block, for U to go back
+    /// into the editor past it ([`BlockResume`]).
+    before_save: Option<(Arc<Drawing>, EntityStore)>,
+}
+
+/// The Block Editor as BCLOSE left it after saving: the editor's whole state (its drawing, undo
+/// history, selection and view), and the drawing as the close left it, which must still be the
+/// drawing's for U to take the save back and go into the editor again.
+#[derive(Clone, Debug)]
+pub struct BlockResume {
+    editor: Box<DocState>,
+    after: Arc<Drawing>,
+    undo_len: usize,
 }
 
 /// Why a block can't be opened in the Block Editor, if it can't.
@@ -352,6 +365,7 @@ impl DocState {
                 current: true,
                 visibility: None,
                 picked: Vec::new(),
+            before_save: None,
             });
             return Ok(());
         }
@@ -381,6 +395,7 @@ impl DocState {
             current: false,
             visibility: None,
             picked: Vec::new(),
+            before_save: None,
         };
         // The editor shows the block's first visibility state (its other objects hidden).
         be.show_visibility_state(&mut d, bvmode);
@@ -405,6 +420,7 @@ impl DocState {
         self.views.clear();
         self.view_history.clear();
         self.block_edit = Some(be);
+        self.block_resume = None;
         self.revision += 1;
         // The editor's drawing is another drawing with the host's handles: a name given in the
         // host must not resolve in it (BCLOSE ends the editor's names the same way, #1660).
@@ -466,6 +482,7 @@ impl DocState {
         be.host.push_undo(Snapshot { label: UNDO_LABEL.into(), doc: before, selection });
         be.host.doc = Arc::new(d);
         be.host.revision += 1;
+        be.before_save = Some((be.saved.clone(), be.original.clone()));
         be.original = original;
         be.saved = editor;
         be.name = name;
@@ -481,6 +498,8 @@ impl DocState {
         if save && self.block_unsaved() {
             self.save_block_editor(None)?;
         }
+        // Saved into the block this time: U right after goes back into the editor as it is now.
+        let editor = self.block_edit.as_ref().is_some_and(|b| b.before_save.is_some()).then(|| Box::new(self.clone()));
         let Some(be) = self.block_edit.take() else { return Ok(()) };
         let host = *be.host;
         self.doc = host.doc;
@@ -500,7 +519,36 @@ impl DocState {
         // The editor's drawing shares the host's handles: a name given in it must never resolve
         // to a host record (or the other way round) after the drawing comes back.
         self.expire_names();
+        self.block_resume = editor.map(|editor| Box::new(BlockResume { editor, after: self.doc.clone(), undo_len: self.undo.len() }));
         Ok(())
+    }
+
+    /// U right after BCLOSE saved the Block Editor's changes (nothing done since): take the save
+    /// back and open the editor again as BCLOSE found it, its own undo history too. The label of
+    /// the step taken back; `None` (and nothing changed) otherwise.
+    pub(crate) fn resume_block_editor(&mut self) -> Option<String> {
+        let r = self.block_resume.take()?;
+        let fresh = self.block_edit.is_none() && self.undo.len() == r.undo_len && Arc::ptr_eq(&self.doc, &r.after);
+        if !fresh || r.editor.block_edit.as_ref().is_none_or(|b| b.before_save.is_none()) {
+            return None;
+        }
+        let snap = self.undo.pop()?;
+        let label = snap.label.clone();
+        let cur = self.swap_in(snap);
+        self.redo.push(cur);
+        let revision = self.revision;
+        let host = std::mem::replace(self, *r.editor);
+        if let Some(be) = &mut self.block_edit {
+            if let Some((saved, original)) = be.before_save.take() {
+                be.saved = saved;
+                be.original = original;
+            }
+            *be.host = host;
+        }
+        // Later than anything shown of the drawing, so nothing cached for it is taken as current.
+        self.revision = revision + 1;
+        self.expire_names();
+        Some(label)
     }
 }
 

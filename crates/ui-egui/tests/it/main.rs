@@ -31,6 +31,7 @@ mod flatpak_updates;
 mod gpu_origin_stability;
 mod gpu_viewport_stencil;
 mod hidden_command_line;
+mod bclose_dialog;
 mod home_bar;
 mod hidden_object_grips;
 mod insert_attrib_dialog;

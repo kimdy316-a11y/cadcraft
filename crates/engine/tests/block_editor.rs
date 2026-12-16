@@ -362,13 +362,17 @@ fn the_current_drawing_opens_in_the_block_editor() {
     assert_eq!(editor(&s), None);
     assert_eq!(s.doc().unwrap().model.len(), 1);
 
-    // Saved, the change is the drawing's: one undo step takes it back.
+    // Saved, the change is the drawing's: one undo step takes it back, and goes back into the
+    // Block Editor as BCLOSE left it (this fork's choice: U right after a saving BCLOSE reopens
+    // the editor); closing it without saving leaves the drawing as before.
     s.execute("bedit", &json!({ "name": CURRENT_DRAWING })).unwrap();
     line(&mut s, [0.0, 5.0], [10.0, 5.0]);
     s.execute("bclose", &json!({})).unwrap();
     assert_eq!(s.doc().unwrap().model.len(), 2);
     assert!(s.doc().unwrap().block(CURRENT_DRAWING).is_none(), "no block is made");
     s.undo().unwrap();
+    assert_eq!(editor(&s).as_deref(), Some(CURRENT_DRAWING));
+    s.execute("bclose", &json!({ "save": false })).unwrap();
     assert_eq!(s.doc().unwrap().model.len(), 1);
 }
 

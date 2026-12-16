@@ -191,3 +191,48 @@ fn a_selection_box_in_the_block_editor_takes_parameters() {
     s.idle_click(Vec2::new(11.0, -5.0), false).unwrap();
     assert_eq!(s.picked_elements(), [node]);
 }
+
+fn block_objects(s: &Session) -> usize {
+    let d = s.doc().unwrap();
+    d.block("B").unwrap().entities.iter().count()
+}
+
+/// U right after BCLOSE saved goes back into the Block Editor as it was, unsaved again; U there
+/// takes back what was done in it. Anything done after the close and U works as before.
+#[test]
+fn undo_after_saving_close_goes_back_into_the_block_editor() {
+    let mut s = Session::new();
+    boxed(&mut s);
+    s.execute("circle", &json!({ "center": [5, 2], "radius": 1 })).unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    assert_eq!(block_objects(&s), 2, "saved: rectangle and circle");
+    assert!(s.state().unwrap().block_editor().is_none());
+    s.undo().unwrap();
+    let st = s.state().unwrap();
+    assert_eq!(st.block_editor(), Some("B"), "back in the editor");
+    assert_eq!(st.doc.model.iter().count(), 2, "with the circle drawn in it");
+    assert!(st.block_unsaved(), "the circle isn't in the block any more");
+    // U in the editor takes the circle back; closing without saving leaves the block as before.
+    s.undo().unwrap();
+    assert_eq!(s.state().unwrap().doc.model.iter().count(), 1);
+    s.execute("bclose", &json!({ "save": false })).unwrap();
+    assert_eq!(block_objects(&s), 1);
+}
+
+#[test]
+fn undo_after_something_else_is_ordinary() {
+    let mut s = Session::new();
+    boxed(&mut s);
+    s.execute("circle", &json!({ "center": [5, 2], "radius": 1 })).unwrap();
+    s.execute("bclose", &json!({ "save": true })).unwrap();
+    s.execute("line", &json!({ "points": [[0, 50], [10, 50]] })).unwrap();
+    s.undo().unwrap();
+    assert!(s.state().unwrap().block_editor().is_none(), "the line was taken back, nothing more");
+    assert_eq!(block_objects(&s), 2);
+    // Closing without saving anything leaves U alone too.
+    let mut s = Session::new();
+    boxed(&mut s);
+    s.execute("bclose", &json!({ "save": false })).unwrap();
+    s.undo().unwrap();
+    assert!(s.state().unwrap().block_editor().is_none());
+}
