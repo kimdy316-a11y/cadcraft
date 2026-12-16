@@ -531,6 +531,29 @@ impl crate::Session {
         be.picked.iter().copied().filter(|n| m.parameters.iter().any(|p| p.node == *n) || m.actions.iter().any(|a| a.node == *n)).collect()
     }
 
+    /// The parameters and actions in the Block Editor a selection box from `a` to `b` takes: every
+    /// point of their drawing inside it (a window), or any (`crossing`). Empty outside the editor.
+    pub fn elements_in_box(&self, a: Vec2, b: Vec2, crossing: bool) -> Vec<i32> {
+        let Ok(st) = self.state() else { return Vec::new() };
+        let Some(be) = &st.block_edit else { return Vec::new() };
+        let (lo, hi) = (Vec2::new(a.x.min(b.x), a.y.min(b.y)), Vec2::new(a.x.max(b.x), a.y.max(b.y)));
+        let inside = |p: Vec2| p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y;
+        use cadcraft_doc::dynblock::Mark;
+        let mut out = Vec::new();
+        for m in be.marks(&st.doc) {
+            let pts = mark_points(&m);
+            let node = match &m {
+                Mark::Action { node, .. } => *node,
+                other => other.parameter_node().unwrap_or(0),
+            };
+            let hit = if crossing { pts.iter().any(|p| inside(*p)) } else { !pts.is_empty() && pts.iter().all(|p| inside(*p)) };
+            if hit && node != 0 && !out.contains(&node) {
+                out.push(node);
+            }
+        }
+        out
+    }
+
     /// Pick parameters and actions `nodes` in the Block Editor (added to those picked with
     /// `add`; none and not `add` picks nothing).
     pub fn pick_elements(&mut self, nodes: &[i32], add: bool) -> Result<()> {
@@ -591,5 +614,23 @@ impl crate::Session {
         let erased = cadcraft_doc::dynblock::erase_elements(&mut doc, &name, &nodes).map_err(EngineError::Other)?;
         *self.doc_mut()? = doc;
         Ok(erased.len())
+    }
+}
+
+/// The points that stand for mark `m` when a selection box tests it: its defining points and,
+/// for a linear or polar parameter, the ends of its dimension line.
+pub fn mark_points(m: &cadcraft_doc::dynblock::Mark) -> Vec<Vec2> {
+    use cadcraft_doc::dynblock::Mark;
+    match m {
+        Mark::Linear { base, end, offset, .. } | Mark::Polar { base, end, offset, .. } => {
+            let (b, e) = (base.xy(), end.xy());
+            let d = e - b;
+            let n = if d.len() > 1e-12 { Vec2::new(-d.y, d.x).normalized() * *offset } else { Vec2::ZERO };
+            vec![b, e, b + n, e + n]
+        }
+        Mark::Point { at, label_at, .. } => vec![at.xy(), label_at.xy()],
+        Mark::Rotation { base, end, .. } | Mark::Xy { base, end, .. } => vec![base.xy(), end.xy()],
+        Mark::Flip { base, end, label_at, .. } => vec![base.xy(), end.xy(), label_at.xy()],
+        Mark::List { at, .. } | Mark::Parameter { at, .. } | Mark::Action { at, .. } => vec![at.xy()],
     }
 }

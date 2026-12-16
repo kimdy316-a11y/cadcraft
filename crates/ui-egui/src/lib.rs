@@ -1210,6 +1210,11 @@ impl CadApp {
         hatchdlg::resume(self);
         blockdlg::resume(self);
         authoring::tick(self);
+        if self.authoring.palette_tool {
+            // A palette tool's skipped steps are answered at the start of a frame: look again
+            // shortly after the click that reached them (a light poll, not every frame).
+            ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        }
         wblock::resume(self);
         // What follows is frame work, once per layout frame or hidden tick.
         if ctx.current_pass_index() != 0 {

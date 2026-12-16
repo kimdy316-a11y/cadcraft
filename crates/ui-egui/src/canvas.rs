@@ -159,6 +159,9 @@ pub struct CanvasState {
     pub rect: Option<Rect>,
     pub xf: Option<Xf>,
     pub hover: Option<Handle>,
+    /// While a selection window is being dragged: what it would select now (objects, and in the
+    /// Block Editor parameters and actions), highlighted like the rollover (SELECTIONPREVIEW).
+    pub band: BandPreview,
     pub snap: Option<SnapHit>,
     /// Effective cursor point after snaps/ortho/polar.
     pub cursor: Option<Vec2>,
@@ -533,8 +536,13 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
             });
             let clipped = painter.with_clip_rect(bounds.intersect(rect));
             let c = &mut app.canvas;
+            let band: Vec<Handle> = c.band.objects.iter().copied().filter(|h| !sel.contains(h)).collect();
             if let Some(part) = &c.hover_part.list {
                 draw_hover_part(&clipped, &xf, part, t.hover, preview_look);
+            } else if !band.is_empty() {
+                c.vp_hover.update(st, &band, scale);
+                let list = &c.vp_hover.list;
+                draw_highlight(&clipped, &xf, list, &(0..list.prims.len()).collect::<Vec<_>>(), t.hover, preview_look);
             } else if let Some(h) = c.hover
                 && !sel.contains(&h)
             {
@@ -574,11 +582,15 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
         hl_origin,
         hl_infinite,
         anno_others,
+        band,
         ..
     } = &mut app.canvas
     {
+        let band: Vec<Handle> = band.objects.iter().copied().filter(|h| !sel.contains(h)).collect();
         if let Some(part) = &hover_part.list {
             draw_hover_part(painter, &xf, part, t.hover, preview_look);
+        } else if !band.is_empty() {
+            draw_highlight(painter, &xf, list, &prim_index.prims(*list_gen, list, &band), t.hover, preview_look);
         } else if let Some(h) = *hover
             && !sel.contains(&h)
         {
@@ -852,10 +864,50 @@ fn update_canvas_cursor(
     (raw_world, dyn_frame)
 }
 
+/// What a selection window being dragged would select, worked out as the pointer moves.
+#[derive(Default, Clone)]
+pub struct BandPreview {
+    /// The box it was worked out for: corner, pointer, crossing, and the drawing's revision.
+    key: Option<(Vec2, Vec2, bool, u64)>,
+    pub objects: Vec<Handle>,
+    /// The Block Editor's parameters and actions (graph ids).
+    pub elements: Vec<i32>,
+}
+
+/// Work out [`BandPreview`] for the window from its first corner to the pointer, when the window
+/// is being dragged and selection preview is on; empty otherwise. `scale`: screen points a world
+/// unit; a pointer that has moved less than a point keeps the last answer.
+fn update_band(app: &mut CadApp, raw_world: Option<Vec2>, selecting: bool, scale: f64) {
+    let c = if app.session.pending_window.is_some() { raw_world } else { app.canvas.cursor };
+    let Some((corner, crossing, c)) = c.filter(|_| selecting).and_then(|c| selection_band(&app.session, c).map(|(k, x)| (k, x, c))) else {
+        app.canvas.band = BandPreview::default();
+        return;
+    };
+    let Ok(st) = app.session.state() else { return };
+    let rev = st.revision;
+    if let Some((k, p, x, r)) = app.canvas.band.key
+        && k == corner
+        && x == crossing
+        && r == rev
+        && ((p - c).len() * scale) < 1.0
+    {
+        return;
+    }
+    let filter = app.session.settings.previewfilter;
+    let bx = cadcraft_engine::geom::Bounds2::new(corner, c);
+    let objects = cadcraft_engine::select::select_window_in(&st.doc, &st.edit_space(), st.viewport_frozen(), bx, crossing)
+        .into_iter()
+        .filter(|h| st.doc.entity(*h).is_none_or(|e| !cadcraft_engine::select::preview_filtered(&st.doc, e, filter)))
+        .collect();
+    let elements = app.session.elements_in_box(corner, c, crossing);
+    app.canvas.band = BandPreview { key: Some((corner, c, crossing, rev)), objects, elements };
+}
+
 fn update_hover(app: &mut CadApp, ui: &egui::Ui, inside: bool, hover_pos: Option<Pos2>, raw_world: Option<Vec2>, scale: f64) {
     // The cursor picks objects (pick box, rollover highlight): "Select objects" and single-object
     // prompts, or no command with PICKFIRST on; SELECTIONPREVIEW says in which of those it shows.
     let selecting = app.session.previews_selection();
+    update_band(app, raw_world, selecting, scale);
     // What the cursor is over also depends on the layers frozen in the active viewport, and those
     // can change while the pointer rests (VPLAYER, undo, another viewport made the active one).
     let refrozen = match app.session.state() {

@@ -148,7 +148,14 @@ pub enum Script {
 pub struct State {
     pub tab: Tab,
     pub script: Script,
+    /// A tool started from the palette is running: it skips the steps AutoCAD's palette tools
+    /// skip (the number of grips, which takes its default, and where the action goes, which is
+    /// beside its parameter). Typed BPARAMETER and BACTION still ask.
+    pub palette_tool: bool,
 }
+
+/// The steps a palette tool answers with Enter (their defaults).
+const SKIPPED: [&str; 2] = ["Enter number of grips", "Specify action location"];
 
 const WIDTH: f32 = 230.0;
 const TAB_W: f32 = 26.0;
@@ -175,6 +182,7 @@ pub fn run(app: &mut CadApp, does: Does) {
         app.session.cancel();
     }
     app.authoring.script = Script::Idle;
+    app.authoring.palette_tool = matches!(does, Parameter(_) | Action(_) | Set(..));
     match does {
         Parameter(kw) => start_with(app, "bparameter", kw),
         Action(kw) => {
@@ -206,6 +214,7 @@ fn start_with(app: &mut CadApp, cmd: &str, kw: &str) {
 
 /// Called every frame: answer the next step of a running tool when its command asks for it.
 pub fn tick(app: &mut CadApp) {
+    skip_steps(app);
     match app.authoring.script.clone() {
         Script::Idle => {}
         Script::ActionType(kw) => {
@@ -238,6 +247,25 @@ pub fn tick(app: &mut CadApp) {
                 tick(app);
             }
         }
+    }
+}
+
+/// Answer with Enter the steps a palette tool skips ([`SKIPPED`]); forget the palette tool once
+/// nothing it started runs any more.
+fn skip_steps(app: &mut CadApp) {
+    if !app.authoring.palette_tool {
+        return;
+    }
+    if app.session.running.is_none() {
+        if app.authoring.script == Script::Idle {
+            app.authoring.palette_tool = false;
+        }
+        return;
+    }
+    if app.session.current_prompt().is_some_and(|p| SKIPPED.contains(&p.message.as_str()))
+        && let Err(e) = app.session.input(cadcraft_engine::Input::Enter)
+    {
+        app.session.echo(e.to_string());
     }
 }
 

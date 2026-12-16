@@ -397,6 +397,50 @@ fn stretch_lists(d: &Drawing, handles: &[Handle], frame: &[Vec2]) -> (Vec<Handle
     (selection, vertices)
 }
 
+/// The red of the X on an action's parameter point.
+pub const ACTION_POINT_RED: cadcraft_color::Rgb = cadcraft_color::Rgb(0xff, 0x3b, 0x3b);
+/// The blue of a stretch frame being set up (light enough to see on the dark canvas).
+pub const STRETCH_FRAME_BLUE: cadcraft_color::Rgb = cadcraft_color::Rgb(0x4d, 0xa3, 0xff);
+
+/// An object of `kind` drawn in colour `rgb` (a preview mark).
+fn colored(kind: EntityKind, rgb: cadcraft_color::Rgb) -> cadcraft_doc::Entity {
+    let mut e = cadcraft_doc::Entity::new(Handle::default(), kind);
+    e.common.color = cadcraft_color::Color::True(rgb);
+    e
+}
+
+/// The dashes of a dashed line from `a` to `b`: `dash` long with `gap` between (drawing units).
+fn dashes(a: Vec2, b: Vec2, dash: f64, gap: f64) -> Vec<(Vec2, Vec2)> {
+    let len = (b - a).len();
+    if len <= 1e-12 || dash <= 0.0 {
+        return Vec::new();
+    }
+    let u = (b - a) * (1.0 / len);
+    let mut out = Vec::new();
+    let mut d = 0.0;
+    while d < len && out.len() < 2000 {
+        out.push((a + u * d, a + u * (d + dash).min(len)));
+        d += dash + gap;
+    }
+    out
+}
+
+/// Where an action following `param` at its `point` is shown by default (editor coordinates):
+/// at that point of the parameter.
+fn shown_point(param: &Followed, point: ParamPoint) -> Vec2 {
+    match (param.two_points(), param) {
+        (Some((b, e)), _) => match point {
+            ParamPoint::Base => b,
+            ParamPoint::End => e,
+            ParamPoint::BaseXEndY => Vec2::new(b.x, e.y),
+            ParamPoint::EndXBaseY => Vec2::new(e.x, b.y),
+        },
+        (None, Followed::Point { at, .. } | Followed::Lookup { at, .. }) => *at,
+        (None, Followed::Rotation { base: b, .. } | Followed::Flip { base: b, .. }) => *b,
+        (None, _) => Vec2::ZERO,
+    }
+}
+
 /// What an array or polar stretch action takes besides its objects.
 #[derive(Clone, Debug, Default)]
 struct ActionOpts {
@@ -427,17 +471,7 @@ fn add(
     if !missing.is_empty() {
         return Err(bad("baction", format!("no such object in the block: {}", missing.join(", "))));
     }
-    let shown = match (param.two_points(), param) {
-        (Some((b, e)), _) => match point {
-            ParamPoint::Base => b,
-            ParamPoint::End => e,
-            ParamPoint::BaseXEndY => Vec2::new(b.x, e.y),
-            ParamPoint::EndXBaseY => Vec2::new(e.x, b.y),
-        },
-        (None, Followed::Point { at, .. } | Followed::Lookup { at, .. }) => *at,
-        (None, Followed::Rotation { base: b, .. } | Followed::Flip { base: b, .. }) => *b,
-        (None, _) => Vec2::ZERO,
-    };
+    let shown = shown_point(param, point);
     let at = to_block(at.unwrap_or(shown), base);
     match (param, kind) {
         (Followed::Lookup { .. }, "lookup") => {}
@@ -919,7 +953,28 @@ impl Interactive for BparameterM {
             }
             let n = Vec2::new(-d.y, d.x).normalized() * off;
             let (da, db) = (a + n, b + n);
-            vec![line(a, da), line(b, db), line(da, db), text((da + db) * 0.5 + n.normalized() * (h * 0.4), name)]
+            // The label along the dimension line, kept upright (as AutoCAD draws it).
+            let mut angle = d.y.atan2(d.x);
+            if angle > std::f64::consts::FRAC_PI_2 + 1e-9 || angle <= -std::f64::consts::FRAC_PI_2 + 1e-9 {
+                angle += std::f64::consts::PI;
+            }
+            let up = Vec2::new(-angle.sin(), angle.cos());
+            let mid = (da + db) * 0.5 + up * (h * 0.25);
+            let label = EntityKind::Text(cadcraft_doc::Text {
+                insert: mid.to3(0.0),
+                align_pt: Some(mid.to3(0.0)),
+                height: h,
+                value: name,
+                rotation: angle,
+                width_factor: 1.0,
+                oblique: 0.0,
+                style: "Standard".into(),
+                halign: cadcraft_doc::HAlign::Center,
+                valign: cadcraft_doc::VAlign::Bottom,
+                backwards: false,
+                upside_down: false,
+            });
+            vec![line(a, da), line(b, db), line(da, db), label]
         };
         let marker = |at: Vec2| {
             let r = h * 0.4;
@@ -1129,6 +1184,40 @@ impl BactionM {
             _ => AStage::Objects,
         };
     }
+    /// The parameter's point nearest `p` (an XY parameter's four corners), with where it is.
+    fn nearest_point(&self, p: Vec2) -> Option<(ParamPoint, Vec2)> {
+        let (base, end) = self.param.as_ref().and_then(Followed::two_points)?;
+        let mut points = vec![(ParamPoint::Base, base), (ParamPoint::End, end)];
+        if matches!(self.param, Some(Followed::Xy { .. })) {
+            points.push((ParamPoint::BaseXEndY, Vec2::new(base.x, end.y)));
+            points.push((ParamPoint::EndXBaseY, Vec2::new(end.x, base.y)));
+        }
+        points.into_iter().min_by(|a, b| (a.1 - p).len().total_cmp(&(b.1 - p).len()))
+    }
+    /// The parameter point the action follows, once chosen (the X the editor marks it with).
+    fn chosen_point(&self) -> Option<Vec2> {
+        let chosen = !matches!(self.stage, AStage::Parameter | AStage::Type | AStage::Point);
+        let param = self.param.as_ref().filter(|p| chosen && p.two_points().is_some())?;
+        matches!(self.kind, "move" | "stretch" | "polarstretch").then(|| shown_point(param, self.point))
+    }
+    /// The stretch frame so far, closed to `cursor` while it is being picked.
+    fn frame_so_far(&self, cursor: Vec2) -> Vec<Vec2> {
+        match (self.stage, self.frame.first()) {
+            (AStage::Opposite, Some(c)) => vec![*c, Vec2::new(cursor.x, c.y), cursor, Vec2::new(c.x, cursor.y)],
+            (AStage::Polygon, Some(_)) => {
+                let mut pts = self.frame.clone();
+                pts.push(cursor);
+                pts
+            }
+            // A rectangle is kept as its two corners; a polygon as its vertices.
+            (AStage::Objects | AStage::RotateOnly | AStage::Location | AStage::Column | AStage::Row, _) => match self.frame.as_slice() {
+                [a, b] => vec![*a, Vec2::new(b.x, a.y), *b, Vec2::new(a.x, b.y)],
+                more if more.len() > 2 => more.to_vec(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
     fn after_point(&mut self) {
         self.stage = if matches!(self.kind, "stretch" | "polarstretch") { AStage::Corner } else { AStage::Objects };
     }
@@ -1243,14 +1332,8 @@ impl Interactive for BactionM {
                 let xy = matches!(self.param, Some(Followed::Xy { .. }));
                 match (&i, self.param.as_ref().and_then(Followed::two_points)) {
                     (Input::Enter, _) => self.point = ParamPoint::End,
-                    (Input::Point(p), Some((base, end))) => {
-                        // The nearest of its points (an XY parameter's four corners).
-                        let mut points = vec![(ParamPoint::Base, base), (ParamPoint::End, end)];
-                        if xy {
-                            points.push((ParamPoint::BaseXEndY, Vec2::new(base.x, end.y)));
-                            points.push((ParamPoint::EndXBaseY, Vec2::new(end.x, base.y)));
-                        }
-                        self.point = points.into_iter().min_by(|a, b| (a.1 - *p).len().total_cmp(&(b.1 - *p).len())).map_or(ParamPoint::End, |q| q.0);
+                    (Input::Point(p), Some(_)) => {
+                        self.point = self.nearest_point(*p).map_or(ParamPoint::End, |q| q.0);
                     }
                     _ => match text_of(&i).and_then(|t| {
                         keyword(t, &[("sTart point", "T"), ("Second point", "S"), ("Start", "Start"), ("Second", "Second"), ("Xcorner", "X"), ("Ycorner", "Y")])
@@ -1341,10 +1424,16 @@ impl Interactive for BactionM {
                 }
             }
             AStage::Location => match &i {
-                Input::Point(p) => {
+                // Enter places it on its own, as AutoCAD's action bar does: just below the
+                // parameter's point it follows, clear of its grip.
+                Input::Point(_) | Input::Enter => {
                     let Some(param) = self.param.clone() else { return Ok(Step::Done) };
+                    let at = match &i {
+                        Input::Point(p) => *p,
+                        _ => shown_point(&param, self.point) + Vec2::new(0.0, -s.pixel_size() * 28.0),
+                    };
                     let frame = matches!(self.kind, "stretch" | "polarstretch").then(|| self.frame.clone());
-                    return add(s, &param, self.kind, self.point, &self.picked, frame, Some(*p), &self.opts).map(|_| Step::Done);
+                    return add(s, &param, self.kind, self.point, &self.picked, frame, Some(at), &self.opts).map(|_| Step::Done);
                 }
                 _ => {
                     if let Some(k) = text_of(&i).and_then(|t| keyword(t, &[("Multiplier", "M"), ("Offset", "O")])) {
@@ -1355,17 +1444,31 @@ impl Interactive for BactionM {
         }
         Ok(Step::Continue)
     }
-    fn preview(&self, _s: &Session, cursor: Vec2) -> Vec<EntityKind> {
-        match (self.stage, self.frame.first()) {
-            (AStage::Opposite, Some(c)) => {
-                vec![crate::cmd::helpers::lwpoly(crate::cmd::helpers::rect_vertices(*c, cursor), true)]
+    /// As AutoCAD draws them while a stretch or move is set up: a red X on the parameter point
+    /// the action follows (on the nearest one while it is being chosen) and the stretch frame as a
+    /// blue dashed outline (to the cursor while it is being picked).
+    fn preview_objects(&self, s: &Session, cursor: Vec2) -> Vec<cadcraft_doc::Entity> {
+        let px = s.pixel_size();
+        let mut out = Vec::new();
+        let x_at = match self.stage {
+            AStage::Point => self.nearest_point(cursor).map(|q| q.1),
+            _ => self.chosen_point(),
+        };
+        if let Some(c) = x_at {
+            let r = px * 7.0;
+            for (a, b) in [(Vec2::new(-r, -r), Vec2::new(r, r)), (Vec2::new(-r, r), Vec2::new(r, -r))] {
+                out.push(colored(crate::cmd::helpers::line(c + a, c + b), ACTION_POINT_RED));
             }
-            (AStage::Polygon, Some(_)) => {
-                let mut pts = self.frame.clone();
-                pts.push(cursor);
-                vec![crate::cmd::helpers::lwpoly(pts.into_iter().map(cadcraft_geom::PolyVertex::new).collect(), true)]
-            }
-            _ => Vec::new(),
         }
+        let frame = self.frame_so_far(cursor);
+        if frame.len() > 1 {
+            let closed = frame.iter().copied().chain(frame.first().copied()).collect::<Vec<_>>();
+            for w in closed.windows(2) {
+                for (a, b) in dashes(w[0], w[1], px * 8.0, px * 5.0) {
+                    out.push(colored(crate::cmd::helpers::line(a, b), STRETCH_FRAME_BLUE));
+                }
+            }
+        }
+        out
     }
 }

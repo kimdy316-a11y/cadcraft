@@ -117,3 +117,77 @@ fn a_parameter_is_picked_by_its_drawn_dimension_line_and_label() {
     s.input(cadcraft_engine::Input::Point(Vec2::new(5.0, -3.0))).unwrap();
     assert_eq!(s.current_prompt().map(|p| p.message).as_deref(), Some("Enter action type"));
 }
+
+fn prompt(s: &Session) -> Option<String> {
+    s.current_prompt().map(|p| p.message)
+}
+
+/// A linear stretch set up at the command line: (the session's objects in the editor).
+fn stretch_to_frame(s: &mut Session) -> Vec<String> {
+    let (_, objs) = boxed(s);
+    s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap();
+    s.cmdline("baction").unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(5.0, -3.0))).unwrap();
+    s.input(cadcraft_engine::Input::Keyword("Stretch".into())).unwrap();
+    objs
+}
+
+#[test]
+fn stretch_setup_marks_the_point_with_a_red_x_and_the_frame_dashed_blue() {
+    use cadcraft_engine::doc::color::{Color, Rgb};
+    let mut s = Session::new();
+    stretch_to_frame(&mut s);
+    assert_eq!(prompt(&s).as_deref(), Some("Specify parameter point to associate with action or enter"));
+    // Near the end: the X is drawn there, in red.
+    let red: Vec<_> = s.preview(Vec2::new(9.0, 0.5)).into_iter().filter(|e| e.common.color == Color::True(Rgb(0xff, 0x3b, 0x3b))).collect();
+    assert_eq!(red.len(), 2, "two strokes of an X");
+    let EntityKind::Line(l) = &red[0].kind else { panic!() };
+    assert!(((l.a.x + l.b.x) / 2.0 - 10.0).abs() < 1e-9, "at the end point: {l:?}");
+    s.input(cadcraft_engine::Input::Point(Vec2::new(9.0, 0.5))).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(8.0, -1.0))).unwrap();
+    // The frame to the cursor: blue dashes, and still the X on the chosen point.
+    let shown = s.preview(Vec2::new(12.0, 5.0));
+    assert!(shown.iter().filter(|e| e.common.color == Color::True(Rgb(0x4d, 0xa3, 0xff))).count() > 8, "dashed frame");
+    assert_eq!(shown.iter().filter(|e| e.common.color == Color::True(Rgb(0xff, 0x3b, 0x3b))).count(), 2);
+    // Once picked, the frame stays drawn all round while its objects are chosen.
+    s.input(cadcraft_engine::Input::Point(Vec2::new(12.0, 5.0))).unwrap();
+    let dashes: Vec<_> = s.preview(Vec2::new(30.0, 30.0)).into_iter().filter(|e| e.common.color == Color::True(Rgb(0x4d, 0xa3, 0xff))).collect();
+    let on_left = dashes.iter().any(|e| matches!(&e.kind, EntityKind::Line(l) if (l.a.x - 8.0).abs() < 1e-9 && (l.b.x - 8.0).abs() < 1e-9));
+    assert!(on_left, "its left side is drawn too");
+}
+
+#[test]
+fn enter_at_action_location_places_it_beside_its_point() {
+    let mut s = Session::new();
+    let objs = stretch_to_frame(&mut s);
+    s.input(cadcraft_engine::Input::Enter).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(8.0, -1.0))).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(12.0, 5.0))).unwrap();
+    assert!(!objs.is_empty());
+    // A window round the rectangle at "Select objects", then Enter.
+    s.input(cadcraft_engine::Input::Point(Vec2::new(-1.0, -1.0))).unwrap();
+    s.input(cadcraft_engine::Input::Point(Vec2::new(11.0, 5.0))).unwrap();
+    s.input(cadcraft_engine::Input::Enter).unwrap();
+    assert_eq!(prompt(&s).as_deref(), Some("Specify action location"));
+    s.input(cadcraft_engine::Input::Enter).unwrap();
+    assert!(prompt(&s).is_none(), "done");
+    let m = dynamic_block(s.doc().unwrap(), "B").unwrap();
+    let a = m.actions.iter().find(|a| matches!(a.kind, ActionKind::Stretch { .. })).expect("a stretch");
+    assert!((a.at.x - 10.0).abs() < 1e-6 && a.at.y < 0.0, "just below the end point: {:?}", a.at);
+}
+
+#[test]
+fn a_selection_box_in_the_block_editor_takes_parameters() {
+    let mut s = Session::new();
+    boxed(&mut s);
+    s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap();
+    let node = dynamic_block(s.doc().unwrap(), "B").unwrap().parameters[0].node;
+    // A window round the whole dimension takes it; one round only part of it doesn't, a crossing does.
+    assert_eq!(s.elements_in_box(Vec2::new(-1.0, -5.0), Vec2::new(11.0, 1.0), false), [node]);
+    assert!(s.elements_in_box(Vec2::new(-1.0, -5.0), Vec2::new(5.0, 1.0), false).is_empty());
+    assert_eq!(s.elements_in_box(Vec2::new(-1.0, -5.0), Vec2::new(5.0, 1.0), true), [node]);
+    // Dragging the window at the Command prompt picks it.
+    s.idle_click(Vec2::new(-1.0, 1.0), false).unwrap();
+    s.idle_click(Vec2::new(11.0, -5.0), false).unwrap();
+    assert_eq!(s.picked_elements(), [node]);
+}

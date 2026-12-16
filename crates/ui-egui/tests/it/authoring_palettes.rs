@@ -89,3 +89,80 @@ fn korean_bars_and_the_linear_preview() {
         h.render().unwrap().save(directory.join("korean-home-bar.png")).unwrap();
     }
 }
+
+fn v(x: f64, y: f64) -> cadcraft_engine::geom::Vec2 {
+    cadcraft_engine::geom::Vec2::new(x, y)
+}
+
+fn message(h: &Harness<'static, CadApp>) -> Option<String> {
+    h.state().session.current_prompt().map(|p| p.message)
+}
+
+fn shot(h: &mut Harness<'static, CadApp>, name: &str) {
+    if let Some(directory) = std::env::var_os("CADCRAFT_AUTHORING_SHOTS").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&directory).unwrap();
+        h.render().unwrap().save(directory.join(format!("{name}.png"))).unwrap();
+    }
+}
+
+/// From the palette, as in AutoCAD: a linear parameter is done at its label's click (two grips,
+/// no grip count asked), and a stretch on it needs no location (it goes beside its point). On the
+/// way, the stretch shows a red X on its point and its frame dashed; the picked parameter is drawn
+/// in the selection colour; a selection window being dragged lights up what it will take.
+#[test]
+fn palette_linear_and_stretch_like_autocad() {
+    let render = std::env::var_os("CADCRAFT_AUTHORING_SHOTS").is_some();
+    let mut app = editor();
+    // Room above the door for the dimension and the frame.
+    app.session.zoom_about(0.55, v(450.0, 1500.0)).unwrap();
+    let mut h = harness(app, render);
+    cadcraft_ui_egui::authoring::run(h.state_mut(), cadcraft_ui_egui::authoring::Does::Parameter("Linear"));
+    h.run_steps(2);
+    for p in [v(0.0, 2100.0), v(900.0, 2100.0), v(450.0, 2400.0)] {
+        h.state_mut().session.input(cadcraft_engine::Input::Point(p)).unwrap();
+        h.run_steps(2);
+    }
+    assert!(h.state().session.running.is_none(), "done at the label: {:?}", message(&h));
+    let m = cadcraft_engine::doc::dynblock::dynamic_block(h.state().session.doc().unwrap(), "DOOR").unwrap();
+    assert_eq!(m.parameters.len(), 1);
+    let node = m.parameters[0].node;
+    // The stretch from the Actions tab.
+    h.state_mut().authoring.tab = Tab::Actions;
+    h.run_steps(2);
+    cadcraft_ui_egui::authoring::run(h.state_mut(), cadcraft_ui_egui::authoring::Does::Action("sTretch"));
+    h.run_steps(2);
+    h.state_mut().session.input(cadcraft_engine::Input::Point(v(450.0, 2400.0))).unwrap();
+    h.run_steps(3);
+    assert_eq!(message(&h).as_deref(), Some("Specify parameter point to associate with action or enter"));
+    h.state_mut().session.input(cadcraft_engine::Input::Point(v(880.0, 2100.0))).unwrap();
+    h.state_mut().session.input(cadcraft_engine::Input::Point(v(700.0, 1900.0))).unwrap();
+    h.run_steps(2);
+    let xf = h.state().canvas.xf.unwrap();
+    h.event(egui::Event::PointerMoved(xf.to_screen(v(1100.0, 2300.0))));
+    h.run_steps(2);
+    shot(&mut h, "stretch-frame");
+    for p in [v(1100.0, 2300.0), v(-100.0, -100.0), v(1000.0, 2200.0)] {
+        h.state_mut().session.input(cadcraft_engine::Input::Point(p)).unwrap();
+    }
+    h.state_mut().session.input(cadcraft_engine::Input::Enter).unwrap();
+    h.run_steps(3);
+    assert!(h.state().session.running.is_none(), "placed on its own: {:?}", message(&h));
+    let m = cadcraft_engine::doc::dynblock::dynamic_block(h.state().session.doc().unwrap(), "DOOR").unwrap();
+    assert_eq!(m.actions.len(), 1, "the stretch");
+    // The pointer on its badge shows what it stretches and its frame.
+    let xf = h.state().canvas.xf.unwrap();
+    h.event(egui::Event::PointerMoved(xf.to_screen(v(900.0, 2100.0)) + egui::vec2(0.0, 28.0)));
+    h.run_steps(2);
+    shot(&mut h, "action-hover");
+    // A window dragged round the dimension: it lights up before the click that ends it.
+    h.state_mut().session.idle_click(v(-100.0, 2600.0), false).unwrap();
+    let xf = h.state().canvas.xf.unwrap();
+    h.event(egui::Event::PointerMoved(xf.to_screen(v(1000.0, 2050.0))));
+    h.run_steps(2);
+    assert_eq!(h.state().canvas.band.elements, [node], "previewed");
+    shot(&mut h, "window-preview");
+    h.state_mut().session.idle_click(v(1000.0, 2050.0), false).unwrap();
+    h.run_steps(2);
+    assert_eq!(h.state().session.picked_elements(), [node], "the window picks it");
+    shot(&mut h, "picked-parameter");
+}

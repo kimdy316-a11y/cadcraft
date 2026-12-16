@@ -46,6 +46,16 @@ impl Session {
                 sel.extend(hs);
             }
             self.set_selection(sel);
+            // In the Block Editor the box takes the parameters and actions it covers too.
+            let nodes = self.elements_in_box(pw.corner, p, crossing);
+            if !nodes.is_empty() {
+                if shift && pickadd {
+                    let rest: Vec<i32> = self.picked_elements().into_iter().filter(|n| !nodes.contains(n)).collect();
+                    self.pick_elements(&rest, false)?;
+                } else {
+                    self.pick_elements(&nodes, pickadd || shift)?;
+                }
+            }
             return Ok(());
         }
         let ap = self.pixel_size() * self.settings.pickbox.max(1.0) * 1.5;
