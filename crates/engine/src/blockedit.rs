@@ -144,9 +144,12 @@ impl BlockEdit {
             match m {
                 Mark::Linear { base, end, .. } => (*base, *end) = (*base - off, *end - off),
                 Mark::Point { at, label_at, .. } => (*at, *label_at) = (*at - off, *label_at - off),
-                Mark::Rotation { base, end, .. } | Mark::Polar { base, end, .. } | Mark::Xy { base, end, .. } => (*base, *end) = (*base - off, *end - off),
+                Mark::Rotation { base, end, base_angle, .. } => (*base, *end, *base_angle) = (*base - off, *end - off, *base_angle - off),
+                Mark::Polar { base, end, .. } | Mark::Xy { base, end, .. } | Mark::Alignment { base, end, .. } => {
+                    (*base, *end) = (*base - off, *end - off)
+                }
                 Mark::Flip { base, end, label_at, .. } => (*base, *end, *label_at) = (*base - off, *end - off, *label_at - off),
-                Mark::List { at, .. } | Mark::Parameter { at, .. } | Mark::Action { at, .. } => *at = *at - off,
+                Mark::List { at, .. } | Mark::Parameter { at, .. } | Mark::Action { at, .. } | Mark::BasePoint { at, .. } => *at = *at - off,
             }
         }
         out
@@ -365,7 +368,7 @@ impl DocState {
                 current: true,
                 visibility: None,
                 picked: Vec::new(),
-            before_save: None,
+                before_save: None,
             });
             return Ok(());
         }
@@ -677,8 +680,19 @@ pub fn mark_points(m: &cadcraft_doc::dynblock::Mark) -> Vec<Vec2> {
             vec![b, e, b + n, e + n]
         }
         Mark::Point { at, label_at, .. } => vec![at.xy(), label_at.xy()],
-        Mark::Rotation { base, end, .. } | Mark::Xy { base, end, .. } => vec![base.xy(), end.xy()],
+        Mark::Rotation { base, end, base_angle, offset, .. } => {
+            let (c, e, a) = (base.xy(), end.xy(), base_angle.xy());
+            let mut pts = vec![c, e, a];
+            pts.extend(cadcraft_doc::dynblock::rotation_arc(c, e, a, *offset, 8));
+            pts
+        }
+        Mark::Xy { base, end, x_offset, y_offset, .. } => {
+            let (b, e) = (base.xy(), end.xy());
+            let [h, v] = cadcraft_doc::dynblock::xy_dimensions(b, e, *x_offset, *y_offset);
+            vec![b, e, Vec2::new(b.x, e.y), Vec2::new(e.x, b.y), h.0, h.1, v.0, v.1]
+        }
         Mark::Flip { base, end, label_at, .. } => vec![base.xy(), end.xy(), label_at.xy()],
-        Mark::List { at, .. } | Mark::Parameter { at, .. } | Mark::Action { at, .. } => vec![at.xy()],
+        Mark::Alignment { base, end, .. } => vec![base.xy(), end.xy()],
+        Mark::List { at, .. } | Mark::Parameter { at, .. } | Mark::Action { at, .. } | Mark::BasePoint { at, .. } => vec![at.xy()],
     }
 }

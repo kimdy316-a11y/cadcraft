@@ -119,7 +119,8 @@ fn paint_action_reach(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf, b
     let all: Vec<usize> = (0..list.prims.len()).collect();
     super::draw_highlight(p, xf, &list, &all, t.hover, super::Look { width: 2.0, dashed: true });
     let frame = match &a.kind {
-        cadcraft_engine::doc::dynblock::ActionKind::Stretch { frame, .. } | cadcraft_engine::doc::dynblock::ActionKind::PolarStretch { frame, .. } => frame,
+        cadcraft_engine::doc::dynblock::ActionKind::Stretch { frame, .. }
+        | cadcraft_engine::doc::dynblock::ActionKind::PolarStretch { frame, .. } => frame,
         _ => return,
     };
     // Two points are a rectangle's opposite corners; more, a polygon's vertices.
@@ -314,14 +315,16 @@ fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32>
         .0
         .iter()
         .find(|m| match m {
-            Mark::Xy { base, end, x_label, y_label, .. } => {
+            Mark::Xy { base, end, x_offset, y_offset, .. } => {
                 let (b, e) = (base.xy(), end.xy());
                 let corner = xf.to_screen(Vec2::new(e.x, b.y));
                 let (sb, se) = (to(*base), to(*end));
-                segment_distance(sb, corner, pos) <= REACH
-                    || segment_distance(corner, se, pos) <= REACH
-                    || label_rect(sb + (corner - sb) * 0.5, Align2::CENTER_TOP, x_label).contains(pos)
-                    || label_rect(corner + (se - corner) * 0.5, Align2::LEFT_CENTER, y_label).contains(pos)
+                let [h, v] = cadcraft_engine::doc::dynblock::xy_dimensions(b, e, *x_offset, *y_offset);
+                let (h0, h1, v0, v1) = (xf.to_screen(h.0), xf.to_screen(h.1), xf.to_screen(v.0), xf.to_screen(v.1));
+                [(sb, h0), (corner, h1), (h0, h1), (corner, v0), (se, v1), (v0, v1)].iter().any(|(a, c)| segment_distance(*a, *c, pos) <= REACH)
+                    // Their labels, on the lines.
+                    || segment_distance(h0, h1, pos) <= 16.0
+                    || segment_distance(v0, v1, pos) <= 16.0
             }
             Mark::Linear { base, end, offset, label, .. } | Mark::Polar { base, end, offset, label, .. } => {
                 let (a, b) = (base.xy(), end.xy());
@@ -340,17 +343,25 @@ fn mark_at(app: &CadApp, ctx: &egui::Context, xf: &Xf, pos: Pos2) -> Option<i32>
                 let s = to(*at);
                 s.distance(pos) <= REACH + 2.0 || label_rect(s + vec2(8.0, 0.0), Align2::LEFT_CENTER, label).contains(pos)
             }
-            Mark::Rotation { base, end, label, .. } => {
+            Mark::Rotation { base, end, base_angle, offset, .. } => {
                 let (c, e) = (to(*base), to(*end));
-                let r = c.distance(e);
-                (pos.distance(c) - r).abs() <= REACH || segment_distance(c, e, pos) <= REACH || label_rect(c, Align2::LEFT_TOP, label).contains(pos)
+                let arc: Vec<Pos2> = cadcraft_engine::doc::dynblock::rotation_arc(base.xy(), end.xy(), base_angle.xy(), *offset, 32)
+                    .into_iter()
+                    .map(|q| xf.to_screen(q))
+                    .collect();
+                let (l0, l1) = rotation_label_line(c, &arc);
+                segment_distance(c, e, pos) <= REACH
+                    || arc.windows(2).any(|w| segment_distance(w[0], w[1], pos) <= REACH)
+                    || segment_distance(l0, l1, pos) <= 12.0
             }
             Mark::Flip { base, end, label_at, label, .. } => {
                 let (a, b, l) = (to(*base), to(*end), to(*label_at));
                 segment_distance(a, b, pos) <= REACH || label_rect(l, Align2::LEFT_BOTTOM, label).contains(pos)
             }
             Mark::Parameter { at, label, .. } => label_rect(to(*at), Align2::LEFT_BOTTOM, label).contains(pos),
-            Mark::Action { at, name, .. } => label_rect(to(*at), Align2::CENTER_CENTER, name).expand2(vec2(4.0, 2.0)).contains(pos),
+            Mark::Action { at, .. } => action_rect(to(*at)).contains(pos),
+            Mark::Alignment { base, end, .. } => segment_distance(to(*base), to(*end), pos) <= REACH,
+            Mark::BasePoint { at, .. } => to(*at).distance(pos) <= 12.0,
         })
         .map(mark_node)
 }
@@ -402,6 +413,69 @@ fn arrow(p: &Painter, at: Pos2, u: egui::Vec2, color: Color32) {
     p.add(Shape::convex_polygon(vec![at - u * (len * 0.4) + n * half, at + u * (len * 0.6), at - u * (len * 0.4) - n * half], color, Stroke::NONE));
 }
 
+/// Where an action's icon is drawn, around `at` on screen.
+fn action_rect(at: Pos2) -> Rect {
+    Rect::from_center_size(at, vec2(22.0, 22.0))
+}
+
+/// The icon an action of `kind` shows (its palette's).
+fn action_icon(kind: &str) -> crate::icons::Icon {
+    use crate::icons::Icon;
+    match kind {
+        "move" => Icon::Move,
+        "stretch" | "polarstretch" => Icon::Stretch,
+        "scale" => Icon::Scale,
+        "rotate" => Icon::Rotate,
+        "flip" => Icon::Mirror,
+        "array" => Icon::ArrayRect,
+        "lookup" => Icon::Table,
+        _ => Icon::Parameters,
+    }
+}
+
+/// A dimension: extension lines from the measured points `from` to the dimension line `to`,
+/// the line itself and an arrowhead at each end pointing out to the extension lines.
+fn dimension(p: &Painter, from: [Pos2; 2], to: [Pos2; 2], line: Stroke, color: Color32) {
+    p.line_segment([from[0], to[0]], line);
+    p.line_segment([from[1], to[1]], line);
+    p.line_segment([to[0], to[1]], line);
+    let d = to[1] - to[0];
+    if d.length() > 16.0 {
+        let u = d / d.length();
+        arrow(p, to[0] + u * 4.0, -u, color);
+        arrow(p, to[1] - u * 4.0, u, color);
+    }
+}
+
+/// A dashed line from `a` to `b` on screen.
+fn dashed(p: &Painter, a: Pos2, b: Pos2, line: Stroke) {
+    let along = b - a;
+    let len = along.length();
+    if len < 1e-3 {
+        return;
+    }
+    let u = along / len;
+    let mut d = 0.0;
+    while d < len {
+        p.line_segment([a + u * d, a + u * (d + 6.0).min(len)], line);
+        d += 10.0;
+    }
+}
+
+/// The short line a rotation parameter's label sits along: the tangent at its arc's middle,
+/// or (no arc) beside the centre `c`.
+fn rotation_label_line(c: Pos2, arc: &[Pos2]) -> (Pos2, Pos2) {
+    match arc.len() {
+        0 | 1 => (c + vec2(6.0, 10.0), c + vec2(60.0, 10.0)),
+        n => {
+            let (a, b) = (arc[(n - 1) / 2], arc[n / 2 + usize::from(n % 2 == 1 && n > 2)]);
+            let mid = a + (b - a) * 0.5;
+            let t = if (b - a).length() > 1e-3 { (b - a) / (b - a).length() } else { vec2(1.0, 0.0) };
+            (mid - t * 20.0, mid + t * 20.0)
+        }
+    }
+}
+
 /// How one mark is drawn: its lines, its labels, its grips and (an action) its badge.
 struct MarkStyle {
     line: Stroke,
@@ -416,7 +490,14 @@ impl MarkStyle {
     /// The wide see-through band drawn under a highlighted mark, in `color`: its lines only.
     fn glow(color: Color32) -> MarkStyle {
         let none = Color32::TRANSPARENT;
-        MarkStyle { line: Stroke::new(7.0, color.gamma_multiply(0.35)), accent: none, grip: none, fill: none, text: none, badge: color.gamma_multiply(0.35) }
+        MarkStyle {
+            line: Stroke::new(7.0, color.gamma_multiply(0.35)),
+            accent: none,
+            grip: none,
+            fill: none,
+            text: none,
+            badge: color.gamma_multiply(0.35),
+        }
     }
 }
 
@@ -454,6 +535,16 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
             }
         };
         draw_mark(p, xf, m, &st);
+        // An action shows its name beside its icon while the pointer is on it.
+        if hovered == Some(node)
+            && let Mark::Action { at, name, .. } = m
+        {
+            let g = p.layout_no_wrap(name.clone(), FontId::proportional(12.0), st.text);
+            let r = Rect::from_min_size(action_rect(xf.to_screen(at.xy())).right_top() + vec2(4.0, -2.0), g.size() + vec2(8.0, 4.0));
+            p.rect_filled(r, 3.0, t.cmd_bg);
+            p.rect_stroke(r, 3.0, Stroke::new(1.0, t.border), egui::StrokeKind::Middle);
+            p.galley(r.min + vec2(4.0, 2.0), g, st.text);
+        }
     }
 }
 
@@ -493,25 +584,25 @@ fn draw_mark(p: &Painter, xf: &Xf, m: &Mark, st: &MarkStyle) {
     let to = |v: cadcraft_engine::geom::Vec3| xf.to_screen(v.xy());
     let (line, accent, grip_dyn) = (st.line, st.accent, st.grip);
     match m {
-        Mark::Xy { base, end, x_label, y_label, grips, .. } => {
-            // The horizontal distance along the base, the vertical one up the end's side, and
-            // square grips at the corners it has.
+        Mark::Xy { base, end, x_offset, y_offset, x_label, y_label, grips, .. } => {
+            // Two dimensions out from the box, as AutoCAD draws an XY parameter: the horizontal
+            // one beyond the base's side, the vertical one beyond the end's; extension lines from
+            // the corners, arrowheads, labels along them; square grips at the corners it has.
             let (b, e) = (base.xy(), end.xy());
-            let (sb, se) = (to(*base), to(*end));
-            let corner = xf.to_screen(Vec2::new(e.x, b.y));
-            let other = xf.to_screen(Vec2::new(b.x, e.y));
-            p.line_segment([sb, corner], line);
-            p.line_segment([corner, se], line);
-            for (on, at) in grips.iter().zip([sb, se, other, corner]) {
+            let corners = [to(*base), to(*end), xf.to_screen(Vec2::new(b.x, e.y)), xf.to_screen(Vec2::new(e.x, b.y))];
+            let [h, v] = cadcraft_engine::doc::dynblock::xy_dimensions(b, e, *x_offset, *y_offset);
+            let (h0, h1, v0, v1) = (xf.to_screen(h.0), xf.to_screen(h.1), xf.to_screen(v.0), xf.to_screen(v.1));
+            dimension(p, [corners[0], corners[3]], [h0, h1], line, accent);
+            dimension(p, [corners[3], corners[1]], [v0, v1], line, accent);
+            along_text(p, h0, h1, x_label, &font, accent);
+            along_text(p, v0, v1, y_label, &font, accent);
+            for (on, at) in grips.iter().zip(corners) {
                 if *on {
                     p.rect_filled(Rect::from_center_size(at, vec2(8.0, 8.0)), 0.0, grip_dyn);
                 }
             }
-            p.text(sb + (corner - sb) * 0.5 + vec2(0.0, 4.0), Align2::CENTER_TOP, x_label, font.clone(), accent);
-            p.text(corner + (se - corner) * 0.5 + vec2(6.0, 0.0), Align2::LEFT_CENTER, y_label, font.clone(), accent);
         }
-        Mark::Linear { base, end, offset, label, base_grip, end_grip, .. }
-        | Mark::Polar { base, end, offset, label, base_grip, end_grip, .. } => {
+        Mark::Linear { base, end, offset, label, base_grip, end_grip, .. } | Mark::Polar { base, end, offset, label, base_grip, end_grip, .. } => {
             let (a, b) = (base.xy(), end.xy());
             let dir = (b - a).normalized();
             let shift = Vec2::new(-dir.y, dir.x) * *offset;
@@ -531,6 +622,12 @@ fn draw_mark(p: &Painter, xf: &Xf, m: &Mark, st: &MarkStyle) {
             // The label along the dimension line, turned with it and kept reading left to right
             // (as AutoCAD draws a linear parameter's label).
             along_text(p, da, db, label, &font, accent);
+            // A polar parameter's angle too: its label by the end, across from the distance's.
+            if let Mark::Polar { angle_label, .. } = m
+                && !angle_label.is_empty()
+            {
+                p.text(sb + vec2(8.0, 6.0), Align2::LEFT_TOP, angle_label, font.clone(), accent);
+            }
         }
         Mark::Point { at, label_at, label, grip, .. } => {
             let (s, l) = (to(*at), to(*label_at));
@@ -551,44 +648,73 @@ fn draw_mark(p: &Painter, xf: &Xf, m: &Mark, st: &MarkStyle) {
             }
             p.text(s + vec2(8.0, 0.0), Align2::LEFT_CENTER, label, font.clone(), accent);
         }
-        Mark::Rotation { base, end, label, grip, .. } => {
-            // The circle the radius sweeps, the radius to the default angle and a round grip on it.
-            let (c, e) = (to(*base), to(*end));
-            p.circle_stroke(c, c.distance(e), Stroke::new(line.width, line.color.gamma_multiply(0.6)));
+        Mark::Rotation { base, end, base_angle, offset, label, grip, .. } => {
+            // As AutoCAD draws a rotation parameter: the radius out to the default angle with a
+            // round grip on its end, the circle it sweeps faintly, the base angle's line dashed,
+            // and the angle as an arc between them with its label on it.
+            let (c, e, a) = (to(*base), to(*end), to(*base_angle));
+            p.circle_stroke(c, c.distance(e), Stroke::new(line.width, line.color.gamma_multiply(0.3)));
+            dashed(p, c, a, line);
             p.line_segment([c, e], line);
             p.circle_stroke(c, 3.0, line);
+            let arc: Vec<Pos2> = cadcraft_engine::doc::dynblock::rotation_arc(base.xy(), end.xy(), base_angle.xy(), *offset, 32)
+                .into_iter()
+                .map(|q| xf.to_screen(q))
+                .collect();
+            if arc.len() > 1 {
+                p.add(Shape::line(arc.clone(), line));
+            }
             if *grip {
                 p.circle_filled(e, 5.0, grip_dyn);
             }
-            p.text(c + vec2(6.0, 4.0), Align2::LEFT_TOP, label, font.clone(), accent);
+            let (l0, l1) = rotation_label_line(c, &arc);
+            along_text(p, l0, l1, label, &font, accent);
         }
         Mark::Flip { base, end, label_at, label, grip, .. } => {
-            // The reflection line, dashed, its label and an arrow grip at the base across it.
+            // The reflection line, its label and a flip grip at the base: two arrows pointing
+            // across the line, as AutoCAD's flip grip.
             let (a, b, l) = (to(*base), to(*end), to(*label_at));
             let along = b - a;
             let len = along.length().max(1e-6);
             let u = along / len;
-            let mut d = 0.0;
-            while d < len {
-                let e = (d + 8.0).min(len);
-                p.line_segment([a + u * d, a + u * e], line);
-                d += 13.0;
-            }
+            p.line_segment([a, b], line);
             if *grip {
-                arrow(p, a, vec2(-u.y, u.x), grip_dyn);
+                let n = vec2(-u.y, u.x);
+                arrow(p, a + n * 5.0, n, grip_dyn);
+                arrow(p, a - n * 5.0, -n, grip_dyn);
             }
             p.text(l, Align2::LEFT_BOTTOM, label, font.clone(), accent);
         }
         Mark::Parameter { at, label, .. } => {
             p.text(to(*at), Align2::LEFT_BOTTOM, label, font.clone(), accent);
         }
-        Mark::Action { at, name, .. } => {
+        Mark::Alignment { base, end, grip, .. } => {
+            // The line it aligns along, and its grip at the base: a square with an arrow along
+            // the line.
+            let (a, b) = (to(*base), to(*end));
+            p.line_segment([a, b], line);
+            let along = b - a;
+            let u = if along.length() > 1e-6 { along / along.length() } else { vec2(1.0, 0.0) };
+            if *grip {
+                p.rect_filled(Rect::from_center_size(a, vec2(8.0, 8.0)), 0.0, grip_dyn);
+                arrow(p, a + u * 10.0, u, grip_dyn);
+            } else {
+                p.rect_stroke(Rect::from_center_size(a, vec2(8.0, 8.0)), 0.0, line, egui::StrokeKind::Middle);
+            }
+        }
+        Mark::BasePoint { at, .. } => {
+            // A circle with a cross through it.
             let c = to(*at);
-            let g = p.layout_no_wrap(name.clone(), font.clone(), st.text);
-            let r = Rect::from_center_size(c, g.size() + vec2(8.0, 4.0));
-            p.rect_filled(r, 3.0, st.fill);
-            p.rect_stroke(r, 3.0, Stroke::new(line.width, st.badge), egui::StrokeKind::Middle);
-            p.galley(r.min + vec2(4.0, 2.0), g, st.text);
+            p.circle_stroke(c, 7.0, line);
+            p.line_segment([c - vec2(11.0, 0.0), c + vec2(11.0, 0.0)], line);
+            p.line_segment([c - vec2(0.0, 11.0), c + vec2(0.0, 11.0)], line);
+        }
+        Mark::Action { at, kind, .. } => {
+            // AutoCAD's action bar: the action's icon on a small grey bar.
+            let r = action_rect(to(*at));
+            p.rect_filled(r, 4.0, st.fill);
+            p.rect_stroke(r, 4.0, Stroke::new(line.width, st.badge), egui::StrokeKind::Middle);
+            crate::icons::paint(p, r.shrink(3.0), action_icon(kind), false);
         }
     }
 }

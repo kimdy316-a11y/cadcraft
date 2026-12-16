@@ -166,3 +166,36 @@ fn palette_linear_and_stretch_like_autocad() {
     assert_eq!(h.state().session.picked_elements(), [node], "the window picks it");
     shot(&mut h, "picked-parameter");
 }
+
+/// Each block of the drawing CADCRAFT_REF_DXF names opened in the Block Editor and saved as a
+/// picture in CADCRAFT_AUTHORING_SHOTS (to compare with AutoCAD's Block Editor). Does nothing
+/// without both.
+#[test]
+fn reference_blocks_in_the_block_editor() {
+    let (Some(path), Some(directory)) =
+        (std::env::var_os("CADCRAFT_REF_DXF"), std::env::var_os("CADCRAFT_AUTHORING_SHOTS").map(std::path::PathBuf::from))
+    else {
+        return;
+    };
+    std::fs::create_dir_all(&directory).unwrap();
+    for name in ["R_LINEAR", "R_ROTATE", "R_FLIP", "R_XY", "R_POLAR", "R_SCALE", "R_ARRAY", "R_ALIGN", "R_BASE"] {
+        let mut s = Session::new();
+        let d = cadcraft_io::read_dxf(&std::fs::read(&path).unwrap()).unwrap();
+        s.open_drawing(d, "reference", None);
+        if s.doc().unwrap().block(name).is_none() {
+            continue;
+        }
+        s.execute("bedit", &json!({ "name": name })).unwrap();
+        let mut app = CadApp::new(s, Services::default());
+        app.ui.start_tab = false;
+        app.ui.show_home_bar = true;
+        app.ui.show_authoring = true;
+        let mut h = harness(app, true);
+        h.run_steps(4);
+        // Fit once the drawing area has its size.
+        let _ = h.state_mut().session.zoom_extents();
+        let _ = h.state_mut().session.execute("zoom", &json!({ "mode": "realtime", "factor": 0.55 }));
+        h.run_steps(4);
+        h.render().unwrap().save(directory.join(format!("ref-{name}.png"))).unwrap();
+    }
+}

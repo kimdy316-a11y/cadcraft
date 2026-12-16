@@ -69,7 +69,8 @@ fn a_polar_parameter_with_polar_stretch_reads_back() {
     let mut s = Session::new();
     let (_, objs) = boxed(&mut s);
     s.execute("bparameter", &json!({ "type": "polar", "start": [0, 2], "end": [10, 2], "labelAt": [5, 5] })).unwrap();
-    s.execute("baction", &json!({ "parameter": "Distance1", "type": "polarstretch", "frame": [[8, -1], [12, 5]], "handles": objs, "at": [12, -2] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "polarstretch", "frame": [[8, -1], [12, 5]], "handles": objs, "at": [12, -2] }))
+        .unwrap();
     s.execute("bclose", &json!({})).unwrap();
     let m = dynamic_block(s.doc().unwrap(), "B").unwrap();
     assert!(matches!(m.parameters[0].kind, ParameterKind::Polar { .. }));
@@ -84,7 +85,11 @@ fn an_xy_parameter_with_four_grips_stretches_from_a_corner() {
     assert_eq!(p["element"], "XY");
     let m = dynamic_block(&s.state().unwrap().doc, "B").unwrap();
     assert_eq!(m.parameters[0].grips.iter().filter(|g| **g != 0).count(), 4, "{:?}", m.parameters[0].grips);
-    s.execute("baction", &json!({ "parameter": 1, "type": "stretch", "point": "second", "frame": [[8, 2], [12, 6]], "handles": objs, "at": [12, 6] })).unwrap();
+    s.execute(
+        "baction",
+        &json!({ "parameter": 1, "type": "stretch", "point": "second", "frame": [[8, 2], [12, 6]], "handles": objs, "at": [12, 6] }),
+    )
+    .unwrap();
     s.execute("bclose", &json!({})).unwrap();
     let label = match &dynamic_block(s.doc().unwrap(), "B").unwrap().parameters[0].kind {
         ParameterKind::Xy { x_label, .. } => x_label.clone(),
@@ -235,4 +240,47 @@ fn undo_after_something_else_is_ordinary() {
     s.execute("bclose", &json!({ "save": false })).unwrap();
     s.undo().unwrap();
     assert!(s.state().unwrap().block_editor().is_none());
+}
+
+/// The editor draws rotation, XY, polar, alignment and base point parameters as AutoCAD does:
+/// their own marks with the geometry they need, their labels by name, and each action by kind.
+#[test]
+fn marks_carry_what_autocad_draws() {
+    use cadcraft_engine::doc::dynblock::Mark;
+    let mut s = Session::new();
+    let (_, objs) = boxed(&mut s);
+    s.execute("bparameter", &json!({ "type": "rotation", "base": [0, 0], "end": [0, 5], "label": "Swing" })).unwrap();
+    s.execute("bparameter", &json!({ "type": "xy", "start": [0, 0], "end": [10, 4], "grips": 4 })).unwrap();
+    s.execute("bparameter", &json!({ "type": "polar", "start": [0, 2], "end": [10, 2], "labelAt": [5, 5] })).unwrap();
+    s.execute("bparameter", &json!({ "type": "alignment", "base": [0, 0], "end": [10, 0] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Swing", "type": "rotate", "handles": objs, "at": [2, -2] })).unwrap();
+    let st = s.state().unwrap();
+    let marks = st.block_edit.as_ref().unwrap().marks(&st.doc);
+    let rotation = marks.iter().find_map(|m| match m {
+        Mark::Rotation { base_angle, label, .. } => Some((*base_angle, label.clone())),
+        _ => None,
+    });
+    let (base_angle, label) = rotation.expect("a rotation mark");
+    assert_eq!(label, "Swing");
+    assert!(base_angle.y.abs() < 1e-9 && base_angle.x > 0.0, "measured from the X axis: {base_angle:?}");
+    assert!(
+        marks.iter().any(|m| matches!(m, Mark::Xy { x_label, y_label, .. } if x_label.starts_with('X') && y_label.starts_with('Y'))),
+        "{marks:?}"
+    );
+    assert!(
+        marks
+            .iter()
+            .any(|m| matches!(m, Mark::Polar { label, angle_label, .. } if label.starts_with("Distance") && angle_label.starts_with("Angle"))),
+        "{marks:?}"
+    );
+    assert!(marks.iter().any(|m| matches!(m, Mark::Alignment { .. })), "{marks:?}");
+    assert!(marks.iter().any(|m| matches!(m, Mark::Action { kind: "rotate", .. })), "{marks:?}");
+    // A window round the box alone misses the XY parameter's dimensions outside it; a bigger one takes it.
+    let xy = marks.iter().find_map(|m| match m {
+        Mark::Xy { node, .. } => Some(*node),
+        _ => None,
+    });
+    let xy = xy.unwrap();
+    assert!(!s.elements_in_box(Vec2::new(-0.1, -0.1), Vec2::new(10.1, 4.1), false).contains(&xy));
+    assert!(s.elements_in_box(Vec2::new(-50.0, -50.0), Vec2::new(60.0, 60.0), false).contains(&xy));
 }
