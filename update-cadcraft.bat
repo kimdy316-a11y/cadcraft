@@ -1,49 +1,55 @@
 @echo off
-chcp 65001 >nul
-title CADCraft ì—…ë°ì´íŠ¸
-rem CADCraftë¥¼ GitHub(kimdy316-a11y/cadcraft)ì˜ ìµœì‹  ë²„ì „ìœ¼ë¡œ ë°›ì•„ ë¹Œë“œí•˜ê³  ì‹¤í–‰í•©ë‹ˆë‹¤.
-cd /d "%~dp0"
+rem CADCraft ¾÷µ¥ÀÌÆ®: GitHub(kimdy316-a11y/cadcraft)ÀÇ ÃÖ½Å ¹öÀüÀ» ¹Þ¾Æ ºôµåÇÏ°í ½ÇÇàÇÕ´Ï´Ù.
+rem ÀÌ ÆÄÀÏÀº ÇÑ±Û Windows ¸í·É Ã¢ÀÇ ±âº» ±ÛÀÚÇ¥(CP949)·Î ÀúÀåµÇ¾î ÀÖ½À´Ï´Ù.
+rem ¹Þ´Â µµÁß¿¡ ÀÌ ÆÄÀÏÀÌ »õ ¹öÀüÀ¸·Î ¹Ù²î¾îµµ ²¿ÀÌÁö ¾Êµµ·Ï, ÀÓ½Ã Æú´õÀÇ º¹»çº»À¸·Î ½ÇÇàÇÕ´Ï´Ù.
+if /i not "%~1"=="--run" (
+  copy /y "%~f0" "%TEMP%\cadcraft-update.bat" >nul
+  "%TEMP%\cadcraft-update.bat" --run "%~dp0"
+  exit /b
+)
+title CADCraft ¾÷µ¥ÀÌÆ®
+cd /d "%~2"
 
 tasklist /fi "imagename eq cadcraft.exe" 2>nul | find /i "cadcraft.exe" >nul
 if not errorlevel 1 (
   echo.
-  echo  CADCraftê°€ ì¼œì ¸ ìžˆìŠµë‹ˆë‹¤. ì €ìž¥í•˜ê³  ë‹«ì€ ë‹¤ìŒ ì•„ë¬´ í‚¤ë‚˜ ëˆ„ë¥´ì„¸ìš”.
+  echo  CADCraft°¡ ÄÑÁ® ÀÖ½À´Ï´Ù. ÀúÀåÇÏ°í ´ÝÀº ´ÙÀ½ ¾Æ¹« Å°³ª ´©¸£¼¼¿ä.
   pause >nul
   tasklist /fi "imagename eq cadcraft.exe" 2>nul | find /i "cadcraft.exe" >nul
   if not errorlevel 1 (
-    echo  ì•„ì§ ì¼œì ¸ ìžˆìŠµë‹ˆë‹¤. CADCraftë¥¼ ë‹«ê³  ì´ íŒŒì¼ì„ ë‹¤ì‹œ ì‹¤í–‰í•˜ì„¸ìš”.
+    echo  ¾ÆÁ÷ ÄÑÁ® ÀÖ½À´Ï´Ù. CADCraft¸¦ ´Ý°í ´Ù½Ã ½ÇÇàÇÏ¼¼¿ä.
     pause
     exit /b 1
   )
 )
 
 echo.
-echo  [1/3] GitHubì—ì„œ ìµœì‹  ë²„ì „ ë°›ëŠ” ì¤‘...
+echo  [1/3] GitHub¿¡¼­ ÃÖ½Å ¹öÀü ¹Þ´Â Áß...
 git fetch --depth 1 origin main
 if errorlevel 1 goto fail_git
 git reset --hard origin/main >nul
 if errorlevel 1 goto fail_git
 
-echo  [2/3] ë¹Œë“œ ì¤‘... (ëª‡ ë¶„ ê±¸ë¦´ ìˆ˜ ìžˆìŠµë‹ˆë‹¤)
+echo  [2/3] ºôµå Áß... (¸î ºÐ °É¸± ¼ö ÀÖ½À´Ï´Ù. Ã¢À» ´ÝÁö ¸¶¼¼¿ä)
 set "PATH=%PATH%;%USERPROFILE%\.cargo\bin"
 set "CRAFT_FONTS_DIR=C:\cad\craft-fonts"
 cargo build --release -p cadcraft
 if errorlevel 1 goto fail_build
 
-echo  [3/3] ì™„ë£Œ! CADCraftë¥¼ ì‹¤í–‰í•©ë‹ˆë‹¤.
-start "" "%~dp0target\release\cadcraft.exe"
+echo  [3/3] ¿Ï·á! CADCraft¸¦ ½ÇÇàÇÕ´Ï´Ù.
+start "" "%CD%\target\release\cadcraft.exe"
 timeout /t 3 >nul
 exit /b 0
 
 :fail_git
 echo.
-echo  GitHubì—ì„œ ë°›ì§€ ëª»í–ˆìŠµë‹ˆë‹¤. ì¸í„°ë„· ì—°ê²°ì„ í™•ì¸í•˜ê³  ë‹¤ì‹œ ì‹¤í–‰í•˜ì„¸ìš”.
-echo  ê³„ì† ì•ˆ ë˜ë©´ ì´ ì°½ì˜ ë‚´ìš©ì„ ìº¡ì²˜í•´ì„œ Claudeì—ê²Œ ë³´ë‚´ ì£¼ì„¸ìš”.
+echo  GitHub¿¡¼­ ¹ÞÁö ¸øÇß½À´Ï´Ù. ÀÎÅÍ³Ý ¿¬°áÀ» È®ÀÎÇÏ°í ´Ù½Ã ½ÇÇàÇÏ¼¼¿ä.
+echo  °è¼Ó ¾È µÇ¸é ÀÌ Ã¢À» Ä¸Ã³ÇØ¼­ Claude¿¡°Ô º¸³» ÁÖ¼¼¿ä.
 pause
 exit /b 1
 
 :fail_build
 echo.
-echo  ë¹Œë“œì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤. ì´ ì°½ì˜ ë¹¨ê°„ error ì¤„ë¶€í„° ìº¡ì²˜í•´ì„œ Claudeì—ê²Œ ë³´ë‚´ ì£¼ì„¸ìš”.
+echo  ºôµå¿¡ ½ÇÆÐÇß½À´Ï´Ù. ÀÌ Ã¢ÀÇ error ÁÙºÎÅÍ Ä¸Ã³ÇØ¼­ Claude¿¡°Ô º¸³» ÁÖ¼¼¿ä.
 pause
 exit /b 1

@@ -1,1 +1,1 @@
-update-cadcraft.bat text eol=crlf
+update-cadcraft.bat -text binary
