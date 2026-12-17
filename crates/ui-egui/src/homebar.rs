@@ -100,12 +100,14 @@ pub fn shown_by_default() -> bool {
 /// The bar's height: the buttons' area and the panel names under it.
 pub const HEIGHT: f32 = 98.0;
 const TITLE_H: f32 = 20.0;
-const LARGE_W: f32 = 52.0;
+const LARGE_W: f32 = 42.0;
 const LARGE_ICON: f32 = 30.0;
 const SMALL_ICON: f32 = 18.0;
 const ROW_H: f32 = 24.0;
 const ICON_BTN: f32 = 24.0;
-const PAD: f32 = 6.0;
+const PAD: f32 = 4.0;
+/// Small buttons' labels.
+const SMALL_FONT: f32 = 12.0;
 
 /// How wide `text` is drawn at `size` points, in the interface's own fonts (Korean and Chinese
 /// glyphs are wider than Latin ones).
@@ -114,8 +116,8 @@ fn text_w(ui: &egui::Ui, text: &str, size: f32) -> f32 {
 }
 
 fn small_width(ui: &egui::Ui, labels: &[&str]) -> f32 {
-    let longest = labels.iter().map(|l| text_w(ui, crate::i18n::t(l), 13.0)).fold(0.0, f32::max);
-    SMALL_ICON + 14.0 + longest
+    let longest = labels.iter().map(|l| text_w(ui, crate::i18n::t(l), SMALL_FONT)).fold(0.0, f32::max);
+    SMALL_ICON + 9.0 + longest
 }
 
 /// A large button is wide enough for its longest word, so a label only ever breaks between words,
@@ -123,8 +125,8 @@ fn small_width(ui: &egui::Ui, labels: &[&str]) -> f32 {
 fn large_width(ui: &egui::Ui, label: &str) -> f32 {
     let text = crate::i18n::t(label);
     let longest = text.split_whitespace().map(|w| text_w(ui, w, 12.0)).fold(0.0, f32::max);
-    let mut w = (longest + 12.0).max(LARGE_W);
-    let whole = text_w(ui, text, 12.0) + 12.0;
+    let mut w = (longest + 8.0).max(LARGE_W);
+    let whole = text_w(ui, text, 12.0) + 8.0;
     while w < whole {
         let rows = ui.painter().layout(text.to_string(), FontId::proportional(12.0), egui::Color32::WHITE, w - 2.0).rows.len();
         if rows <= 2 {
@@ -135,21 +137,136 @@ fn large_width(ui: &egui::Ui, label: &str) -> f32 {
     w
 }
 
-fn item_width(ui: &egui::Ui, item: &Item) -> f32 {
+/// How much room a panel gets. When the window is too narrow for every panel at full size, the
+/// panels shrink from the right, a step at a time, as the classic ribbon does: small buttons lose
+/// their labels, then large buttons become small ones, then a panel folds into one button that
+/// opens it below the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fit {
+    Full,
+    /// Small buttons show their icons only.
+    Compact,
+    /// Large buttons are icon buttons too.
+    Mini,
+    /// One button with the panel's name.
+    Folded,
+}
+
+/// What a panel shows at a [`Fit`], left to right.
+#[derive(Clone, Debug)]
+enum Shown {
+    Large(Cmd),
+    Small(Vec<Cmd>),
+    Icons(Vec<Cmd>),
+    LayerStack,
+    PropsStack,
+    /// The folded panel's button: its first command's icon over the panel's name.
+    Folded(Icon),
+}
+
+/// The first command icon of a panel (the folded button shows it).
+fn panel_icon(p: &Panel) -> Icon {
+    p.items
+        .iter()
+        .find_map(|i| match i {
+            Large(c) => Some(c.0),
+            Small(cmds) | Icons(cmds) => cmds.first().map(|c| c.0),
+            LayerStack | PropsStack => None,
+        })
+        .unwrap_or(Icon::Properties)
+}
+
+/// Large buttons turned into icons stack three to a column.
+fn flush(out: &mut Vec<Shown>, pending: &mut Vec<Cmd>) {
+    for chunk in pending.chunks(3) {
+        out.push(Shown::Icons(chunk.to_vec()));
+    }
+    pending.clear();
+}
+
+fn shown(p: &Panel, fit: Fit) -> Vec<Shown> {
+    if fit == Fit::Folded {
+        return vec![Shown::Folded(panel_icon(p))];
+    }
+    let mut out = Vec::new();
+    let mut pending: Vec<Cmd> = Vec::new();
+    for item in p.items {
+        if let Large(c) = item
+            && fit >= Fit::Mini
+        {
+            pending.push(*c);
+            continue;
+        }
+        flush(&mut out, &mut pending);
+        out.push(match item {
+            Large(c) => Shown::Large(*c),
+            Small(cmds) if fit >= Fit::Compact => Shown::Icons(cmds.to_vec()),
+            Small(cmds) => Shown::Small(cmds.to_vec()),
+            Icons(cmds) => Shown::Icons(cmds.to_vec()),
+            LayerStack => Shown::LayerStack,
+            PropsStack => Shown::PropsStack,
+        });
+    }
+    flush(&mut out, &mut pending);
+    out
+}
+
+fn shown_width(ui: &egui::Ui, item: &Shown, name: &str) -> f32 {
     match item {
-        Large(c) => large_width(ui, c.2),
-        Small(cmds) => small_width(ui, &cmds.iter().map(|c| c.2).collect::<Vec<_>>()),
-        Icons(_) => ICON_BTN + 4.0,
-        LayerStack => crate::homebar_props::LAYER_W.max(4.0 * (ICON_BTN + 2.0) + 8.0 + small_width(ui, &["Make Current", "Match Layer"])),
-        PropsStack => crate::homebar_props::PROPS_W,
+        Shown::Large(c) => large_width(ui, c.2),
+        Shown::Small(cmds) => small_width(ui, &cmds.iter().map(|c| c.2).collect::<Vec<_>>()),
+        Shown::Icons(_) => ICON_BTN + 2.0,
+        Shown::LayerStack => crate::homebar_props::LAYER_W.max(4.0 * (ICON_BTN + 2.0) + 4.0 + small_width(ui, &["Make Current", "Match Layer"])),
+        Shown::PropsStack => crate::homebar_props::PROPS_W,
+        Shown::Folded(_) => large_width(ui, name) + 8.0,
     }
 }
 
-/// The width a panel needs.
-pub fn panel_width(ui: &egui::Ui, p: &Panel) -> f32 {
-    let items: f32 = p.items.iter().map(|i| item_width(ui, i)).sum();
+/// The width a panel needs at `fit`.
+pub fn panel_width_at(ui: &egui::Ui, p: &Panel, fit: Fit) -> f32 {
+    let items = shown(p, fit);
+    let sum: f32 = items.iter().map(|i| shown_width(ui, i, p.name)).sum();
     let names = text_w(ui, crate::i18n::t(p.name), 12.5) + 20.0;
-    (items + PAD * (p.items.len() as f32 + 1.0)).max(names)
+    (sum + PAD * (items.len() as f32 + 1.0)).max(names)
+}
+
+/// The width a panel needs at full size.
+pub fn panel_width(ui: &egui::Ui, p: &Panel) -> f32 {
+    panel_width_at(ui, p, Fit::Full)
+}
+
+/// How each panel fits in `width`: full size while they all fit, else shrunk from the right as
+/// the classic ribbon does. The panels after the four drawing panels go first, each losing its
+/// labels and then folding into a button; then Draw, Modify, Annotation and Layers lose their
+/// labels, then their large buttons, and last they fold too.
+pub fn fits(ui: &egui::Ui, width: f32) -> Vec<Fit> {
+    /// The drawing panels (Draw, Modify, Annotation, Layers) keep their size longest.
+    const KEEP: usize = 4;
+    let n = PANELS.len();
+    let right: Vec<usize> = (KEEP..n).rev().collect();
+    let left: Vec<usize> = (0..KEEP.min(n)).rev().collect();
+    let plan: Vec<(usize, Fit)> = right
+        .iter()
+        .flat_map(|&i| [(i, Fit::Compact), (i, Fit::Folded)])
+        .chain(left.iter().map(|&i| (i, Fit::Compact)))
+        .chain(left.iter().map(|&i| (i, Fit::Mini)))
+        .chain(left.iter().map(|&i| (i, Fit::Folded)))
+        .collect();
+    let mut fits = vec![Fit::Full; n];
+    let mut widths: Vec<f32> = PANELS.iter().map(|p| panel_width_at(ui, p, Fit::Full)).collect();
+    for (i, step) in plan {
+        if widths.iter().sum::<f32>() <= width {
+            break;
+        }
+        if let (Some(f), Some(w), Some(p)) = (fits.get_mut(i), widths.get_mut(i), PANELS.get(i)) {
+            let narrower = panel_width_at(ui, p, step);
+            if narrower < *w {
+                *f = step;
+                *w = narrower;
+            }
+        }
+    }
+    fits
 }
 
 /// The Home bar, when shown and a drawing is open; while the Block Editor is open, the Block
@@ -168,22 +285,35 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut clicked: Option<&'static str> = None;
     let data = crate::homebar_props::read(app);
     let mut changes = Vec::new();
+    let flyout_id = egui::Id::unique("home_bar_flyout");
+    let mut flyout: Option<usize> = ui.ctx().data(|d| d.get_temp(flyout_id)).flatten();
+    let mut bar_bottom = 0.0;
+    let mut folded_rects: Vec<(usize, Rect)> = Vec::new();
     egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
         let full = ui.max_rect();
-        let total: f32 = PANELS.iter().map(|p| panel_width(ui, p)).sum();
+        bar_bottom = full.bottom();
+        let fits = fits(ui, full.width());
+        let widths: Vec<f32> = PANELS.iter().zip(&fits).map(|(p, f)| panel_width_at(ui, p, *f)).collect();
+        let total: f32 = widths.iter().sum();
         egui::ScrollArea::horizontal().id_salt("home_bar_scroll").show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(vec2(total.max(full.width()), HEIGHT), Sense::hover());
             let mut x = area.left();
-            for p in PANELS {
-                let w = panel_width(ui, p);
-                let r = Rect::from_min_size(pos2(x, area.top()), vec2(w, HEIGHT));
-                if let Some(c) = panel(ui, p, r, &data, &mut changes) {
-                    clicked = Some(c);
+            for (i, ((p, fit), w)) in PANELS.iter().zip(&fits).zip(&widths).enumerate() {
+                let r = Rect::from_min_size(pos2(x, area.top()), vec2(*w, HEIGHT));
+                match panel(ui, p, *fit, r, &data, &mut changes) {
+                    Some(FOLDED) => flyout = if flyout == Some(i) { None } else { Some(i) },
+                    Some(c) => clicked = Some(c),
+                    None => {}
+                }
+                if *fit == Fit::Folded {
+                    folded_rects.push((i, r));
                 }
                 x += w;
             }
         });
     });
+    flyout = show_flyout(ui, flyout, &folded_rects, bar_bottom, &data, &mut changes, &mut clicked);
+    ui.ctx().data_mut(|d| d.insert_temp(flyout_id, flyout));
     if let Some(c) = clicked {
         app.start(c);
     }
@@ -204,33 +334,93 @@ fn frame(ui: &egui::Ui, name: &str, r: Rect) -> Rect {
     Rect::from_min_max(r.min + vec2(0.0, 3.0), pos2(r.right(), title.top() - 2.0))
 }
 
-/// One panel in `r`: its buttons, its name along the bottom and a divider on its right.
-fn panel(ui: &mut egui::Ui, p: &Panel, r: Rect, data: &crate::homebar_props::BarData, changes: &mut Vec<crate::homebar_props::Change>) -> Option<&'static str> {
+/// A folded panel, opened: the whole panel below its button, until a command starts or the
+/// pointer presses elsewhere. Returns the panel still open.
+fn show_flyout(
+    ui: &egui::Ui,
+    open: Option<usize>,
+    folded: &[(usize, Rect)],
+    bar_bottom: f32,
+    data: &crate::homebar_props::BarData,
+    changes: &mut Vec<crate::homebar_props::Change>,
+    clicked: &mut Option<&'static str>,
+) -> Option<usize> {
+    let t = Tokens::get();
+    let i = open?;
+    // The window grew and the panel unfolded: nothing to open.
+    let (p, at) = PANELS.get(i).zip(folded.iter().find(|(j, _)| *j == i).map(|(_, r)| *r))?;
+    let w = panel_width(ui, p);
+    let area = egui::Area::new(egui::Id::unique("home_bar_flyout_area")).order(egui::Order::Foreground).fixed_pos(pos2(at.left(), bar_bottom)).show(
+        ui.ctx(),
+        |ui| {
+            egui::Frame::NONE.fill(t.chrome).stroke(Stroke::new(1.0, t.border)).show(ui, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(w, HEIGHT), Sense::hover());
+                if let Some(c) = panel(ui, p, Fit::Full, r, data, changes) {
+                    *clicked = Some(c);
+                }
+            });
+        },
+    );
+    let away = ui.ctx().input(|inp| inp.pointer.any_pressed())
+        && ui.ctx().pointer_interact_pos().is_some_and(|pos| !area.response.rect.contains(pos) && !at.contains(pos));
+    (clicked.is_none() && !away && changes.is_empty()).then_some(i)
+}
+
+/// What [`panel`] returns when the folded panel's button was clicked.
+const FOLDED: &str = "\u{0}folded";
+
+/// One panel in `r` at `fit`: its buttons, its name along the bottom and a divider on its right.
+fn panel(
+    ui: &mut egui::Ui,
+    p: &Panel,
+    fit: Fit,
+    r: Rect,
+    data: &crate::homebar_props::BarData,
+    changes: &mut Vec<crate::homebar_props::Change>,
+) -> Option<&'static str> {
     let body = frame(ui, p.name, r);
     let mut x = body.left() + PAD;
     let mut clicked = None;
-    for item in p.items {
-        let w = item_width(ui, item);
+    for item in shown(p, fit) {
+        let w = shown_width(ui, &item, p.name);
         let col = Rect::from_min_size(pos2(x, body.top()), vec2(w, body.height()));
-        let hit = match item {
-            Large(c) => large(ui, *c, col),
-            Small(cmds) => column(ui, cmds, col, true),
-            Icons(cmds) => column(ui, cmds, col, false),
-            LayerStack => {
+        let hit = match &item {
+            Shown::Large(c) => large(ui, *c, col),
+            Shown::Small(cmds) => column(ui, cmds, col, true),
+            Shown::Icons(cmds) => column(ui, cmds, col, false),
+            Shown::LayerStack => {
                 let mut hit = None;
                 crate::homebar_props::layer_stack(ui, data, col, changes, &mut hit);
                 hit
             }
-            PropsStack => {
+            Shown::PropsStack => {
                 crate::homebar_props::props_stack(ui, data, col, changes);
                 None
             }
+            Shown::Folded(icon) => folded(ui, *icon, p.name, col).then_some(FOLDED),
         };
         if hit.is_some() {
             clicked = hit;
         }
         x += w + PAD;
     }
+    clicked
+}
+
+/// A folded panel's button: its icon over its name and a small arrow; true when clicked.
+fn folded(ui: &mut egui::Ui, icon: Icon, name: &'static str, col: Rect) -> bool {
+    let t = Tokens::get();
+    let (_, clicked) = button(ui, col, (icon, name, name));
+    let ir = Rect::from_center_size(pos2(col.center().x, col.top() + 4.0 + LARGE_ICON / 2.0), vec2(LARGE_ICON, LARGE_ICON));
+    icons::paint(ui.painter(), ir, icon, false);
+    let galley = ui.painter().layout(crate::i18n::t(name).to_string(), FontId::proportional(12.0), t.text, col.width() - 2.0);
+    let top = ir.bottom() + 3.0;
+    let h = galley.size().y;
+    ui.painter().galley(pos2(col.center().x - galley.size().x / 2.0, top), galley, t.text);
+    // The arrow under the name says it opens.
+    let y = top + h + 5.0;
+    let c = col.center().x;
+    ui.painter().add(egui::Shape::convex_polygon(vec![pos2(c - 4.0, y - 2.0), pos2(c + 4.0, y - 2.0), pos2(c, y + 2.0)], t.text_dim, Stroke::NONE));
     clicked
 }
 
@@ -276,7 +466,7 @@ pub(crate) fn labelled_button(ui: &mut egui::Ui, rect: Rect, cmd: Cmd) -> bool {
     let (_, hit) = button(ui, rect, cmd);
     let icon = Rect::from_center_size(pos2(rect.left() + 3.0 + SMALL_ICON / 2.0, rect.center().y), vec2(SMALL_ICON, SMALL_ICON));
     icons::paint(ui.painter(), icon, cmd.0, false);
-    ui.painter().text(pos2(icon.right() + 6.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(13.0), t.text);
+    ui.painter().text(pos2(icon.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(SMALL_FONT), t.text);
     hit
 }
 
@@ -291,7 +481,7 @@ fn column(ui: &mut egui::Ui, cmds: &[Cmd], col: Rect, labels: bool) -> Option<&'
         let icon = Rect::from_center_size(pos2(rect.left() + 3.0 + SMALL_ICON / 2.0, rect.center().y), vec2(SMALL_ICON, SMALL_ICON));
         icons::paint(ui.painter(), icon, cmd.0, false);
         if labels {
-            ui.painter().text(pos2(icon.right() + 6.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(13.0), t.text);
+            ui.painter().text(pos2(icon.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(SMALL_FONT), t.text);
         }
         if hit {
             clicked = Some(cmd.1);

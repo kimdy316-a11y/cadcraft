@@ -14,9 +14,9 @@ use crate::icons::{self, Icon};
 use crate::theme::Tokens;
 
 /// Width of the layer drop-down and the row of layer buttons under it.
-pub const LAYER_W: f32 = 236.0;
+pub const LAYER_W: f32 = 200.0;
 /// Width of the colour, lineweight and linetype drop-downs.
-pub const PROPS_W: f32 = 200.0;
+pub const PROPS_W: f32 = 184.0;
 const ROW_H: f32 = 24.0;
 const COMBO_H: f32 = 22.0;
 const ICON_BTN: f32 = 24.0;

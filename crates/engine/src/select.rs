@@ -990,6 +990,35 @@ pub(crate) fn select_fence_with(
 
 /// Window polygon selection (entities entirely inside `poly`) or crossing polygon selection
 /// (inside or crossing its edges). The polygon closes back to its first point.
+/// What a lasso (a selection area dragged freehand) selects: what lies inside it, what it crosses
+/// or encloses, or what its line crosses. Space cycles them in that order while dragging.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LassoKind {
+    Window,
+    Crossing,
+    Fence,
+}
+
+impl LassoKind {
+    /// The next kind Space turns to.
+    pub fn next(self) -> LassoKind {
+        match self {
+            LassoKind::Window => LassoKind::Crossing,
+            LassoKind::Crossing => LassoKind::Fence,
+            LassoKind::Fence => LassoKind::Window,
+        }
+    }
+
+    /// The prompt shown while dragging.
+    pub fn prompt(self) -> &'static str {
+        match self {
+            LassoKind::Window => "Window Lasso - Press Spacebar to cycle options",
+            LassoKind::Crossing => "Crossing Lasso - Press Spacebar to cycle options",
+            LassoKind::Fence => "Fence Lasso - Press Spacebar to cycle options",
+        }
+    }
+}
+
 pub fn select_polygon(d: &Drawing, space: &Space, poly: &[Vec2], crossing: bool) -> Vec<Handle> {
     select_polygon_in(d, space, &[], poly, crossing)
 }

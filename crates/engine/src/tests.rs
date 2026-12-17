@@ -1697,6 +1697,37 @@ fn press_and_drag_selection_window() {
 }
 
 #[test]
+fn a_lasso_selects_idle_and_feeds_a_command() {
+    use crate::select::LassoKind;
+    let mut s = Session::new();
+    s.cmdline("line 0,0 10,0").unwrap();
+    s.cmdline("").unwrap();
+    s.cmdline("circle 50,50 1").unwrap();
+    // A crossing lasso that cuts the line only.
+    let cut = [Vec2::new(5.0, 5.0), Vec2::new(3.0, -5.0), Vec2::new(7.0, -5.0)];
+    assert!(s.begin_window(cut[0]));
+    s.close_lasso(&cut, LassoKind::Crossing, false).unwrap();
+    assert_eq!(s.selection().len(), 1);
+    assert!(s.pending_window.is_none());
+    // The same path as a window lasso holds nothing whole; as a fence it crosses the line.
+    s.set_selection(Vec::new());
+    assert!(s.begin_window(cut[0]));
+    s.close_lasso(&cut, LassoKind::Window, false).unwrap();
+    assert!(s.selection().is_empty());
+    assert!(s.begin_window(cut[0]));
+    s.close_lasso(&cut[..2], LassoKind::Fence, false).unwrap();
+    assert_eq!(s.selection().len(), 1);
+    // At "Select objects" the lasso's objects go to the command.
+    s.set_selection(Vec::new());
+    s.cmdline("erase").unwrap();
+    assert!(s.begin_window(Vec2::new(45.0, 45.0)));
+    let around = [Vec2::new(45.0, 45.0), Vec2::new(55.0, 45.0), Vec2::new(55.0, 55.0), Vec2::new(45.0, 55.0)];
+    s.close_lasso(&around, LassoKind::Window, false).unwrap();
+    s.input(Input::Enter).unwrap();
+    assert_eq!(kinds(&s), vec!["Line"]);
+}
+
+#[test]
 fn block_rotation_property_turns_attribute_text() {
     let mut s = Session::new();
     s.execute("attdef", &json!({"tag": "TAG", "at": [10, 0], "default": "D", "height": 2.5})).unwrap();

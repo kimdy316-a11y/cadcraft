@@ -1182,6 +1182,7 @@ impl CadApp {
         capture::drain(self, ctx);
         self.gpu_fault_tick(ctx);
         managers::plot_window_resume(self, ctx);
+        canvas::lasso_keys(self, ctx);
         hatchdlg::resume(self);
         blockdlg::resume(self);
         authoring::tick(self);

@@ -70,6 +70,11 @@ impl Press {
         }
     }
 
+    /// Whether the pointer has left the press tolerance.
+    pub(crate) fn left(&self) -> bool {
+        self.left_at.is_some()
+    }
+
     /// Whether the button coming up at `pos` at time `now` ends a drag rather than a click.
     pub(crate) fn released_as_drag(&mut self, pos: Pos2, now: f64) -> bool {
         self.moved(pos, now);

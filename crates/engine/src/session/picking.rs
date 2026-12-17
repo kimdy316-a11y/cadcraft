@@ -38,14 +38,7 @@ impl Session {
         if let Some(pw) = self.pending_window.take() {
             let crossing = self.window_is_crossing(pw.corner, p);
             let hs = select::select_window_in(self.doc()?, &space, self.viewport_frozen(), Bounds2::new(pw.corner, p), crossing);
-            let hs = cmd::groups::expand(self, hs);
-            let mut sel = if pickadd || shift { self.stored_selection() } else { Vec::new() };
-            if shift && pickadd {
-                sel.retain(|h| !hs.contains(h));
-            } else {
-                sel.extend(hs);
-            }
-            self.set_selection(sel);
+            self.idle_select(hs, shift);
             // In the Block Editor the box takes the parameters and actions it covers too.
             let nodes = self.elements_in_box(pw.corner, p, crossing);
             if !nodes.is_empty() {
@@ -63,6 +56,48 @@ impl Session {
             Some(h) => self.idle_pick(h, shift),
             None => self.pending_window = Some(PendingWindow { corner: p, during_command: false }),
         }
+        Ok(())
+    }
+
+    /// Objects a window or lasso took with no command running, with [`Self::idle_click`]'s
+    /// PICKADD and Shift rules.
+    fn idle_select(&mut self, hs: Vec<Handle>, shift: bool) {
+        let pickadd = self.settings.pickadd;
+        let hs = cmd::groups::expand(self, hs);
+        let mut sel = if pickadd || shift { self.stored_selection() } else { Vec::new() };
+        if shift && pickadd {
+            sel.retain(|h| !hs.contains(h));
+        } else {
+            sel.extend(hs);
+        }
+        self.set_selection(sel);
+    }
+
+    /// Close the selection window under way as a lasso: the button went down on empty space and
+    /// was dragged along `path` (drawing points, the first one the window's corner) before it came
+    /// up. A window lasso takes what lies wholly inside the path, a crossing lasso what it crosses
+    /// or encloses, a fence lasso what the path's line crosses. With no command running it selects
+    /// as a window does; at "Select objects" the objects go to the command. A path of fewer than
+    /// three points (two for a fence) leaves the window open.
+    pub fn close_lasso(&mut self, path: &[Vec2], kind: select::LassoKind, shift: bool) -> Result<()> {
+        let needed = if kind == select::LassoKind::Fence { 2 } else { 3 };
+        if path.len() < needed || self.pending_window.is_none() {
+            return Ok(());
+        }
+        let Some(pw) = self.pending_window.take() else { return Ok(()) };
+        let space = self.space();
+        let d = self.doc()?;
+        let frozen = self.viewport_frozen();
+        let hs = match kind {
+            select::LassoKind::Window => select::select_polygon_in(d, &space, frozen, path, false),
+            select::LassoKind::Crossing => select::select_polygon_in(d, &space, frozen, path, true),
+            select::LassoKind::Fence => select::select_fence_in(d, &space, frozen, path),
+        };
+        if pw.during_command && self.running.is_some() {
+            let hs = cmd::groups::expand(self, hs);
+            return self.input(Input::Pick(hs));
+        }
+        self.idle_select(hs, shift);
         Ok(())
     }
 

@@ -214,6 +214,8 @@ pub struct CanvasState {
     pub param: crate::parametric::Cache,
     /// The primary-button press being held, when it was acted on (see [`press`]).
     press: Option<press::Press>,
+    /// A lasso being dragged from a selection window's first corner (see [`Lasso`]).
+    pub(crate) lasso: Option<Lasso>,
     /// The right-click that opened the shortcut menu held Shift or Ctrl: it is the object snap
     /// menu ([`crate::context_menu`]).
     pub snap_menu: bool,
@@ -245,6 +247,11 @@ pub struct CanvasState {
 type CycleKey = (Option<String>, Option<String>, u64, u64, Vec2, f64);
 
 impl CanvasState {
+    /// Whether a lasso is being dragged.
+    pub fn lasso_active(&self) -> bool {
+        self.lasso.is_some()
+    }
+
     /// The active MSPACE viewport's contents when they are drawn apart from the layout's list
     /// (see [`VpContent`]): where they are on paper at the viewport's current view, and how many
     /// times they have been built.
@@ -1023,6 +1030,7 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 if let Some(p) = &mut app.canvas.press {
                     p.moved(pos, now);
                 }
+                lasso_move(app, &xf, pos);
             }
             press::Step::Up(pos) => {
                 let Some(mut p) = app.canvas.press.take() else { continue };
@@ -1040,8 +1048,28 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                     }
                     continue;
                 }
+                let dragged = p.released_as_drag(pos, now);
+                // Pressed on empty space and dragged: a lasso closes the window, also one whose
+                // path came back near where it began (a closed loop, which a window would call
+                // a click).
+                if let Some(mut lasso) = app.canvas.lasso.take()
+                    && (dragged || lasso.points.len() >= 3)
+                    && p.opened_window
+                    && {
+                        lasso.push(&xf, pos);
+                        lasso.encloses_area()
+                    }
+                {
+                    let kind = lasso.kind(&app.session);
+                    if let Err(e) = app.session.close_lasso(&lasso.points, kind, mods.shift) {
+                        app.session.echo(e.to_string());
+                    }
+                    if app.session.pending_window.is_none() {
+                        continue;
+                    }
+                }
                 // PICKDRAG off: a window takes two clicks, a drag doesn't close it (#1032).
-                if app.session.settings.pickdrag && p.released_as_drag(pos, now) && p.opened_window && app.session.pending_window.is_some() {
+                if app.session.settings.pickdrag && dragged && p.opened_window && app.session.pending_window.is_some() {
                     let end = xf.to_world(pos);
                     let done = if app.session.prompting() { app.session.input(Input::Point(end)) } else { app.session.idle_click(end, mods.shift) };
                     if let Err(e) = done {
@@ -1054,8 +1082,104 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
     if !primary_down {
         // The button came up where we didn't see it (outside the window, say).
         app.canvas.press = None;
+        app.canvas.lasso = None;
     }
     click_used
+}
+
+/// A lasso: the path dragged from a selection window's first corner with the button held, and
+/// the kind Space chose (else the direction decides, as for a window).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Lasso {
+    /// Drawing points, the window's first corner first.
+    pub(crate) points: Vec<Vec2>,
+    /// Chosen with Space.
+    pub(crate) chosen: Option<cadcraft_engine::select::LassoKind>,
+    /// The way the drag set off: leftward a crossing lasso, rightward a window lasso.
+    first: Option<cadcraft_engine::select::LassoKind>,
+    /// The kind the command line last named.
+    announced: Option<cadcraft_engine::select::LassoKind>,
+}
+
+/// Screen pixels between the lasso's recorded points.
+const LASSO_STEP: f32 = 3.0;
+
+impl Lasso {
+    /// Add the screen point `pos` when it is far enough from the last one.
+    fn push(&mut self, xf: &Xf, pos: Pos2) {
+        let w = xf.to_world(pos);
+        if self.points.last().is_none_or(|q| xf.to_screen(*q).distance(pos) >= LASSO_STEP) {
+            self.points.push(w);
+        }
+    }
+
+    /// Whether the path encloses an area of its own: a drag along a nearly straight line holds
+    /// none (its loop is a sliver), and closes the window as a rectangle drag does. A fence
+    /// lasso is a line and always counts.
+    fn encloses_area(&self) -> bool {
+        if self.chosen == Some(cadcraft_engine::select::LassoKind::Fence) {
+            return self.points.len() >= 2;
+        }
+        let n = self.points.len();
+        let twice: f64 = self.points.iter().zip(self.points.iter().cycle().skip(1)).take(n).map(|(a, b)| a.x * b.y - b.x * a.y).sum();
+        let b = cadcraft_geom::Bounds2::from_points(self.points.iter().copied());
+        let box_area = b.width() * b.height();
+        self.points.len() >= 3 && box_area > 0.0 && (twice / 2.0).abs() > box_area * 0.05
+    }
+
+    /// What the lasso selects: the kind Space chose, else the way the drag set off (leftward a
+    /// crossing lasso, rightward a window lasso), so a path curling back keeps its kind.
+    pub(crate) fn kind(&self, session: &cadcraft_engine::Session) -> cadcraft_engine::select::LassoKind {
+        use cadcraft_engine::select::LassoKind;
+        if let Some(k) = self.chosen.or(self.first) {
+            return k;
+        }
+        match (self.points.first(), self.points.last()) {
+            (Some(a), Some(b)) if session.window_is_crossing(*a, *b) => LassoKind::Crossing,
+            _ => LassoKind::Window,
+        }
+    }
+}
+
+/// The pointer moved to `pos` with the button held: a press that opened a selection window and
+/// left its tolerance drags a lasso, and the command line names its kind.
+fn lasso_move(app: &mut CadApp, xf: &Xf, pos: Pos2) {
+    let Some(p) = &app.canvas.press else { return };
+    let Some(pw) = app.session.pending_window else {
+        app.canvas.lasso = None;
+        return;
+    };
+    if !p.opened_window || !p.left() {
+        return;
+    }
+    let lasso = app.canvas.lasso.get_or_insert_with(|| Lasso { points: vec![pw.corner], ..Lasso::default() });
+    lasso.push(xf, pos);
+    let kind = lasso.kind(&app.session);
+    if lasso.points.len() >= 2 {
+        lasso.first.get_or_insert(kind);
+    }
+    if lasso.announced != Some(kind) {
+        lasso.announced = Some(kind);
+        app.session.echo(kind.prompt().to_string());
+    }
+}
+
+/// While a lasso is dragged, Space turns it to the next kind (window, crossing, fence) instead
+/// of reaching the command line.
+pub(crate) fn lasso_keys(app: &mut CadApp, ctx: &egui::Context) {
+    let Some(lasso) = app.canvas.lasso.as_mut() else { return };
+    let pressed = ctx.input_mut(|i| {
+        let hit = i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+        // Space also arrives as text, which the command line would take as Enter.
+        i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == " "));
+        hit
+    });
+    if pressed {
+        let next = lasso.kind(&app.session).next();
+        lasso.chosen = Some(next);
+        lasso.announced = Some(next);
+        app.session.echo(next.prompt().to_string());
+    }
 }
 
 /// Whether a quick right-click cancels the running command instead of acting as Enter: it asks for
@@ -1449,6 +1573,42 @@ fn selection_band(session: &cadcraft_engine::Session, c: Vec2) -> Option<(Vec2, 
     }
 }
 
+/// A lasso: filled with the window or crossing area colour, outlined like the rectangle it stands
+/// for; a fence lasso as its dashed line alone.
+fn paint_lasso(painter: &egui::Painter, session: &cadcraft_engine::Session, lasso: &Lasso, xf: &Xf, t: &Tokens) {
+    use cadcraft_engine::select::LassoKind;
+    let kind = lasso.kind(session);
+    let pts: Vec<Pos2> = lasso.points.iter().map(|q| xf.to_screen(*q)).collect();
+    if pts.len() < 2 {
+        return;
+    }
+    let crossing = kind != LassoKind::Window;
+    let st = Stroke::new(1.0, if crossing { t.crossing_stroke } else { t.window_stroke });
+    if kind == LassoKind::Fence {
+        for w in pts.windows(2) {
+            painter.extend(dashed_polygon(painter.clip_rect(), w, st, 5.0, 3.0));
+        }
+        return;
+    }
+    if let Some(fill) = selection_area_fill(&session.settings, crossing) {
+        let tris = cadcraft_render::triangulate_evenodd(&[pts.iter().map(|p| Vec2::new(f64::from(p.x), f64::from(p.y))).collect()]);
+        let mut mesh = egui::Mesh::default();
+        for v in &tris {
+            let i = mesh.vertices.len() as u32;
+            mesh.colored_vertex(pos2(v.x as f32, v.y as f32), fill);
+            mesh.indices.push(i);
+        }
+        painter.add(Shape::mesh(mesh));
+    }
+    if crossing {
+        painter.extend(dashed_polygon(painter.clip_rect(), &pts, st, 5.0, 3.0));
+    } else {
+        let mut closed = pts.clone();
+        closed.push(pts[0]);
+        painter.add(Shape::line(closed, st));
+    }
+}
+
 fn paint_canvas(frame: CanvasPaint<'_>) {
     let CanvasPaint {
         app,
@@ -1599,7 +1759,9 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
     // Each is drawn to the point its closing click selects with: an implied window to the pointer
     // itself, a typed one to the cursor as snaps and the other drawing aids hold it.
     let band_to = if app.session.pending_window.is_some() { raw_world } else { app.canvas.cursor };
-    if let Some(c) = band_to
+    if let Some(lasso) = app.canvas.lasso.as_ref().filter(|_| app.session.pending_window.is_some()) {
+        paint_lasso(painter, &app.session, lasso, &xf, &t);
+    } else if let Some(c) = band_to
         && let Some((corner, crossing)) = selection_band(&app.session, c)
     {
         // The world box it selects (turned in a twisted view).
