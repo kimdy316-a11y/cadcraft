@@ -137,3 +137,36 @@ fn plot_ctb_pen_widths_thicken_the_plot() {
     }
     assert!(ink(&thick) > ink(&thin) * 3, "the table's 1.00 mm pen is much wider than the default line");
 }
+
+#[test]
+fn plot_ok_opens_the_written_pdf() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: Some(|d, space, opts| cadcraft_io::plotter::plot(d, space, opts).map_err(|e| e.to_string())),
+    });
+    let out = std::env::temp_dir().join(format!("cadcraft-plot-open-{}.pdf", std::process::id()));
+    let chosen = out.to_string_lossy().to_string();
+    let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = opened.clone();
+    let services = Services {
+        pick_save: Some(Box::new(move |_: &str| Some(chosen.clone()))),
+        open_file: Some(Box::new(move |f: &str| {
+            seen.lock().unwrap().push(f.to_string());
+            Ok(())
+        })),
+        ..Services::default()
+    };
+    let mut app = CadApp::new(Session::new(), services);
+    app.run("circle", json!({ "center": [0, 0], "radius": 10 })).unwrap();
+    app.start("plot");
+    let mut h = harness(app, false);
+    h.get_by_label("OK").click();
+    h.run_steps(5);
+    let written = std::fs::read(&out).ok();
+    let _ = std::fs::remove_file(&out);
+    // Another test may have installed hooks without the plotter first: nothing was written then.
+    let Some(pdf) = written else { return };
+    assert!(pdf.starts_with(b"%PDF"));
+    assert_eq!(*opened.lock().unwrap(), [out.to_string_lossy().to_string()], "the PDF opens once it is written");
+}

@@ -231,6 +231,7 @@ fn services() -> Services {
             file_dialog(&Pick::Pgp(dir.unwrap_or_default().into())).pick_file().map(|p| p.to_string_lossy().to_string())
         })),
         open_folder: Some(Box::new(|dir: &str| open_folder(dir).map_err(Into::into))),
+        open_file: Some(Box::new(|file: &str| open_file(file).map_err(Into::into))),
         // Set in `main` once the Nightly session record exists.
         at_exit: None,
     }
@@ -256,6 +257,18 @@ fn open_folder(dir: &str) -> Result<(), OpenFolderError> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let program = "xdg-open";
     std::process::Command::new(program).arg(dir).spawn().map(|_| ()).map_err(|source| OpenFolderError::Launch { program, source })
+}
+
+/// Open `file` in the program the system opens its type with: Explorer, `open` or `xdg-open`
+/// hand it to that program.
+fn open_file(file: &str) -> Result<(), OpenFolderError> {
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let program = "xdg-open";
+    std::process::Command::new(program).arg(file).spawn().map(|_| ()).map_err(|source| OpenFolderError::Launch { program, source })
 }
 
 /// The file types `pick` offers: (label, extensions). Shared by the blocking dialogs and the

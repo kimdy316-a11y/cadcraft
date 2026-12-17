@@ -1368,7 +1368,14 @@ fn run_plot(app: &mut CadApp, params: Value, target: &str) {
                 (Some(device), _) => {
                     crate::tf!("Sent {target} to {device} (job {job})", target = target, device = device, job = r["job"].as_str().unwrap_or("?"))
                 }
-                (None, Some(path)) => format!("Plotted {target} to {path}"),
+                (None, Some(path)) => {
+                    // A PDF opens in the PDF viewer when it is written, as plotting to PDF does elsewhere.
+                    let pdf = std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+                    match app.services.open_file.as_ref().filter(|_| pdf).map(|open| open(path)) {
+                        Some(Err(e)) => format!("Plotted {target} to {path} (it could not be opened: {e})"),
+                        _ => format!("Plotted {target} to {path}"),
+                    }
+                }
                 (None, None) => format!("Plotted {target} ({} bytes of PDF; there is no file dialog here)", r["bytes"]),
             };
             app.session.echo(msg);

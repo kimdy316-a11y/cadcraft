@@ -285,6 +285,9 @@ pub struct Services {
     /// Show a folder in the system's file manager, creating it first if needed. `None` where
     /// there is no file manager to open (the web).
     pub open_folder: Option<Box<dyn Fn(&str) -> Result<(), Box<dyn std::error::Error>>>>,
+    /// Open a file in the program the system opens its type with (a plotted PDF in the PDF
+    /// viewer). `None` where there is none (the web).
+    pub open_file: Option<Box<dyn Fn(&str) -> Result<(), Box<dyn std::error::Error>>>>,
     /// The app binary's last step as the app leaves, run once at the end of its `on_exit`. On
     /// macOS every quit ends the process inside AppKit's terminate, after `on_exit`, so code
     /// after `eframe::run_native` never runs there (the Nightly session record is finished here).
