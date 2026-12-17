@@ -1038,7 +1038,7 @@ pub(crate) fn builtin_shortcuts() -> Vec<(egui::KeyboardShortcut, &'static str)>
     let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
     // Next and previous drawing: Ctrl+Tab, which on macOS is the Control key, as Cmd+Tab switches applications there.
     let next_drawing = if cfg!(target_os = "macos") { Modifiers::CTRL } else { Modifiers::COMMAND };
-    vec![
+    let mut v = vec![
         (sc(cmd_shift, Key::A), "pickstyle"),
         (sc(cmd_shift, Key::Z), "redo"),
         (sc(cmd, Key::Z), "u"),
@@ -1072,7 +1072,13 @@ pub(crate) fn builtin_shortcuts() -> Vec<(egui::KeyboardShortcut, &'static str)>
         (sc(Modifiers::NONE, Key::F10), "polar"),
         (sc(Modifiers::NONE, Key::F11), "otrack"),
         (sc(Modifiers::NONE, Key::F12), "dynmode"),
-    ]
+    ];
+    // Ctrl+H turns group selection off and on again, as in AutoCAD (edit one member of a group
+    // without ungrouping it). Not on macOS, where Cmd+H hides the application.
+    if !cfg!(target_os = "macos") {
+        v.insert(1, (sc(cmd, Key::H), "pickstyle"));
+    }
+    v
 }
 
 /// Keyboard shortcuts and function keys: the user's ([`crate::keys`]) and CADCraft's own.

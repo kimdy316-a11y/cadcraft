@@ -127,3 +127,30 @@ fn layer_and_property_drop_downs() {
         h.render().unwrap().save(directory.join("home-selected.png")).unwrap();
     }
 }
+
+/// Ctrl+H turns group selection off (one member of a group picks alone, to edit without
+/// ungrouping) and on again, as in AutoCAD.
+#[test]
+fn ctrl_h_toggles_group_selection() {
+    let mut app = app();
+    let a = app.run("line", json!({ "points": [[0, 50], [10, 50]] })).unwrap();
+    let b = app.run("line", json!({ "points": [[0, 60], [10, 60]] })).unwrap();
+    let handle = |r: &serde_json::Value| r["handles"].get(0).or(r.get("handle")).cloned().unwrap();
+    app.run("group", json!({ "name": "PAIR", "handles": [handle(&a), handle(&b)] })).unwrap();
+    let mut h = harness(app, false);
+    let press = |h: &mut Harness<'static, CadApp>| {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::H, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        h.run_steps(2);
+    };
+    assert_eq!(h.state().session.settings.pickstyle & 1, 1, "on by default");
+    press(&mut h);
+    assert_eq!(h.state().session.settings.pickstyle & 1, 0, "off");
+    // One member picks alone.
+    h.state_mut().session.idle_click(cadcraft_engine::geom::Vec2::new(5.0, 50.0), false).unwrap();
+    assert_eq!(h.state().session.selection().len(), 1);
+    press(&mut h);
+    assert_eq!(h.state().session.settings.pickstyle & 1, 1, "on again");
+    h.state_mut().session.set_selection(Vec::new());
+    h.state_mut().session.idle_click(cadcraft_engine::geom::Vec2::new(5.0, 50.0), false).unwrap();
+    assert_eq!(h.state().session.selection().len(), 2, "the whole group");
+}
