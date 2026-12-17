@@ -640,7 +640,7 @@ impl Session {
                     st.doc = doc;
                 }
             } else {
-                st.push_undo(crate::Snapshot { label: run.label.clone(), doc, selection: sel });
+                st.push_undo(crate::Snapshot::new(run.label.clone(), doc, sel));
                 st.revision += 1;
             }
         }

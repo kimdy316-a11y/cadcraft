@@ -66,19 +66,23 @@ pub struct BlockEdit {
     /// them with the selected objects, and their points have grips.
     pub picked: Vec<i32>,
     /// What `saved` and `original` were before the last save into the block, for U to go back
-    /// into the editor past it ([`BlockResume`]).
+    /// into the editor past it ([`EditorStep`]).
     before_save: Option<(Arc<Drawing>, EntityStore)>,
+    /// Which open of the editor this is ([`EditorStep::session`]).
+    pub(crate) session: u64,
 }
 
-/// The Block Editor as BCLOSE left it after saving: the editor's whole state (its drawing, undo
-/// history, selection and view), and the drawing as the close left it, which must still be the
-/// drawing's for U to take the save back and go into the editor again.
+/// What an undo step keeps of a Block Editor whose save it records: the editor's whole state at
+/// the save (its drawing, undo history, selection and view; the host left out), and which visit
+/// to the editor it was (one open of BEDIT to its close).
 #[derive(Clone, Debug)]
-pub struct BlockResume {
-    editor: Box<DocState>,
-    after: Arc<Drawing>,
-    undo_len: usize,
+pub struct EditorStep {
+    pub(crate) session: u64,
+    pub(crate) state: Box<DocState>,
 }
+
+/// Numbers each open of the Block Editor ([`EditorStep::session`]).
+static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Why a block can't be opened in the Block Editor, if it can't.
 pub fn refusal(d: &Drawing, name: &str) -> Option<String> {
@@ -369,6 +373,7 @@ impl DocState {
                 visibility: None,
                 picked: Vec::new(),
                 before_save: None,
+                session: NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             });
             return Ok(());
         }
@@ -399,6 +404,7 @@ impl DocState {
             visibility: None,
             picked: Vec::new(),
             before_save: None,
+            session: NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         // The editor shows the block's first visibility state (its other objects hidden).
         be.show_visibility_state(&mut d, bvmode);
@@ -423,7 +429,6 @@ impl DocState {
         self.views.clear();
         self.view_history.clear();
         self.block_edit = Some(be);
-        self.block_resume = None;
         self.revision += 1;
         // The editor's drawing is another drawing with the host's handles: a name given in the
         // host must not resolve in it (BCLOSE ends the editor's names the same way, #1660).
@@ -482,7 +487,6 @@ impl DocState {
         let Some(be) = &mut self.block_edit else { return Ok(()) };
         let before = be.host.doc.clone();
         let selection = be.host.selection.clone();
-        be.host.push_undo(Snapshot { label: UNDO_LABEL.into(), doc: before, selection });
         be.host.doc = Arc::new(d);
         be.host.revision += 1;
         be.before_save = Some((be.saved.clone(), be.original.clone()));
@@ -490,7 +494,24 @@ impl DocState {
         be.saved = editor;
         be.name = name;
         self.revision += 1;
+        // The save is one step in the drawing. It was made in the Block Editor: undoing it opens
+        // the editor again as it is now (its own steps follow), and redo saves it again.
+        let mut snap = Snapshot::new(UNDO_LABEL, before, selection);
+        snap.editor = Some(Box::new(EditorStep { session: self.block_edit.as_ref().map_or(0, |b| b.session), state: Box::new(self.without_host()) }));
+        if let Some(be) = &mut self.block_edit {
+            be.host.push_undo(snap);
+        }
         Ok(())
+    }
+
+    /// This Block Editor state with an empty drawing in place of the host: what an undo step
+    /// keeps of the editor (the host is the live drawing's when the editor opens again).
+    fn without_host(&self) -> DocState {
+        let mut st = self.clone();
+        if let Some(be) = &mut st.block_edit {
+            *be.host = DocState::new(Drawing::default(), "", None);
+        }
+        st
     }
 
     /// Close the Block Editor (BCLOSE), saving its changes into the block first when `save`.
@@ -501,8 +522,6 @@ impl DocState {
         if save && self.block_unsaved() {
             self.save_block_editor(None)?;
         }
-        // Saved into the block this time: U right after goes back into the editor as it is now.
-        let editor = self.block_edit.as_ref().is_some_and(|b| b.before_save.is_some()).then(|| Box::new(self.clone()));
         let Some(be) = self.block_edit.take() else { return Ok(()) };
         let host = *be.host;
         self.doc = host.doc;
@@ -522,33 +541,101 @@ impl DocState {
         // The editor's drawing shares the host's handles: a name given in it must never resolve
         // to a host record (or the other way round) after the drawing comes back.
         self.expire_names();
-        self.block_resume = editor.map(|editor| Box::new(BlockResume { editor, after: self.doc.clone(), undo_len: self.undo.len() }));
         Ok(())
     }
 
-    /// U right after BCLOSE saved the Block Editor's changes (nothing done since): take the save
-    /// back and open the editor again as BCLOSE found it, its own undo history too. The label of
-    /// the step taken back; `None` (and nothing changed) otherwise.
-    pub(crate) fn resume_block_editor(&mut self) -> Option<String> {
-        let r = self.block_resume.take()?;
-        let fresh = self.block_edit.is_none() && self.undo.len() == r.undo_len && Arc::ptr_eq(&self.doc, &r.after);
-        if !fresh || r.editor.block_edit.as_ref().is_none_or(|b| b.before_save.is_none()) {
-            return None;
-        }
-        let snap = self.undo.pop()?;
-        let label = snap.label.clone();
-        let cur = self.swap_in(snap);
-        self.redo.push(cur);
+    /// Open the editor `step` keeps (undo of a save made in it, or redo back into it), the
+    /// drawing as it is now waiting in it. `unsaved`: the save is taken back, so what it saved is
+    /// the editor's unsaved work again.
+    fn reenter_block_editor(&mut self, step: EditorStep, unsaved: bool) {
         let revision = self.revision;
-        let host = std::mem::replace(self, *r.editor);
+        let host = std::mem::replace(self, *step.state);
         if let Some(be) = &mut self.block_edit {
-            if let Some((saved, original)) = be.before_save.take() {
+            if unsaved && let Some((saved, original)) = be.before_save.take() {
                 be.saved = saved;
                 be.original = original;
             }
             *be.host = host;
         }
         // Later than anything shown of the drawing, so nothing cached for it is taken as current.
+        self.revision = revision + 1;
+        self.expire_names();
+    }
+
+    /// Put the drawing back from a Block Editor opened by undo or redo, without saving: the
+    /// editor's state goes into the drawing's redo step that leads back into it.
+    fn leave_reentered_block_editor(&mut self) {
+        let keep = self.without_host();
+        let Some(be) = self.block_edit.take() else { return };
+        let session = be.session;
+        let revision = self.revision;
+        *self = *be.host;
+        // The drawing as it was before the editor's earlier saves in the same visit too.
+        while self.undo.last().and_then(|u| u.editor.as_ref()).is_some_and(|e| e.session == session) {
+            if let Some(snap) = self.undo.pop() {
+                self.swap_in(snap);
+            }
+        }
+        if let Some(step) = self.redo.last_mut().and_then(|r| r.editor.as_mut()).filter(|e| e.session == session) {
+            *step.state = keep;
+        }
+        self.revision = revision + 1;
+        self.expire_names();
+    }
+
+    /// Undo with the drawing shown: a save made in the Block Editor opens the editor again, as
+    /// it was when it saved. `Some(label)` when it did.
+    pub(crate) fn undo_into_block_editor(&mut self) -> Option<String> {
+        let step = self.undo.last()?.editor.clone()?;
+        let snap = self.undo.pop()?;
+        let label = snap.label.clone();
+        let mut cur = self.swap_in(snap);
+        cur.editor = Some(step.clone());
+        self.redo.push(cur);
+        self.reenter_block_editor(*step, true);
+        Some(label)
+    }
+
+    /// Undo in a Block Editor that undo or redo opened, with nothing left to undo in it: back to
+    /// the drawing as it was before the editor's saves. `Some(label)` when it did.
+    pub(crate) fn undo_out_of_block_editor(&mut self) -> Option<String> {
+        let be = self.block_edit.as_ref()?;
+        let reentered = be.host.redo.last().and_then(|r| r.editor.as_ref()).is_some_and(|e| e.session == be.session);
+        if !self.undo.is_empty() || !reentered {
+            return None;
+        }
+        self.leave_reentered_block_editor();
+        Some(UNDO_LABEL.into())
+    }
+
+    /// Redo with the drawing shown: a Block Editor save to redo opens the editor first, where its
+    /// own steps are redone. `Some(label)` when it did.
+    pub(crate) fn redo_into_block_editor(&mut self) -> Option<String> {
+        let step = self.redo.last()?.editor.clone()?;
+        let label = self.redo.last()?.label.clone();
+        // The redo step stays: it saves when the editor's own steps are all redone.
+        self.reenter_block_editor(*step, true);
+        Some(label)
+    }
+
+    /// Redo in a Block Editor that undo or redo opened, with nothing left to redo in it: the
+    /// save again, and back to the drawing. `Some(label)` when it did.
+    pub(crate) fn redo_out_of_block_editor(&mut self) -> Option<String> {
+        let be = self.block_edit.as_ref()?;
+        let session = be.session;
+        let pending = be.host.redo.last().and_then(|r| r.editor.as_ref()).is_some_and(|e| e.session == session);
+        if !self.redo.is_empty() || !pending {
+            return None;
+        }
+        let keep = self.without_host();
+        let be = self.block_edit.take()?;
+        let revision = self.revision;
+        *self = *be.host;
+        let snap = self.redo.pop()?;
+        let label = snap.label.clone();
+        let mut cur = self.swap_in(snap);
+        cur.editor = Some(Box::new(EditorStep { session, state: Box::new(keep) }));
+        self.undo.push(cur);
         self.revision = revision + 1;
         self.expire_names();
         Some(label)

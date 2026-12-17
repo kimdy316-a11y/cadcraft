@@ -6,6 +6,20 @@ pub struct Snapshot {
     pub label: String,
     pub doc: Arc<Drawing>,
     pub selection: Vec<Handle>,
+    /// The space (Model or a layout) the step was taken in: undo and redo go back to it, so a
+    /// step taken back shows where it was made, and a layout switch is a step of its own.
+    /// `None` leaves the space as it is.
+    pub space: Option<Space>,
+    /// The step was a save made in the Block Editor ([`blockedit::EditorStep`]): undoing it opens
+    /// the editor again as it was, and its own steps follow.
+    pub editor: Option<Box<blockedit::EditorStep>>,
+}
+
+impl Snapshot {
+    /// A step back to `doc` with `selection`, in whatever space is current when it is recorded.
+    pub fn new(label: impl Into<String>, doc: Arc<Drawing>, selection: Vec<Handle>) -> Self {
+        Snapshot { label: label.into(), doc, selection, space: None, editor: None }
+    }
 }
 
 /// [`DocState::drawn_in_viewport`] looks its handles up one by one while there is fewer than one
@@ -68,9 +82,6 @@ pub struct DocState {
     /// pass, for the drawing with its xrefs; RECOVER says it after its repair, if still true.
     /// The replies of OPEN and RECOVER report it.
     pub(crate) open_fit_refused: bool,
-    /// The Block Editor as BCLOSE left it after saving into the block: U right after (nothing
-    /// done since) takes the save back and opens the editor again as it was.
-    pub(crate) block_resume: Option<Box<crate::blockedit::BlockResume>>,
     /// A Test Block window (BTESTBLOCK): a throwaway drawing to try the block's grips in, never
     /// saved and closed without asking.
     pub test_block: Option<String>,
@@ -110,7 +121,6 @@ impl DocState {
             fonts_noted: String::new(),
             chosen_links: Default::default(),
             open_fit_refused: false,
-            block_resume: None,
             test_block: None,
         }
     }
@@ -122,7 +132,17 @@ impl DocState {
     /// Show the drawing an undo or redo step holds, with nothing selected; returns the drawing as
     /// it was, as the step back.
     pub(crate) fn swap_in(&mut self, snap: Snapshot) -> Snapshot {
-        let cur = Snapshot { label: snap.label, doc: std::mem::replace(&mut self.doc, snap.doc), selection: std::mem::take(&mut self.selection) };
+        let mut cur = Snapshot::new(snap.label, std::mem::replace(&mut self.doc, snap.doc), std::mem::take(&mut self.selection));
+        cur.space = Some(self.space.clone());
+        // Back to the space the step was taken in (a layout switch taken back, or an edit made
+        // on another tab).
+        if let Some(sp) = snap.space
+            && sp != self.space
+            && (sp == Space::Model || self.doc.space(&sp).is_some())
+        {
+            self.space = sp;
+            self.mspace = None;
+        }
         self.follow_layout(&cur.doc);
         self.reconcile_untiled_twist();
         self.revision += 1;

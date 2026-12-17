@@ -76,7 +76,7 @@ impl Session {
             && let Some(st) = self.docs.iter_mut().find(|d| d.uid == uid)
             && !Arc::ptr_eq(&doc, &st.doc)
         {
-            let snap = Snapshot { label: spec.label.to_string(), doc, selection: sel };
+            let snap = Snapshot::new(spec.label.to_string(), doc, sel);
             // Inside a LISP routine the routine's single undo step records it, and the routine
             // keeps it for U inside it.
             if grouped {
@@ -112,8 +112,10 @@ impl Session {
             return Ok(Some(label));
         }
         let st = self.state_mut()?;
-        // Right after BCLOSE saved: back into the Block Editor as it was.
-        if let Some(label) = st.resume_block_editor() {
+        // A save made in the Block Editor: back into the editor as it was then. In an editor that
+        // undo or redo opened, with nothing left to undo in it: back to the drawing.
+        let moved = if st.block_edit.is_none() { st.undo_into_block_editor() } else { st.undo_out_of_block_editor() };
+        if let Some(label) = moved {
             self.lisp_rebase();
             return Ok(Some(label));
         }
@@ -135,6 +137,13 @@ impl Session {
             return Ok(Some(label));
         }
         let st = self.state_mut()?;
+        // A save made in the Block Editor: into the editor first, where its own steps are redone;
+        // once they are, the save again and back to the drawing.
+        let moved = if st.block_edit.is_none() { st.redo_into_block_editor() } else { st.redo_out_of_block_editor() };
+        if let Some(label) = moved {
+            self.lisp_rebase();
+            return Ok(Some(label));
+        }
         let Some(snap) = st.redo.pop() else { return Ok(None) };
         let cur = st.swap_in(snap);
         let label = cur.label.clone();

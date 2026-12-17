@@ -77,7 +77,15 @@ impl DocState {
     /// Record an undo step (`snap` holds the drawing as it was before the change) and clear redo.
     /// UNDO Control None records nothing and One keeps just this step; the stack holds at most
     /// [`MAX_UNDO`] steps.
-    pub fn push_undo(&mut self, snap: Snapshot) {
+    pub fn push_undo(&mut self, mut snap: Snapshot) {
+        // A new step in a Block Editor opened again by U: the save it came back from is not the
+        // way forward any more.
+        if let Some(be) = &mut self.block_edit
+            && be.host.redo.last().and_then(|r| r.editor.as_ref()).is_some_and(|e| e.session == be.session)
+        {
+            be.host.redo.pop();
+        }
+        snap.space.get_or_insert_with(|| self.space.clone());
         self.redo.clear();
         match self.undo_ctl.control {
             Control::None => {

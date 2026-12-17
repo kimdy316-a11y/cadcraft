@@ -405,7 +405,14 @@ fn run_layout_set(s: &mut Session, p: &Value) -> Result<Value> {
     };
     s.pending_window = None;
     let (vw, vh) = s.viewport_px;
+    let grouped = s.lisp_groups_undo();
     let st = s.state_mut()?;
+    // Switching tabs is a step of its own, as in AutoCAD: U goes back to the tab it left.
+    if st.space != space && !grouped && st.block_edit.is_none() {
+        let mut snap = crate::Snapshot::new("Layout", st.doc.clone(), st.selection.clone());
+        snap.space = Some(st.space.clone());
+        st.push_undo(snap);
+    }
     st.space = space.clone();
     st.mspace = None;
     st.selection.clear();
