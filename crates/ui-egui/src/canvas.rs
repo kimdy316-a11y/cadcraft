@@ -249,7 +249,7 @@ type CycleKey = (Option<String>, Option<String>, u64, u64, Vec2, f64);
 impl CanvasState {
     /// Whether a lasso is being dragged.
     pub fn lasso_active(&self) -> bool {
-        self.lasso.is_some()
+        self.lasso.as_ref().is_some_and(|l| l.live)
     }
 
     /// The active MSPACE viewport's contents when they are drawn apart from the layout's list
@@ -1030,7 +1030,7 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 if let Some(p) = &mut app.canvas.press {
                     p.moved(pos, now);
                 }
-                lasso_move(app, &xf, pos);
+                lasso_move(app, &xf, pos, now);
             }
             press::Step::Up(pos) => {
                 let Some(mut p) = app.canvas.press.take() else { continue };
@@ -1053,7 +1053,7 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 // path came back near where it began (a closed loop, which a window would call
                 // a click).
                 if let Some(mut lasso) = app.canvas.lasso.take()
-                    && (dragged || lasso.points.len() >= 3)
+                    && lasso.live
                     && p.opened_window
                     && {
                         lasso.push(&xf, pos);
@@ -1099,6 +1099,8 @@ pub(crate) struct Lasso {
     first: Option<cadcraft_engine::select::LassoKind>,
     /// The kind the command line last named.
     announced: Option<cadcraft_engine::select::LassoKind>,
+    /// The drag has lasted long enough to be a lasso (it shows and closes the window).
+    live: bool,
 }
 
 /// Screen pixels between the lasso's recorded points.
@@ -1143,17 +1145,25 @@ impl Lasso {
 
 /// The pointer moved to `pos` with the button held: a press that opened a selection window and
 /// left its tolerance drags a lasso, and the command line names its kind.
-fn lasso_move(app: &mut CadApp, xf: &Xf, pos: Pos2) {
+fn lasso_move(app: &mut CadApp, xf: &Xf, pos: Pos2, now: f64) {
     let Some(p) = &app.canvas.press else { return };
     let Some(pw) = app.session.pending_window else {
         app.canvas.lasso = None;
         return;
     };
-    if !p.opened_window || !p.left() {
+    if !p.opened_window || !p.has_left() {
         return;
     }
+    // The path is recorded from the start, but a quick press that slips a little is a click (the
+    // window's first corner), as it is in the reference application: the lasso shows, and
+    // closes the window, only once the drag has lasted.
+    let live = p.dragging(now);
     let lasso = app.canvas.lasso.get_or_insert_with(|| Lasso { points: vec![pw.corner], ..Lasso::default() });
     lasso.push(xf, pos);
+    lasso.live |= live;
+    if !lasso.live {
+        return;
+    }
     let kind = lasso.kind(&app.session);
     if lasso.points.len() >= 2 {
         lasso.first.get_or_insert(kind);
@@ -1167,7 +1177,7 @@ fn lasso_move(app: &mut CadApp, xf: &Xf, pos: Pos2) {
 /// While a lasso is dragged, Space turns it to the next kind (window, crossing, fence) instead
 /// of reaching the command line.
 pub(crate) fn lasso_keys(app: &mut CadApp, ctx: &egui::Context) {
-    let Some(lasso) = app.canvas.lasso.as_mut() else { return };
+    let Some(lasso) = app.canvas.lasso.as_mut().filter(|l| l.live) else { return };
     let pressed = ctx.input_mut(|i| {
         let hit = i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
         // Space also arrives as text, which the command line would take as Enter.
@@ -1759,7 +1769,7 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
     // Each is drawn to the point its closing click selects with: an implied window to the pointer
     // itself, a typed one to the cursor as snaps and the other drawing aids hold it.
     let band_to = if app.session.pending_window.is_some() { raw_world } else { app.canvas.cursor };
-    if let Some(lasso) = app.canvas.lasso.as_ref().filter(|_| app.session.pending_window.is_some()) {
+    if let Some(lasso) = app.canvas.lasso.as_ref().filter(|l| l.live && app.session.pending_window.is_some()) {
         paint_lasso(painter, &app.session, lasso, &xf, &t);
     } else if let Some(c) = band_to
         && let Some((corner, crossing)) = selection_band(&app.session, c)

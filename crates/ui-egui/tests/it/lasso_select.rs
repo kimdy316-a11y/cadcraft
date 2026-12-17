@@ -51,7 +51,7 @@ fn drag(h: &mut Harness<'static, CadApp>, path: &[(f64, f64)], shot: Option<&str
     for &(x, y) in &path[1..] {
         let at = screen(h, x, y);
         h.event(egui::Event::PointerMoved(at));
-        h.run_steps(3);
+        h.run_steps(5);
     }
     if let (Some(name), Some(d)) = (shot, std::env::var_os("CADCRAFT_LASSO_SHOTS").map(std::path::PathBuf::from)) {
         std::fs::create_dir_all(&d).unwrap();
@@ -92,7 +92,7 @@ fn lasso_leftward_crosses_rightward_encloses_and_space_cycles() {
     button(&mut h, first, true);
     for &(x, y) in &leftward[1..] {
         h.event(egui::Event::PointerMoved(screen(&h, x, y)));
-        h.run_steps(3);
+        h.run_steps(5);
     }
     for _ in 0..2 {
         h.event(egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
@@ -122,4 +122,28 @@ fn lasso_click_release_click_still_makes_the_rectangle() {
     button(&mut h, b, true);
     button(&mut h, b, false);
     assert_eq!(selected(&h), 1, "the window rectangle takes the rectangle");
+}
+
+#[test]
+fn lasso_a_quick_press_and_drag_is_a_rectangle() {
+    let mut h = harness(false);
+    // Pressed on empty space, flicked across the rectangle and let go at once: a rectangle from
+    // the press to the release, not a lasso (the drag was far shorter than the drag delay).
+    let a = screen(&h, -10.0, -10.0);
+    let b = screen(&h, 110.0, 90.0);
+    h.event(egui::Event::PointerMoved(a));
+    h.run_steps(1);
+    h.event(egui::Event::PointerButton { pos: a, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    for k in [0.25_f32, 0.5, 0.75, 1.0] {
+        h.event(egui::Event::PointerMoved(a + (b - a) * k));
+    }
+    h.event(egui::Event::PointerButton { pos: b, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run_steps(1);
+    assert!(!h.state().canvas.lasso_active(), "no lasso for a flick");
+    if h.state().session.pending_window.is_some() {
+        // The window waits for its other corner: click it.
+        button(&mut h, b, true);
+        button(&mut h, b, false);
+    }
+    assert_eq!(selected(&h), 1, "the rectangle takes the rectangle");
 }

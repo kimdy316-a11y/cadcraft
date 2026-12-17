@@ -437,6 +437,8 @@ struct ZoomM {
     stage: ZoomStage,
     /// Where the command starts (View > Zoom > Realtime / Dynamic skip the first prompt).
     start: ZoomStart,
+    /// Object with nothing selected: asking for the objects to zoom to.
+    object: Option<super::machines::SelectPhase>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -460,7 +462,7 @@ enum ZoomStage {
 }
 
 /// The prompt of Zoom Realtime; [`Session::realtime_zoom_active`] recognises the mode by it.
-const REALTIME_PROMPT: &str = "Drag up to zoom in or down to zoom out; press Esc or Enter to exit";
+const REALTIME_PROMPT: &str = "Press ESC or ENTER to exit, or right-click to display shortcut menu.";
 
 /// Zoom Dynamic: the view box shown over the drawing extents. A point places the box, the next
 /// one sizes it (its left edge stays), and so on; Enter shows what the box holds.
@@ -535,9 +537,17 @@ impl Interactive for ZoomM {
         }
     }
     fn prompt(&self, s: &Session) -> Prompt {
+        if let Some(sel) = &self.object {
+            return sel.prompt();
+        }
         match self.stage {
             ZoomStage::Main => {}
-            ZoomStage::Realtime => return Prompt::new(REALTIME_PROMPT, Accept { enter: true, ..Accept::default() }),
+            ZoomStage::Realtime => {
+                // Shown as written, with no colon after it.
+                let mut p = Prompt::new(REALTIME_PROMPT, Accept { enter: true, ..Accept::default() });
+                p.raw = true;
+                return p;
+            }
             ZoomStage::Dynamic(b) if b.sizing => {
                 let left = Vec2::new(b.center.x - b.height * b.aspect / 2.0, b.center.y);
                 return Prompt::new("Specify size of view box", Accept::POINT).default("accept").base(left);
@@ -559,6 +569,19 @@ impl Interactive for ZoomM {
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        if let Some(sel) = self.object.as_mut() {
+            return match sel.feed(s, &i)? {
+                super::machines::SelOutcome::More => Ok(Step::Continue),
+                super::machines::SelOutcome::Done(hs) => {
+                    s.set_selection(hs);
+                    let r = zoom(s, &json!({ "mode": "object" }));
+                    s.set_selection(Vec::new());
+                    r?;
+                    Ok(Step::Done)
+                }
+                super::machines::SelOutcome::Empty => Ok(Step::Done),
+            };
+        }
         let bad_factor = || crate::EngineError::Other("Requires a scale factor (n, nX or nXP).".into());
         match (self.stage, &i) {
             (_, Input::Cancel) | (ZoomStage::Main, _) => {}
@@ -626,6 +649,11 @@ impl Interactive for ZoomM {
                     }
                     "Scale" => {
                         self.stage = ZoomStage::Scale;
+                        return Ok(Step::Continue);
+                    }
+                    // Object zooms to what is selected, else asks for the objects.
+                    "Object" if s.selection().is_empty() => {
+                        self.object = Some(super::machines::SelectPhase::default());
                         return Ok(Step::Continue);
                     }
                     "Object" => "object",
@@ -731,7 +759,7 @@ impl Session {
 }
 
 /// The prompt of realtime PAN; [`Session::realtime_pan_active`] recognises the mode by it.
-const REALTIME_PAN_PROMPT: &str = "Drag to pan; press Esc or Enter to exit";
+const REALTIME_PAN_PROMPT: &str = "Press ESC or ENTER to exit, or right-click to display shortcut menu.";
 
 /// PAN: realtime. Dragging with the left button moves the drawing with the cursor until Esc or
 /// Enter; the whole session is one Zoom Previous entry.
@@ -751,7 +779,10 @@ impl Interactive for PanM {
         Ok(Step::Continue)
     }
     fn prompt(&self, _s: &Session) -> Prompt {
-        Prompt::new(REALTIME_PAN_PROMPT, Accept { enter: true, ..Accept::default() })
+        // Shown as written, with no colon after it.
+        let mut p = Prompt::new(REALTIME_PAN_PROMPT, Accept { enter: true, ..Accept::default() });
+        p.raw = true;
+        p
     }
     fn input(&mut self, _s: &mut Session, i: Input) -> Result<Step> {
         match i {

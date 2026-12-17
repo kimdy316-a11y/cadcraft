@@ -126,6 +126,8 @@ pub struct UiState {
     /// existed turns it on, and the desktop app shows it on a first start.
     #[serde(default = "homebar::shown_by_default")]
     pub show_home_bar: bool,
+    /// The Drafting Settings tab to open on next (OSNAP: Object Snap).
+    pub dsettings_tab: Option<u8>,
     /// The Block Authoring Palettes while the Block Editor is open ([`authoring`]); off in a new
     /// `UiState` as the Home bar is, on for a saved workspace from before it and a first start.
     #[serde(default = "homebar::shown_by_default")]
@@ -233,6 +235,7 @@ impl Default for UiState {
             show_palettes: true,
             show_toolbar: true,
             show_home_bar: false,
+            dsettings_tab: None,
             show_authoring: false,
             show_file_tabs: true,
             show_status_bar: true,

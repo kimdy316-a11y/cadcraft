@@ -69,9 +69,15 @@ pub(super) struct SelectThen {
 
 impl SelectThen {
     pub(super) fn new(op: Op) -> Self {
+        // JOIN asks in its own words.
+        let sel = if op == Op::Join {
+            SelectPhase { wording: Some(("Select source object or multiple objects to join at once", "Select objects to join")), ..SelectPhase::default() }
+        } else {
+            SelectPhase::default()
+        };
         SelectThen {
             op,
-            sel: SelectPhase::default(),
+            sel,
             objs: Vec::new(),
             pts: Vec::new(),
             reference: false,
@@ -104,6 +110,11 @@ impl SelectThen {
             }
             Op::Scale => {
                 self.measure(s);
+                Ok(Step::Continue)
+            }
+            Op::Copy => {
+                let mode = if self.copy_single { "Single" } else { "Multiple" };
+                s.echo(format!("Current settings:  Copy mode = {mode}"));
                 Ok(Step::Continue)
             }
             Op::Join => {
@@ -423,18 +434,22 @@ impl SelectThen {
                 let n = require_length(Some(a.dist(p)))?;
                 self.scale_by(s, base, n / r)
             }
+            // Enter takes the new length's default, 1.
+            (false, _, Input::Enter) => self.scale_by(s, base, 1.0 / r),
             (_, _, Input::Enter) => Ok(Step::Done),
             _ => Ok(Step::Continue),
         }
     }
 
     /// The prompt while SCALE Reference collects its lengths.
-    fn scale_reference_prompt(&self) -> Prompt {
+    fn scale_reference_prompt(&self, s: &Session) -> Prompt {
         let base = self.pts.first().copied();
+        // The lengths' defaults are 1 in the drawing's units, as AutoCAD shows them.
+        let one = s.try_doc().map(|d| crate::units::format_distance(1.0, d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or_else(|| "1.0000".into());
         match (self.ref_len, self.ref_points, self.ref_from) {
-            (None, _, None) => Prompt::new("Specify reference length", Accept::POINT_OR_NUMBER).kw(&["Copy"]).default("1"),
+            (None, _, None) => Prompt::new("Specify reference length", Accept::POINT_OR_NUMBER).kw(&["Copy"]).default(one.clone()),
             (None, _, Some(p)) | (Some(_), true, Some(p)) => Prompt::new("Specify second point", Accept::POINT).base(p),
-            (Some(_), false, _) => Prompt::new("Specify new length", Accept::POINT_OR_NUMBER).kw(&["Points", "Copy"]).base_opt(base).distance(),
+            (Some(_), false, _) => Prompt::new("Specify new length", Accept::POINT_OR_NUMBER).kw(&["Points", "Copy"]).default(one.clone()).base_opt(base).distance(),
             (Some(_), true, None) => Prompt::new("Specify first point", Accept::POINT),
         }
     }
@@ -663,7 +678,15 @@ impl Interactive for SelectThen {
         }
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        if self.op == Op::Rotate {
+            let d = s.doc()?;
+            let dir = if d.header.i64("ANGDIR", 0) == 1 { "clockwise" } else { "counterclockwise" };
+            let base = crate::units::format_angle(d.header.f64("ANGBASE", 0.0), d.header.i64("AUNITS", 0), d.header.i64("AUPREC", 0));
+            s.echo(format!("Current positive angle in UCS:  ANGDIR={dir}  ANGBASE={base}"));
+        }
+        let wording = self.sel.wording;
         self.sel = SelectPhase::begin(s);
+        self.sel.wording = wording;
         // Parameters or actions picked in the Block Editor are a selection for MOVE and ERASE.
         if !self.sel.done && matches!(self.op, Op::Move | Op::Erase) && !s.picked_elements().is_empty() {
             // Selected objects come along only where PICKFIRST lets a selection count.
@@ -694,7 +717,7 @@ impl Interactive for SelectThen {
         let k = self.pts.len();
         let base = self.pts.first().copied();
         if self.op == Op::Scale && self.reference {
-            return self.scale_reference_prompt();
+            return self.scale_reference_prompt(s);
         }
         if self.op == Op::Rotate && self.reference {
             return self.rotate_reference_prompt();
@@ -768,7 +791,7 @@ impl Interactive for SelectThen {
                 if self.op == Op::Scale {
                     self.measure(s);
                 }
-                s.echo("Rotating/scaling a copy of the selected objects.");
+                s.echo(if self.op == Op::Scale { "Scaling a copy of the selected objects." } else { "Rotating a copy of the selected objects." });
                 Ok(Step::Continue)
             }
             (Op::Scale | Op::Rotate, 1, Input::Keyword(kw)) if kw == "Reference" => {

@@ -286,6 +286,21 @@ impl Interactive for UndoM {
     fn name(&self) -> &'static str {
         "UNDO"
     }
+    fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        if let Some(st) = s.try_state() {
+            let c = st.undo_ctl.clone();
+            let on = |b: bool| if b { "On" } else { "Off" };
+            let yes = |b: bool| if b { "Yes" } else { "No" };
+            let control = match c.control {
+                Control::All => "All",
+                Control::None => "None",
+                Control::One => "One",
+            };
+            let msg = format!("Current settings: Auto = {}, Control = {control}, Combine = {}, Layer = {}", on(c.auto), yes(c.combine_view), yes(c.combine_layer));
+            s.echo(msg);
+        }
+        Ok(Step::Continue)
+    }
     fn prompt(&self, s: &Session) -> Prompt {
         let control = s.try_state().map(|st| st.undo_ctl.control).unwrap_or_default();
         let ask = if control == Control::None && self.ask == UndoAsk::Main { UndoAsk::Control } else { self.ask };

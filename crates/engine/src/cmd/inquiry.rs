@@ -1253,8 +1253,8 @@ impl Interactive for AreaM {
         let (add, subtract) = self.mode_keywords();
         match (self.pts.len(), self.mode) {
             (0, AreaMode::Single) => Prompt::new("Specify first corner point", Accept::POINT).kw(&["Object", add, subtract]).default("Object"),
-            (0, AreaMode::Add) => Prompt::new("Specify first corner point", Accept::POINT).kw(&["Object", subtract]),
-            (0, AreaMode::Subtract) => Prompt::new("Specify first corner point", Accept::POINT).kw(&["Object", add]),
+            (0, AreaMode::Add) => Prompt::new("Specify first corner point", Accept::POINT).kw(&["Object", subtract, "eXit"]),
+            (0, AreaMode::Subtract) => Prompt::new("Specify first corner point", Accept::POINT).kw(&["Object", add, "eXit"]),
             (1, _) => Prompt::new(next, Accept::POINT).kw(&["Arc", "Length", "Undo"]).base_opt(self.pts.last().copied()),
             _ => Prompt::new(next, Accept::POINT).kw(&["Arc", "Length", "Undo", "Total"]).default("Total").base_opt(self.pts.last().copied()),
         }
@@ -1286,6 +1286,7 @@ impl Interactive for AreaM {
                 "Undo" => self.arcs.undo(&mut self.pts, &mut self.bulges),
                 "Length" => self.length = true,
                 "Total" => return Ok(self.close(s)),
+                "eXit" => return Ok(Step::Done),
                 "CLose" if self.arcs.on => {
                     self.arcs.close(&self.pts, &mut self.bulges)?;
                     return Ok(self.close(s));

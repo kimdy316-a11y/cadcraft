@@ -114,3 +114,17 @@ fn print_opens_the_plot_dialog_but_json_plot_never_does() {
     assert!(app.ui.dialog.is_none());
     assert_eq!(picks.get(), 0);
 }
+
+#[test]
+fn typed_osnap_opens_drafting_settings_on_object_snap_and_f3_still_toggles() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    app.cmdline("OSNAP");
+    assert_eq!(app.ui.dialog.as_deref(), Some("dsettings"));
+    assert_eq!(app.ui.dsettings_tab, Some(2), "the Object Snap tab");
+    // F3 (and the status bar) run it with parameters: a toggle, no dialog.
+    app.ui.dialog = None;
+    let before = app.session.settings.osmode;
+    cadcraft_ui_egui::menus::run_transparent(&mut app, "osnap");
+    assert_ne!(app.session.settings.osmode, before);
+    assert_eq!(app.ui.dialog, None);
+}

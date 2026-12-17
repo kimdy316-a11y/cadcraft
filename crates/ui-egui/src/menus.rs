@@ -654,6 +654,13 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             app.ui.dialog = Some("dsettings".into());
             Ok(Value::Null)
         }
+        // OSNAP typed or from a menu: Drafting Settings on its Object Snap tab; -OSNAP stays on the
+        // command line.
+        "osnap" | "os" | "ddosnap" if params.is_null() => {
+            app.ui.dsettings_tab = Some(2);
+            app.ui.dialog = Some("dsettings".into());
+            Ok(Value::Null)
+        }
         // Typed or from a menu (no parameters): the Hatch and Gradient dialog (HPDLGMODE 1) and the
         // Hatch Edit dialog. -HATCH, -HATCHEDIT and JSON calls keep the command line and the JSON form.
         "hatch" | "h" | "bh" | "gradient" | "gd" if params.is_null() && crate::hatchdlg::dialog_on(app) => {

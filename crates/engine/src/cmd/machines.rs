@@ -14,6 +14,9 @@ pub struct SelectPhase {
     pub removing: bool,
     /// What each selection so far changed, for Undo: (handles, whether they were removed).
     pub history: Vec<(Vec<Handle>, bool)>,
+    /// The command's own wording: before anything is picked, and after (JOIN's "Select source
+    /// object or multiple objects to join at once" then "Select objects to join").
+    pub wording: Option<(&'static str, &'static str)>,
 }
 
 /// Most selection steps Undo remembers.
@@ -45,6 +48,8 @@ impl SelectPhase {
     pub fn prompt(&self) -> Prompt {
         let msg = if self.removing {
             "Remove objects"
+        } else if let Some((first, next)) = self.wording {
+            if self.picked.is_empty() { first } else { next }
         } else if self.single {
             "Select object"
         } else {
@@ -69,6 +74,7 @@ impl SelectPhase {
                     }
                     added
                 };
+                let changed_n = changed.len();
                 if !changed.is_empty() {
                     if self.history.len() >= MAX_SELECT_HISTORY {
                         self.history.remove(0);
@@ -76,7 +82,9 @@ impl SelectPhase {
                     self.history.push((changed, self.removing));
                 }
                 let n = hs.len();
-                if n > 0 {
+                if n > 0 && self.removing {
+                    s.echo(format!("{n} found, {changed_n} removed, {} total", self.picked.len()));
+                } else if n > 0 {
                     s.echo(format!("{n} found, {} total", self.picked.len()));
                 } else {
                     s.echo("0 found");

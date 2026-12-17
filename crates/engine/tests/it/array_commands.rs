@@ -49,7 +49,7 @@ fn array_asks_for_the_type_and_continues_as_that_array() {
     let mut s = Session::new();
     s.execute("circle", &json!({"center": [10, 0], "radius": 1})).unwrap();
     typed(&mut s, &["array", "l", ""]);
-    assert!(prompt(&s).contains("Enter array type or [Rectangular/PAth/POlar] <Rectangular>"), "{}", prompt(&s));
+    assert!(prompt(&s).contains("Enter array type [Rectangular/PAth/POlar] <Rectangular>"), "{}", prompt(&s));
     typed(&mut s, &["po", "0,0", "i", "4", "x"]);
     assert!(s.current_prompt().is_none(), "{}", prompt(&s));
     let c = circle_centers(&s);

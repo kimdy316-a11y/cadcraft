@@ -30,6 +30,8 @@ pub(crate) struct Press {
     origin: Pos2,
     /// When the pointer went outside the press tolerance (seconds).
     left_at: Option<f64>,
+    /// When it first did, kept when it comes back (a lasso may end where it began).
+    first_left: Option<f64>,
     /// The press opened a selection window (set its first corner).
     pub(crate) opened_window: bool,
     /// The press went down on a grip with no command running, with these modifiers: it is a click
@@ -39,12 +41,12 @@ pub(crate) struct Press {
 
 impl Press {
     pub(crate) fn new(origin: Pos2, opened_window: bool) -> Self {
-        Self { origin, left_at: None, opened_window, on_grip: None }
+        Self { origin, left_at: None, first_left: None, opened_window, on_grip: None }
     }
 
     /// A press on a grip with no command running, acted on when the button comes up.
     pub(crate) fn on_grip(origin: Pos2, modifiers: Modifiers) -> Self {
-        Self { origin, left_at: None, opened_window: false, on_grip: Some(modifiers) }
+        Self { origin, left_at: None, first_left: None, opened_window: false, on_grip: Some(modifiers) }
     }
 
     /// For a press on a grip ([`Self::on_grip`]) whose button came up at `pos`: `Some` (where it
@@ -65,14 +67,22 @@ impl Press {
         let tolerance = if self.opened_window { WINDOW_TOLERANCE } else { TOLERANCE };
         if pos.distance(self.origin) > tolerance {
             self.left_at.get_or_insert(now);
+            self.first_left.get_or_insert(now);
         } else if self.opened_window {
             self.left_at = None;
         }
     }
 
-    /// Whether the pointer has left the press tolerance.
-    pub(crate) fn left(&self) -> bool {
-        self.left_at.is_some()
+    /// Whether, at `now`, the button has been held with the pointer outside the press tolerance
+    /// for [`DRAG_DELAY`] since it first left it: a drag, not a click that slipped. A lasso starts
+    /// only then.
+    pub(crate) fn has_left(&self) -> bool {
+        self.first_left.is_some()
+    }
+
+    /// See [`Self::has_left`]; true once the drag has lasted.
+    pub(crate) fn dragging(&self, now: f64) -> bool {
+        self.first_left.is_some_and(|t| now - t >= DRAG_DELAY)
     }
 
     /// Whether the button coming up at `pos` at time `now` ends a drag rather than a click.

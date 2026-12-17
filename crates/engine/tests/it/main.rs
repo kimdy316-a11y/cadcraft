@@ -26,6 +26,7 @@ mod attribute_tools;
 mod attribute_value_baseline;
 mod audit_read_notes;
 mod authoring_samples;
+mod autocad_prompts;
 mod base64_compat;
 mod block_authoring;
 mod block_description;

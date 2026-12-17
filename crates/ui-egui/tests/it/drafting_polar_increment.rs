@@ -12,6 +12,8 @@ fn shown_increment(degrees: f64) -> (String, f64, f64) {
     app.run("setvar", json!({"name": "POLARANG", "value": degrees})).unwrap();
     let stored = app.session.settings.polarang;
     app.ui.dialog = Some("dsettings".into());
+    // The increment is on the Polar Tracking tab.
+    app.ui.dsettings_tab = Some(1);
     let mut h = Harness::builder().with_size(egui::vec2(800.0, 600.0)).build_ui_state(
         |ui, app: &mut CadApp| {
             theme::apply(ui.ctx(), egui::Theme::Dark, false);

@@ -162,7 +162,7 @@ impl Interactive for LinearM {
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         if self.rotating {
-            return Prompt::new("Specify angle of dimension line", Accept::NUMBER);
+            return Prompt::new("Specify angle of dimension line", Accept::NUMBER).default("0");
         }
         if let Some(p) = self.text.prompt() {
             return p;
@@ -188,6 +188,10 @@ impl Interactive for LinearM {
                     return Ok(Step::Continue);
                 };
                 self.rotation = Some(r);
+            }
+            // Enter takes the default, 0.
+            if matches!(i, Input::Enter) {
+                self.rotation = s.angle_settings().direction("0");
             }
             self.rotating = false;
             return Ok(Step::Continue);
@@ -338,11 +342,44 @@ impl Interactive for OrdinateM {
 pub(super) struct ChainM {
     baseline: bool,
     created: Vec<Handle>,
+    /// Asking for the dimension to continue from (none made yet, or Enter / Select).
+    selecting: bool,
+    /// The picked dimension's extension lines are taken the other way round: the one nearer the
+    /// pick is where the chain goes on from (DIMCONTINUE) or measures from (DIMBASELINE).
+    flip: bool,
 }
 
 impl ChainM {
     pub(super) fn new(_s: &Session, baseline: bool) -> Self {
-        ChainM { baseline, created: Vec::new() }
+        ChainM { baseline, created: Vec::new(), selecting: false, flip: false }
+    }
+
+    /// The dimension the chain goes on from, its extension lines as picked.
+    fn base(&self, s: &Session) -> Option<Dimension> {
+        let mut d = last_linear(s)?;
+        if self.flip {
+            std::mem::swap(&mut d.p13, &mut d.p14);
+        }
+        Some(d)
+    }
+
+    /// "Select continued dimension" / "Select base dimension": a linear or aligned dimension at
+    /// `p`, its extension line nearer `p` the one the chain goes on from.
+    fn pick_base(&mut self, s: &mut Session, p: Vec2) -> Result<Step> {
+        let picked = pick_at(s, p).and_then(|h| match &s.doc().ok()?.entity(h)?.kind {
+            EntityKind::Dimension(d) if matches!(d.kind, DimKind::Linear { .. } | DimKind::Aligned) => Some((h, d.p13.xy(), d.p14.xy())),
+            _ => None,
+        });
+        let Some((h, p13, p14)) = picked else {
+            s.echo("Linear, ordinate or angular associative dimension required.");
+            return Ok(Step::Continue);
+        };
+        s.last_dim = Some(h);
+        let near13 = p.dist(p13) < p.dist(p14);
+        // DIMCONTINUE goes on from the second line (p14), DIMBASELINE measures from the first (p13).
+        self.flip = if self.baseline { !near13 } else { near13 };
+        self.selecting = false;
+        Ok(Step::Continue)
     }
 }
 
@@ -351,24 +388,35 @@ impl Interactive for ChainM {
         if self.baseline { "DIMBASELINE" } else { "DIMCONTINUE" }
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
-        if last_linear(s).is_none() {
-            s.echo("No linear dimension to continue. Create one with DIMLINEAR first.");
-            return Ok(Step::Done);
-        }
+        // No dimension made in this session to go on from: ask for one, as AutoCAD does.
+        self.selecting = last_linear(s).is_none();
         Ok(Step::Continue)
     }
     fn prompt(&self, s: &Session) -> Prompt {
+        if self.selecting {
+            let what = if self.baseline { "Select base dimension" } else { "Select continued dimension" };
+            return Prompt::new(what, Accept::POINT);
+        }
         Prompt::new("Specify a second extension line origin", Accept::POINT)
             .kw(&["Select", "Undo"])
             .default("Select")
-            .base_opt(last_linear(s).map(|d| if self.baseline { d.p13.xy() } else { d.p14.xy() }))
+            .base_opt(self.base(s).map(|d| if self.baseline { d.p13.xy() } else { d.p14.xy() }))
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        if self.selecting {
+            return match i {
+                Input::Point(p) => self.pick_base(s, p),
+                Input::Enter | Input::Cancel => Ok(Step::Done),
+                _ => Ok(Step::Continue),
+            };
+        }
         match i {
             Input::Point(p) => {
-                let prev = last_linear(s).ok_or_else(|| EngineError::Other("no linear dimension".into()))?;
+                let prev = self.base(s).ok_or_else(|| EngineError::Other("no linear dimension".into()))?;
                 let k = chained(s, &prev, p, self.baseline);
                 self.created.push(add_dim(s, k)?);
+                // The new dimension is the one the chain goes on from, as drawn.
+                self.flip = false;
                 Ok(Step::Continue)
             }
             Input::Keyword(k) if k == "Undo" => {
@@ -378,11 +426,18 @@ impl Interactive for ChainM {
                 }
                 Ok(Step::Continue)
             }
-            Input::Enter => Ok(Step::Done),
+            // Enter (or Select) asks for another dimension to go on from; Enter there ends.
+            Input::Enter | Input::Keyword(_) => {
+                self.selecting = true;
+                Ok(Step::Continue)
+            }
             _ => Ok(Step::Continue),
         }
     }
     fn preview(&self, s: &Session, c: Vec2) -> Vec<EntityKind> {
-        last_linear(s).map(|d| vec![chained(s, &d, c, self.baseline)]).unwrap_or_default()
+        if self.selecting {
+            return Vec::new();
+        }
+        self.base(s).map(|d| vec![chained(s, &d, c, self.baseline)]).unwrap_or_default()
     }
 }

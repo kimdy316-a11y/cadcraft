@@ -459,6 +459,7 @@ impl Interactive for PeditM {
                 }
                 EntityKind::Line(_) | EntityKind::Arc(_) => {
                     self.h = Some(*h);
+                    s.echo("Object selected is not a polyline");
                     self.phase = PPhase::Convert;
                 }
                 _ => {}
@@ -471,7 +472,7 @@ impl Interactive for PeditM {
             PPhase::MSelect | PPhase::MConvert | PPhase::MMain | PPhase::MWidth | PPhase::MFuzz => self.multi_prompt(),
             PPhase::Select => Prompt::new("Select polyline", Accept::POINT).kw(&["Multiple"]),
             PPhase::Convert => {
-                Prompt::new("Object selected is not a polyline. Do you want to turn it into one?", curves::KW).kw(&["Yes", "No"]).default("Y")
+                Prompt::new("Do you want to turn it into one?", curves::KW).kw(&["Yes", "No"]).default("Y")
             }
             PPhase::Main => {
                 let closed = self.poly(s).is_some_and(|p| p.closed);
@@ -520,7 +521,10 @@ impl Interactive for PeditM {
                             self.original = Some(pl.vertices);
                             self.phase = PPhase::Main;
                         }
-                        EntityKind::Line(_) | EntityKind::Arc(_) => self.phase = PPhase::Convert,
+                        EntityKind::Line(_) | EntityKind::Arc(_) => {
+                            s.echo("Object selected is not a polyline");
+                            self.phase = PPhase::Convert;
+                        }
                         _ => {
                             self.h = None;
                             return Err(other("Object selected is not a polyline."));
