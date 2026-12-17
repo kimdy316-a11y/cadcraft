@@ -53,7 +53,8 @@ fn app() -> CadApp {
 
 /// Open a dialog's plot style table menu.
 fn open_menu(h: &mut Harness<'_, CadApp>) {
-    h.get_by_label("Plot style table").click();
+    // Page Setup names it "Plot style table", the Plot dialog by its box, "... (pen assignments)".
+    h.query_by_label("Plot style table").unwrap_or_else(|| h.get_by_label("Plot style table (pen assignments)")).click();
     h.run_steps(2);
 }
 

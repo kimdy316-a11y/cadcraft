@@ -304,21 +304,30 @@ pub(crate) fn print_pdf(cmd: &str, printer: &str, paper: &str, copies: u64, titl
 const MAX_DEVICES: usize = 1000;
 
 /// The built-in devices: name, output, description.
-const BUILTIN: [(&str, PlotOutput, &str); 3] = [
+const BUILTIN: [(&str, PlotOutput, &str); 4] = [
     ("CADCraft PDF", PlotOutput::Pdf, "Vector PDF"),
     ("CADCraft PNG", PlotOutput::Png, "Raster PNG image"),
     ("CADCraft SVG", PlotOutput::Svg, "Vector SVG image"),
+    (DWG_TO_PDF, PlotOutput::Pdf, "DWG To PDF - PDF ePlot"),
 ];
+
+/// The PDF device AutoCAD drawings name in their page setups, with AutoCAD's papers (standard,
+/// expand and full bleed, both directions).
+pub const DWG_TO_PDF: &str = "DWG To PDF.pc3";
 
 /// A page setup's "no device" name.
 const NO_DEVICE: &str = "None";
 
 fn builtin(name: &str, output: PlotOutput, description: &str) -> PlotterConfig {
-    let papers = cadcraft_render::PAPER_SIZES
-        .iter()
-        .map(|p| DevicePaper { name: p.name.into(), width: p.width_mm, height: p.height_mm, margins: p.margins_mm() })
-        .collect();
-    let default_paper = cadcraft_render::paper_size("A4").map(|p| p.name.to_string()).unwrap_or_default();
+    let (papers, default_paper) = if name == DWG_TO_PDF {
+        (cadcraft_render::dwg_to_pdf_papers(), "ANSI A (11.00 x 8.50 Inches)".to_string())
+    } else {
+        let papers = cadcraft_render::PAPER_SIZES
+            .iter()
+            .map(|p| DevicePaper { name: p.name.into(), width: p.width_mm, height: p.height_mm, margins: p.margins_mm() })
+            .collect();
+        (papers, cadcraft_render::paper_size("A4").map(|p| p.name.to_string()).unwrap_or_default())
+    };
     PlotterConfig {
         name: name.into(),
         description: description.into(),

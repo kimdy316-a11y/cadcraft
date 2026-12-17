@@ -110,6 +110,8 @@ pub struct PdfOptions {
     /// Plot objects with their transparency (PDF alpha). `None` = the page setup's "Plot
     /// transparency" (off for model space).
     pub plot_transparency: Option<bool>,
+    /// "Plot upside-down": each sheet turned half a turn on its page.
+    pub upside_down: bool,
 }
 
 impl Default for PdfOptions {
@@ -135,6 +137,7 @@ impl Default for PdfOptions {
             hyperlinks: true,
             portrait_media: false,
             plot_transparency: None,
+            upside_down: false,
         }
     }
 }
@@ -172,6 +175,7 @@ impl PdfOptions {
             hyperlinks: v.get("hyperlinks").and_then(Value::as_bool).unwrap_or(true),
             portrait_media: v.get("portraitMedia").and_then(Value::as_bool).unwrap_or(false),
             plot_transparency: v.get("plotTransparency").and_then(Value::as_bool),
+            upside_down: v.get("upsideDown").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 }
@@ -500,7 +504,7 @@ fn write_pdf(d: &Drawing, items: &[(Space, PdfOptions)], o: &PdfOptions, text_as
             let doc = writer.document_mut();
             // Groups are added to the document, so they must exist before the page starts.
             groups.add(doc, d, &page.layers);
-            write_page(doc, &page, &groups, &mut fonts, &mut images, o.portrait_media)?;
+            write_page(doc, &page, &groups, &mut fonts, &mut images, (o.portrait_media, o.upside_down))?;
             undashed = undashed.saturating_add(page.list.undashed);
         }
         if items.len() == 1 && !groups.ids.is_empty() {
@@ -802,7 +806,7 @@ fn write_page(
     groups: &Groups,
     fonts: &mut fonts::Fonts,
     images: &mut std::collections::HashMap<(usize, u32, u32), KrillaImage>,
-    portrait_media: bool,
+    (portrait_media, upside_down): (bool, bool),
 ) -> std::result::Result<(), Failure> {
     let (w, h) = (p.media.x as f32, p.media.y as f32);
     let turned = portrait_media && w > h;
@@ -810,7 +814,7 @@ fn write_page(
     let label = PageLabel::new(None, Some(p.label.chars().take(MAX_TEXT).collect()), None);
     let settings = PageSettings::from_wh(pw, ph).ok_or_else(|| IoError::Format("the sheet has no area".into()))?.with_page_label(label);
     let mut page = doc.start_page_with(settings);
-    for (r, url) in p.links.iter().filter(|_| !turned) {
+    for (r, url) in p.links.iter().filter(|_| !turned && !upside_down) {
         let Some(uri) = uri(url) else { continue };
         // Annotation rectangles are given top-down, like the writer's page surface.
         let Some(rect) = Rect::from_ltrb(r.min.x as f32, h - r.max.y as f32, r.max.x as f32, h - r.min.y as f32) else { continue };
@@ -820,7 +824,13 @@ fn write_page(
     let mut surface = page.surface();
     // The surface's y axis points down; flip it so we draw in PDF points (y up). Turned: the
     // sheet's (x, y) lands at (h - y, x) on the page, y up.
-    let to_page = if turned { Transform::from_row(0.0, -1.0, -1.0, 0.0, h, w) } else { Transform::from_row(1.0, 0.0, 0.0, -1.0, 0.0, h) };
+    // Upside-down: the same, turned half a turn on the page.
+    let to_page = match (turned, upside_down) {
+        (true, false) => Transform::from_row(0.0, -1.0, -1.0, 0.0, h, w),
+        (true, true) => Transform::from_row(0.0, 1.0, 1.0, 0.0, 0.0, 0.0),
+        (false, false) => Transform::from_row(1.0, 0.0, 0.0, -1.0, 0.0, h),
+        (false, true) => Transform::from_row(-1.0, 0.0, 0.0, 1.0, w, 0.0),
+    };
     surface.push_transform(&to_page);
     // Clip to the plot area.
     let mut drawn = Ok(());

@@ -212,6 +212,15 @@ pub fn reload() -> Vec<PlotStyleTable> {
         }
         Err(e) => warn.push(e),
     }
+    // AutoCAD's own `.ctb` files (its Plot Styles folders, and any in ours), after our tables:
+    // a table of ours of the same name wins, so an edited copy replaces the original. Only
+    // with a folder on disk: a store kept in memory (the web, tests) holds just its own tables.
+    let on_disk = (st.location)().is_some();
+    for t in if on_disk { ctb_files(&mut warn) } else { Vec::new() } {
+        if !tables.iter().any(|x| x.name.eq_ignore_ascii_case(&t.name)) {
+            tables.push(t);
+        }
+    }
     tables.sort_by_key(|t| t.name.to_lowercase());
     if let Ok(mut w) = WARNINGS.lock() {
         *w = warn;
@@ -222,6 +231,70 @@ pub fn reload() -> Vec<PlotStyleTable> {
     cadcraft_doc::set_plot_style_folder(tables.clone());
     let _ = READ_ONCE.set(());
     tables
+}
+
+/// The `.ctb` files of the folders AutoCAD keeps its plot style tables in, read as tables named
+/// after the file (`AF.CTB`): `CADCRAFT_PLOT_STYLES` (folders separated as in PATH), our own
+/// folder, and every `Plot Styles` folder under `%APPDATA%\Autodesk`.
+#[cfg(not(target_arch = "wasm32"))]
+fn ctb_files(warn: &mut Vec<String>) -> Vec<PlotStyleTable> {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("CADCRAFT_PLOT_STYLES").map(|v| std::env::split_paths(&v).collect()).unwrap_or_default();
+    if let Some(d) = crate::settings_dir::current() {
+        dirs.push(d.join("plotstyles"));
+    }
+    if let Some(app) = std::env::var_os("APPDATA") {
+        plot_style_dirs(&std::path::Path::new(&app).join("Autodesk"), 0, &mut dirs);
+    }
+    ctb_files_in(&dirs, warn)
+}
+
+/// The `.ctb` files in `dirs` (the first file of a name wins).
+#[cfg(not(target_arch = "wasm32"))]
+fn ctb_files_in(dirs: &[std::path::PathBuf], warn: &mut Vec<String>) -> Vec<PlotStyleTable> {
+    let mut out: Vec<PlotStyleTable> = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let mut files: Vec<std::path::PathBuf> =
+            rd.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ctb"))).collect();
+        files.sort();
+        for f in files.into_iter().take(MAX_FILES) {
+            let Some(name) = f.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+            if out.iter().any(|t| t.name.eq_ignore_ascii_case(&name)) || crate::file_access::check_read(&f).is_err() {
+                continue;
+            }
+            match crate::capped_read::read_capped(&f, cadcraft_doc::MAX_TABLE_FILE).map_err(|e| e.to_string()).and_then(|b| cadcraft_doc::table_from_ctb(&name, &b)) {
+                Ok(t) => out.push(t),
+                Err(e) => warn.push(format!("{}: {e}", f.display())),
+            }
+        }
+    }
+    out
+}
+
+#[cfg(target_arch = "wasm32")]
+fn ctb_files(_warn: &mut Vec<String>) -> Vec<PlotStyleTable> {
+    Vec::new()
+}
+
+/// Folders named `Plot Styles` under `dir`, at most five levels down
+/// (`Autodesk\AutoCAD LT 2027\R32\kor\Plot Styles`).
+#[cfg(not(target_arch = "wasm32"))]
+fn plot_style_dirs(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+    if depth > 5 || out.len() > 50 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        if e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case("Plot Styles")) {
+            out.push(p);
+        } else {
+            plot_style_dirs(&p, depth + 1, out);
+        }
+    }
 }
 
 /// Read the folder the first time a session starts; later calls do nothing.
@@ -284,4 +357,46 @@ pub fn delete(name: &str) -> std::result::Result<(), String> {
     let result = (st.delete)(&found);
     reload();
     result
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// A `.ctb` file holding `text` as a stored (uncompressed) zlib stream.
+    fn ctb_file(text: &str) -> Vec<u8> {
+        let data = text.as_bytes();
+        let mut out = b"PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec".to_vec();
+        out.extend_from_slice(&[0; 12]);
+        out.extend_from_slice(&[0x78, 0x01, 0x01]);
+        let len = data.len() as u16;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes());
+        out.extend_from_slice(data);
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in data {
+            a = (a + u32::from(x)) % 65521;
+            b = (b + a) % 65521;
+        }
+        out.extend_from_slice(&((b << 16) | a).to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn autocad_ctb_files_become_tables() {
+        let dir = std::env::temp_dir().join(format!("cadcraft-ctb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = "description=\"pens\nplot_style{\n 6{\n  name=\"Color_7\n  color=-1023410176\n  lineweight=9\n }\n}\n";
+        std::fs::write(dir.join("AF.CTB"), ctb_file(text)).unwrap();
+        std::fs::write(dir.join("broken.ctb"), b"PIAFILEVERSION nothing").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"not a table").unwrap();
+        let mut warn = Vec::new();
+        let tables = ctb_files_in(std::slice::from_ref(&dir), &mut warn);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(tables.len(), 1, "{warn:?}");
+        let t = &tables[0];
+        assert_eq!(t.name, "AF.CTB");
+        assert_eq!(t.by_color(7).and_then(|s| s.lineweight), Some(30), "index 9 of the standard lineweights is 0.30 mm");
+        assert!(warn.iter().any(|w| w.contains("broken.ctb")), "the unreadable file is reported: {warn:?}");
+    }
 }

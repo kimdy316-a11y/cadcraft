@@ -238,24 +238,71 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         }
     };
     let (mut close, mut print) = (false, false);
-    egui::Window::new("Plot Preview").open(open).collapsible(false).resizable(false).show(ctx, |ui| {
-        match &preview.shown {
-            Ok((tex, info)) => {
-                ui.label(info);
-                let size = tex.size_vec2();
-                let k = (760.0 / size.x).min(540.0 / size.y).min(1.0);
-                ui.image((tex.id(), size * k));
+    // Most of the window, as a full-screen preview: a toolbar, then the sheet on a grey ground
+    // (wheel zooms about the pointer, dragging pans).
+    let area = ctx.content_rect().shrink(12.0);
+    let view_id = egui::Id::unique("cc_plot_preview_view");
+    let (mut zoom, mut pan) = ctx.data(|d| d.get_temp::<(f32, egui::Vec2)>(view_id)).unwrap_or((1.0, egui::Vec2::ZERO));
+    egui::Window::new(crate::tl!("Preview"))
+        .open(open)
+        .collapsible(false)
+        .resizable(false)
+        .title_bar(true)
+        .fixed_rect(area)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                print = ui.button(crate::tl!("Plot")).on_hover_text(crate::tl!("Plot with these settings")).clicked();
+                if ui.button(crate::tl!("Zoom In")).clicked() {
+                    zoom = (zoom * 1.25).min(20.0);
+                }
+                if ui.button(crate::tl!("Zoom Out")).clicked() {
+                    zoom = (zoom / 1.25).max(0.2);
+                }
+                if ui.button(crate::tl!("Zoom Original")).clicked() {
+                    (zoom, pan) = (1.0, egui::Vec2::ZERO);
+                }
+                close = ui.button(crate::tl!("Close Preview Window")).clicked();
+                if let Ok((_, info)) = &preview.shown {
+                    ui.separator();
+                    ui.label(info);
+                }
+            });
+            let room = egui::vec2(ui.available_width(), (ui.available_height() - 24.0).max(100.0));
+            let (rect, resp) = ui.allocate_exact_size(room, egui::Sense::click_and_drag());
+            ui.painter().rect_filled(rect, 0.0, egui::Color32::from_gray(128));
+            match &preview.shown {
+                Ok((tex, _)) => {
+                    if resp.dragged() {
+                        pan += resp.drag_delta();
+                    }
+                    if let Some(at) = resp.hover_pos() {
+                        let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+                        if wheel != 0.0 {
+                            let k = (1.0 + wheel * 0.002).clamp(0.5, 2.0);
+                            let new = (zoom * k).clamp(0.2, 20.0);
+                            // Zoom about the pointer.
+                            let c = rect.center() + pan;
+                            pan += (at - c) * (1.0 - new / zoom);
+                            zoom = new;
+                        }
+                    }
+                    let size = tex.size_vec2();
+                    let fit = ((rect.width() - 40.0) / size.x).min((rect.height() - 40.0) / size.y).max(0.01);
+                    let sheet = egui::Rect::from_center_size(rect.center() + pan, size * fit * zoom);
+                    let painter = ui.painter().with_clip_rect(rect);
+                    painter.rect_filled(sheet.translate(egui::vec2(5.0, 5.0)), 0.0, egui::Color32::from_gray(70));
+                    painter.image(tex.id(), sheet, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                }
+                Err(e) => {
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, e, egui::FontId::proportional(14.0), egui::Color32::WHITE);
+                }
             }
-            Err(e) => {
-                ui.label(e);
-            }
-        }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            print = ui.button("Print...").clicked();
-            close = ui.button("Close").clicked();
+            ui.label(crate::tl!("Press ESC or ENTER to exit, or drag to pan and use the wheel to zoom."));
         });
-    });
+    ctx.data_mut(|d| d.insert_temp(view_id, (zoom, pan)));
+    if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+        close = true;
+    }
     if crate::framework::escape_pressed(ctx) {
         close = true;
     }
@@ -267,6 +314,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         ctx.data_mut(|d| {
             d.remove::<Preview>(id);
             d.remove::<FromPlot>(egui::Id::unique(FROM_PLOT));
+            d.remove::<(f32, egui::Vec2)>(egui::Id::unique("cc_plot_preview_view"));
         });
     }
     if from_plot && !*open {

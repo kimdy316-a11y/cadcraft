@@ -78,6 +78,68 @@ pub const PAPER_SIZES: &[PaperSize] = &[
     inch("ARCH E (36.00 x 48.00 Inches)", &["ARCH E"], 36.0, 48.0),
 ];
 
+/// The papers of AutoCAD's "DWG To PDF.pc3" in its order: each sheet in both directions, as
+/// the standard size, the "expand" size (smaller margins) and the "full bleed" size (no
+/// margins). ANSI A–F, ARCH C–E1 (full bleed also A and B), ISO A0–A5 and B0–B5.
+pub fn dwg_to_pdf_papers() -> Vec<cadcraft_doc::DevicePaper> {
+    // (series, size, short side, long side, landscape listed first).
+    const ANSI: [(&str, f64, f64, bool); 6] =
+        [("A", 8.5, 11.0, true), ("B", 11.0, 17.0, false), ("C", 17.0, 22.0, false), ("D", 22.0, 34.0, false), ("E", 34.0, 44.0, false), ("F", 28.0, 40.0, false)];
+    const ARCH: [(&str, f64, f64, bool); 6] =
+        [("A", 9.0, 12.0, true), ("B", 12.0, 18.0, true), ("C", 18.0, 24.0, true), ("D", 24.0, 36.0, false), ("E", 36.0, 48.0, false), ("E1", 30.0, 42.0, false)];
+    const ISO: [(&str, f64, f64); 12] = [
+        ("A0", 841.0, 1189.0),
+        ("A1", 594.0, 841.0),
+        ("A2", 420.0, 594.0),
+        ("A3", 297.0, 420.0),
+        ("A4", 210.0, 297.0),
+        ("A5", 148.0, 210.0),
+        ("B0", 1000.0, 1414.0),
+        ("B1", 707.0, 1000.0),
+        ("B2", 500.0, 707.0),
+        ("B3", 353.0, 500.0),
+        ("B4", 250.0, 353.0),
+        ("B5", 176.0, 250.0),
+    ];
+    let mut out = Vec::new();
+    let mut push = |series: &str, size: &str, (a, b): (f64, f64), inch: bool, margin_mm: f64| {
+        let (unit, mm) = if inch { ("Inches", 25.4) } else { ("MM", 1.0) };
+        out.push(cadcraft_doc::DevicePaper {
+            name: format!("{series} {size} ({a:.2} x {b:.2} {unit})"),
+            width: a * mm,
+            height: b * mm,
+            margins: [margin_mm; 4],
+        });
+    };
+    // Standard: a quarter inch (5 mm on ISO sheets); expand: an eighth (3 mm); full bleed: none.
+    for (series, inch_margin) in [("ANSI", 6.35), ("ANSI expand", 3.175), ("ANSI full bleed", 0.0)] {
+        for (size, s, l, land_first) in ANSI {
+            let dirs = if land_first { [(l, s), (s, l)] } else { [(s, l), (l, s)] };
+            for d in dirs {
+                push(series, size, d, true, inch_margin);
+            }
+        }
+    }
+    for (series, inch_margin, from) in [("ARCH", 6.35, 2), ("ARCH expand", 3.175, 2), ("ARCH full bleed", 0.0, 0)] {
+        for (size, s, l, land_first) in ARCH.iter().skip(from).copied() {
+            // The standard and expand C sheets list portrait first; only full bleed turns A–C.
+            let land_first = land_first && from == 0;
+            let dirs = if land_first { [(l, s), (s, l)] } else { [(s, l), (l, s)] };
+            for d in dirs {
+                push(series, size, d, true, inch_margin);
+            }
+        }
+    }
+    for (series, margin) in [("ISO", 5.0), ("ISO expand", 3.0), ("ISO full bleed", 0.0)] {
+        for (size, s, l) in ISO {
+            for d in [(l, s), (s, l)] {
+                push(series, size, d, false, margin);
+            }
+        }
+    }
+    out
+}
+
 impl PaperSize {
     /// Margins (left, bottom, right, top; mm) of the printable area the built-in plot devices
     /// give this size: 5 mm on ISO sheets, a quarter inch on inch sheets.
@@ -141,7 +203,10 @@ pub fn metric_length_unit(d: &Drawing) -> bool {
 pub fn model_unit_mm(page: &PageSetup) -> f64 {
     match paper_size(&page.paper) {
         Some(p) if p.imperial => 25.4,
-        _ => 1.0,
+        Some(_) => 1.0,
+        // A device's paper ("ARCH full bleed D (24.00 x 36.00 Inches)") says its unit in its name.
+        None if page.paper.to_ascii_lowercase().replace('_', " ").contains(" inches)") => 25.4,
+        None => 1.0,
     }
 }
 
@@ -349,6 +414,7 @@ mod tests {
         assert_eq!(model_unit_mm(&page("ISO A0")), 1.0);
         assert_eq!(model_unit_mm(&page("ANSI A")), 25.4);
         assert_eq!(model_unit_mm(&page("ARCH D")), 25.4);
+        assert_eq!(model_unit_mm(&page("ARCH full bleed D (24.00 x 36.00 Inches)")), 25.4, "a device paper names its unit");
         assert_eq!(model_unit_mm(&page("User (300.00 x 400.00 MM)")), 1.0);
         assert_eq!(model_unit_mm(&page("nope")), 1.0, "an unknown paper is a user millimetre size");
         assert_eq!(model_unit_mm(&PageSetup::default()), 25.4, "the default page is ANSI A");

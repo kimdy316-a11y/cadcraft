@@ -53,6 +53,7 @@ mod offset_clicks;
 mod options_dialog;
 mod options_right_click;
 mod page_setup_paper_units;
+mod plot_like_autocad;
 mod parameters_rename;
 mod pdf_import_dialog;
 mod pickdrag;

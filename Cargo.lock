@@ -836,6 +836,7 @@ dependencies = [
  "cadcraft-color",
  "cadcraft-geom",
  "craft-dxf",
+ "miniz_oxide 0.9.1",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
