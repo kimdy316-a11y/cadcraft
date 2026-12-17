@@ -14,6 +14,8 @@ fn harness() -> Harness<'static, CadApp> {
 
 fn harness_from_prefs(prefs: &str, render: bool) -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::default(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.load_prefs(prefs);
     app.ui.start_tab = false;
     app.ui.in_window_menu = false;
@@ -61,6 +63,8 @@ fn restarting_restores_calculator_data_and_ui_edits_are_saved_when_hidden() {
     h.state_mut().run("ui.toggle.quickcalc", Value::Null).unwrap();
     h.run_steps(5);
     let mut restarted = CadApp::new(Session::default(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    restarted.ui.show_toolsets = true;
     restarted.load_prefs(&h.state().prefs_json());
     let prefs: Value = serde_json::from_str(&restarted.prefs_json()).unwrap();
     assert_eq!(prefs["quickcalc"]["history"], json!([]));
@@ -140,6 +144,8 @@ fn window_menu_toggle_preserves_calculator_history_and_command_line_input() {
 fn toggle_restores_floating_or_docked_location_without_hiding_other_panels() {
     for floating in [false, true] {
         let mut app = CadApp::new(Session::default(), Services::default());
+        // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+        app.ui.show_toolsets = true;
         app.run("ui.panel.quickcalc", Value::Null).unwrap();
         let params = if floating {
             json!({"operation":"float", "panel":"quickCalc", "rect":[80,120,360,480]})
@@ -161,6 +167,8 @@ fn toggle_restores_floating_or_docked_location_without_hiding_other_panels() {
 #[test]
 fn explicit_opens_still_reveal_and_calculations_do_not_open_the_palette() {
     let mut app = CadApp::new(Session::default(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     let value = app.run("cal", json!({"expr":"2+3"})).unwrap();
     assert_eq!(value["value"], 5.0);
     assert!(app.cmdline(r#"quickcalc {"expr":"2+3"}"#).is_none());

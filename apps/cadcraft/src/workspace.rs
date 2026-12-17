@@ -82,6 +82,10 @@ fn read(path: &Path) -> Result<Option<UiState>, String> {
     };
     let current = version.and_then(|version| version.as_u64()).is_some_and(|version| version >= u64::from(cadcraft_ui_egui::docking::LAYOUT_VERSION));
     let mut ui: UiState = serde_json::from_value(fields).map_err(|error| format!("{}: invalid workspace: {error}", path.display()))?;
+    // Layouts from before version 3 had Tool Sets docked on the left; they start without them now.
+    if !current {
+        ui.show_toolsets = false;
+    }
     if let Some(docking) = docking.filter(|_| current)
         && let Ok(docking) = serde_json::from_value::<cadcraft_ui_egui::docking::Workspace>(docking)
         && cadcraft_ui_egui::docking::validate(&docking).is_ok()

@@ -238,6 +238,10 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
         EntityKind::Face3d(f) => set_xy(f.corners.get_mut(index)?, to),
         EntityKind::PolyfaceMesh(m) => set_xy(m.vertices.get_mut(index)?, to),
         EntityKind::Region(_) => return Some(translated(kind, delta)),
+        EntityKind::Viewport(v) if index == 4 => {
+            let c = v.center.xy() + delta;
+            set_xy(&mut v.center, c);
+        }
         EntityKind::Viewport(v) => {
             let opposite = *grips.get((index + 2) % 4)?;
             let w = (to.x - opposite.x).abs();

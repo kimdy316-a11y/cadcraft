@@ -199,6 +199,9 @@ pub struct CanvasState {
     pub(crate) dyn_hot: Option<(Handle, i32, cadcraft_engine::doc::dynblock::GripPart)>,
     pub(crate) dyn_menu: Option<(Handle, cadcraft_engine::doc::dynblock::DynGrip)>,
     pub(crate) dyn_menu_fresh: bool,
+    /// The viewport whose scale grip list is open, and whether it opened this frame.
+    pub(crate) vp_menu: Option<Handle>,
+    pub(crate) vp_menu_fresh: bool,
     /// This pass's Esc closed the selection cycling list or a list grip's choices. Both close
     /// before the command line reads the key, so it can't see them open (#3830).
     pub(crate) esc_used: bool,
@@ -1040,6 +1043,8 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                         if let Some(t) = blockedit::target(app, ui.ctx(), &xf, Some(at)) {
                             // The Block Editor's parameters and actions, and their grips, before objects.
                             blockedit::click(app, t, m.shift);
+                        } else if let Some(v) = crate::vpgrip::at(app, &xf, Some(at)) {
+                            crate::vpgrip::click(app, v);
                         } else if let Some(g) = crate::dyngrips::at(app, &xf, Some(at)) {
                             crate::dyngrips::click(app, g);
                         } else if let Some(g) = grip_at(app, &xf, Some(at)) {
@@ -1383,6 +1388,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         } else if let Some(t) = blockedit::target(app, ui.ctx(), &xf, hover_pos) {
             // The Block Editor's parameters and actions, and their grips, before objects.
             blockedit::click(app, t, mods.shift);
+        } else if let Some(v) = crate::vpgrip::at(app, &xf, hover_pos) {
+            crate::vpgrip::click(app, v);
         } else if let Some(g) = crate::dyngrips::at(app, &xf, hover_pos) {
             crate::dyngrips::click(app, g);
         } else if let Some(g) = grip_at(app, &xf, hover_pos) {
@@ -1418,6 +1425,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     }
     crate::dyngrips::menu(app, ui.ctx(), &xf);
+    crate::vpgrip::menu(app, ui.ctx(), &xf);
     blockedit::rename_dialog(app, ui.ctx());
     if idle && !app.canvas.snap_menu && app.canvas.action_menu.is_some() {
         blockedit::action_menu(app, &resp);
@@ -1523,7 +1531,7 @@ fn press_takes(app: &mut CadApp, xf: &Xf, ctx: &egui::Context, pos: Pos2) -> boo
     if app.session.prompting() {
         return true;
     }
-    crate::dyngrips::at(app, xf, Some(pos)).is_none() && grip_at(app, xf, Some(pos)).is_none() && blockedit::target(app, ctx, xf, Some(pos)).is_none()
+    crate::vpgrip::at(app, xf, Some(pos)).is_none() && crate::dyngrips::at(app, xf, Some(pos)).is_none() && grip_at(app, xf, Some(pos)).is_none() && blockedit::target(app, ctx, xf, Some(pos)).is_none()
 }
 
 /// Act on a press at `pos`: at a prompt the point goes in (snapped as the cursor would be there);

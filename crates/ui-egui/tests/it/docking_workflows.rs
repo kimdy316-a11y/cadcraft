@@ -14,8 +14,11 @@ fn harness(state: Option<UiState>, width: f32, scale: f32) -> Harness<'static, C
     app.run("circle", json!({"center":[100,70],"radius":26})).unwrap();
     app.run("line", json!({"points":[[30,30],[170,110]]})).unwrap();
     app.run("view.set", json!({"center":[100,70],"height":220})).unwrap();
-    if let Some(state) = state {
-        app.ui = state;
+    match state {
+        Some(state) => app.ui = state,
+        // Tool Sets start off; these workflows run with them shown (Window > Tool Sets), in
+        // the left dock.
+        None => app.ui.show_toolsets = true,
     }
     app.ui.in_window_menu = false;
     app.integrated_titlebar = true;
@@ -86,30 +89,41 @@ fn frames(layout: &Layout<Panel>) -> Vec<Vec<Panel>> {
 }
 
 #[test]
-fn default_layout_is_tool_sets_left_and_the_palettes_right_in_dock_columns() {
-    use cadcraft_ui_egui::docking::{PALETTES_WIDTH, TOOL_SETS_WIDTH, default_workspace, validate};
+fn default_layout_is_the_palettes_right_in_a_dock_column_and_no_tool_sets() {
+    use cadcraft_ui_egui::docking::{PALETTES_WIDTH, default_workspace, validate};
     let workspace = default_workspace();
     validate(&workspace).unwrap();
     let layout = workspace.layout();
     assert!(workspace.hidden().is_empty() && layout.floating.is_empty());
     assert_eq!(frames(layout), [[Panel::Canvas]]);
-    let start = columns(layout, DockEdge::Start);
     let end = columns(layout, DockEdge::End);
-    assert_eq!(dock_panels(layout, DockEdge::Start), [[[Panel::ToolSets]]]);
+    assert!(!layout.contains(&Panel::ToolSets), "Tool Sets start off");
+    assert!(dock_panels(layout, DockEdge::Start).concat().concat().is_empty());
     assert_eq!(dock_panels(layout, DockEdge::End), [vec![vec![Panel::Layers], vec![Panel::Properties]]]);
-    assert_eq!((start[0].width, end[0].width), (Some(TOOL_SETS_WIDTH), Some(PALETTES_WIDTH)));
-    assert!(start.iter().chain(&end).all(|column| !column.iconic));
-    assert!(start.iter().chain(&end).flat_map(|column| &column.groups).all(|group| group.height.is_none() && !group.minimized));
+    assert_eq!(end[0].width, Some(PALETTES_WIDTH));
+    assert!(end.iter().all(|column| !column.iconic));
+    assert!(end.iter().flat_map(|column| &column.groups).all(|group| group.height.is_none() && !group.minimized));
     assert!(!layout.contains(&Panel::QuickCalc) && !layout.contains(&Panel::ExternalRefs));
 
-    // Drawn: Tool Sets left of the drawing, Layers above Properties right of it, Layers at its
-    // own height and Properties taking the rest of the column.
-    let h = harness(None, 1280.0, 1.0);
+    // Drawn: the drawing from the window's left side, Layers above Properties right of it,
+    // Layers at its own height and Properties taking the rest of the column.
+    let mut app = CadApp::new(Session::default(), Services::default());
+    app.ui.in_window_menu = false;
+    app.integrated_titlebar = true;
+    let mut h = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1280.0, 760.0)).build_ui_state(
+        |ui, app: &mut CadApp| {
+            app.logic(&ui.ctx().clone());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(5);
     let drawing = h.state().canvas.rect.expect("the drawing view is drawn");
-    let tools = tab(&h, "Tool Sets");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Tab, "Tool Sets").is_none());
+    assert!(h.query_by_label("Expand Tool Sets").is_none(), "no strip is left for them on the left either");
+    assert!(drawing.left() < 40.0, "the drawing starts at the window's left side: {drawing:?}");
     let layers = tab(&h, "Layers");
     let properties = tab(&h, "Properties");
-    assert!(tools.right() <= drawing.left() + 1.0, "{tools:?} {drawing:?}");
     assert!(layers.left() >= drawing.right() - 1.0 && properties.left() >= drawing.right() - 1.0, "{layers:?} {properties:?} {drawing:?}");
     // Layers keeps most of its own height above Properties.
     assert!(properties.top() - layers.bottom() > 200.0, "{layers:?} {properties:?}");
@@ -318,12 +332,9 @@ fn window_menu_reopens_closed_and_new_palettes_in_their_dock_groups() {
         dock_panels(h.state().ui.docking.layout(), DockEdge::End),
         [vec![vec![Panel::Layers], vec![Panel::Properties], vec![Panel::ExternalRefs]]]
     );
-    // Tool Sets with no recorded place and no left dock makes one at its width.
-    let mut workspace = cadcraft_ui_egui::docking::default_workspace();
-    workspace.apply(Action::close(Panel::ToolSets), false, cadcraft_ui_egui::docking::permissions).unwrap();
-    // Nothing records where Tool Sets was.
-    let workspace = cadcraft_ui_egui::docking::Workspace::from_parts(workspace.layout().clone(), Vec::new(), workspace.floated().to_vec());
-    h.state_mut().ui.docking = workspace;
+    // Tool Sets with no recorded place and no left dock makes one at its width (the default
+    // layout records none).
+    h.state_mut().ui.docking = cadcraft_ui_egui::docking::default_workspace();
     h.state_mut().ui.show_toolsets = false;
     menus::activate(h.state_mut(), "ui.toggle.toolsets");
     h.run_steps(3);
@@ -426,16 +437,17 @@ fn reset_typed_in_canvas_preserves_authoritative_workspace_replacement() {
 }
 
 #[test]
-fn collapsed_tool_sets_leave_a_visible_control_that_expands_them() {
+fn collapsed_tool_sets_come_back_from_the_window_menu() {
     let mut h = harness(None, 1280.0, 1.0);
     h.get_by_label("Collapse Tool Sets").click();
     h.run_steps(4);
     assert!(!h.state().ui.show_toolsets);
     assert!(h.query_by_role_and_label(egui::accesskit::Role::Tab, "Tool Sets").is_none());
-    h.get_by_label("Expand Tool Sets").click();
+    // Nothing is left on the left side: Window > Tool Sets brings them back.
+    assert!(h.query_by_label("Expand Tool Sets").is_none());
+    menus::activate(h.state_mut(), "ui.toggle.toolsets");
     h.run_steps(4);
     assert!(h.state().ui.show_toolsets);
-    assert!(h.query_by_label("Expand Tool Sets").is_none());
     h.get_by_role_and_label(egui::accesskit::Role::Tab, "Tool Sets").click();
     h.run_steps(3);
     h.get_by_label("Line").click();
@@ -469,6 +481,7 @@ fn palettes_dock_only_in_the_left_and_right_columns() {
     // The left window edge, where Tool Sets docks: the drop leaves the drawing the only frame and Tool Sets in its
     // column. Whether the palette becomes a new outer column there is the dock's own edge-drop rule.
     h.state_mut().run("ui.dock.reset", json!({})).unwrap();
+    h.state_mut().run("ui.toggle.toolsets", json!({"on": true})).unwrap();
     h.run_steps(3);
     let from = tab(&h, "Layers").center();
     drag(&mut h, from, egui::pos2(3.0, drawing.center().y));

@@ -8,6 +8,8 @@ use egui_kittest::kittest::Queryable;
 
 fn app() -> CadApp {
     let mut app = CadApp::new(Session::default(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.run("ui.sample", serde_json::json!({})).unwrap();
     app
 }

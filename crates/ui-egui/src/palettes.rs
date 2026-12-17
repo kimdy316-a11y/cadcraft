@@ -12,6 +12,7 @@ use crate::theme::Tokens;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod elements;
+mod viewport_props;
 #[cfg(test)]
 mod layer_menu_tests;
 /// The hatch pattern picker.
@@ -325,21 +326,6 @@ pub(crate) fn swatch(p: &egui::Painter, r: Rect, c: Color) {
     let rgb = c.resolve(Color::Index(7), Color::Index(7));
     p.rect_filled(r, 1.0, Color32::from_rgb(rgb.0, rgb.1, rgb.2));
     p.rect_stroke(r, 1.0, Stroke::new(1.0, Color32::from_gray(30)), egui::StrokeKind::Inside);
-}
-
-/// The strip collapsed Tool Sets leave on the left edge, like a collapsed palette title bar:
-/// without it the only way back was Window > Tool Sets (#1095). The whole strip expands them.
-pub fn toolsets_strip(app: &mut CadApp, ui: &mut egui::Ui) {
-    let t = Tokens::get();
-    egui::Panel::left("cc_toolsets_strip").exact_size(22.0).resizable(false).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
-        let r = ui.max_rect();
-        let resp = ui.interact(r, ui.scope_id().with("ts_expand"), Sense::click());
-        icons::paint(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.top() + 14.0), vec2(14.0, 14.0)), Icon::ChevronRight, false);
-        icons::describe_control(ui, &resp, "Expand Tool Sets", None, false);
-        if resp.on_hover_text(crate::tl!("Tool Sets")).clicked() {
-            let _ = app.run("ui.toggle.toolsets", json!({"on": true}));
-        }
-    });
 }
 
 /// Right palette panel (Layers/Blocks/Properties icon strip and collapse control) containing the Layers and Properties sections.
@@ -1208,6 +1194,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut set: Option<Value> = None;
     let mut custom_set: Option<Value> = None;
     let mut att_set: Option<Value> = None;
+    let mut vp_set: Option<Value> = None;
     // A Properties attribute field whose pending text was discarded after a change or removal.
     let mut att_stale = false;
     let group = |ui: &mut egui::Ui, title: &str| {
@@ -1414,6 +1401,11 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 });
                 num(ui, "Scale", "scale", real(hh.scale), &mut set, &mut bad, ids);
                 num(ui, "Angle", "angle", real(hh.angle.to_degrees()), &mut set, &mut bad, ids);
+            }
+            EntityKind::Viewport(v) => {
+                let metric = cadcraft_render::paper::paper_unit_mm(d) == 1.0;
+                let rows = viewport_props::Rows { handle: e.handle.hex(), len: &len, metric, group: &group };
+                vp_set = viewport_props::rows(ui, v, &rows, &mut bad);
             }
             EntityKind::Insert(i) => {
                 // A dynamic block reference shows its dynamic block's name, not its anonymous
@@ -1727,6 +1719,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     if let Some(p) = att_set {
         let _ = app.run("attedit", p);
     }
+    crate::vpscale::apply(app, vp_set);
 }
 
 #[cfg(test)]

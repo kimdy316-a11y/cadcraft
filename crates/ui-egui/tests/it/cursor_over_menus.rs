@@ -14,6 +14,8 @@ use serde_json::json;
 /// have laid out before the test hovers anything.
 fn harness() -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::new(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.ui.in_window_menu = true;
     let mut harness =
         Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1280.0, 760.0)).build_ui_state(
@@ -129,6 +131,8 @@ fn cycle_harness() -> Harness<'static, CadApp> {
     session.execute("setvar", &json!({ "name": "SELECTIONCYCLING", "value": 2 })).unwrap();
     session.set_selection(Vec::new());
     let mut app = CadApp::new(session, Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.ui.in_window_menu = true;
     app.canvas.zoom_pending = true;
     let mut harness =

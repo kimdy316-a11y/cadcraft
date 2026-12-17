@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{p1?, p2?, layout?}")
             .interactive(|s| Ok(super::view::model_vports(s, Some(4)).unwrap_or_else(|| Box::new(MviewM::new(4, false))))),
         CommandSpec::new("viewport.set", "Viewport Properties", run_viewport_set).params(
-            "{handle? (default: selected viewports), scale?: paper units per model unit | \"1:50\", viewHeight?, center?: [x,y], locked?, freeze?: [layer], thaw?: [layer], colors?: {layer: color | null}}",
+            "{handle? (default: selected viewports), scale?: paper units per model unit | \"1:50\", viewHeight?, center?: [x,y], fit?: true (scale to fit the model extents), on?, paperCenter?: [x,y], width?, height? (the viewport on the sheet), locked?, freeze?: [layer], thaw?: [layer], colors?: {layer: color | null}}",
         ),
         CommandSpec::new("vplayer", "Viewport Layer Freeze", run_viewport_set)
             .params("{handle?, freeze?: [layer], thaw?: [layer], colors?: {layer: color (\"red\" | 1..255 | \"r,g,b\") | null to clear}} (typed: option prompts)")
@@ -745,6 +745,19 @@ fn run_viewport_set(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
     };
     let locked = p.get("locked").and_then(Value::as_bool);
+    let fit = p.get("fit").and_then(Value::as_bool).unwrap_or(false);
+    let on = p.get("on").and_then(Value::as_bool);
+    let paper_center = match p.get("paperCenter") {
+        Some(v) => Some(point_value(v).ok_or_else(|| bad(cmd, "`paperCenter` must be [x, y]"))?),
+        None => None,
+    };
+    let size = |key: &str| -> Result<Option<f64>> {
+        match p.get(key) {
+            Some(v) => Ok(Some(v.as_f64().filter(|x| x.is_finite() && *x > 0.0).ok_or_else(|| bad(cmd, format!("`{key}` must be positive")))?)),
+            None => Ok(None),
+        }
+    };
+    let (width, height) = (size("width")?, size("height")?);
     let freeze = layer_list(p, "freeze");
     let thaw = layer_list(p, "thaw");
     // Per-viewport layer colours: {layer: colour} (null clears the override).
@@ -769,7 +782,7 @@ fn run_viewport_set(s: &mut Session, p: &Value) -> Result<Value> {
             colors.push((layer.clone(), col));
         }
     }
-    let changes_view = scale.is_some() || view_height.is_some() || center.is_some();
+    let changes_view = scale.is_some() || view_height.is_some() || center.is_some() || fit;
     let mut out = Vec::new();
     for h in hs {
         let Some(EntityKind::Viewport(cur)) = s.doc()?.entity(h).map(|e| e.kind.clone()) else { continue };
@@ -788,6 +801,29 @@ fn run_viewport_set(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(c) = center {
             v.view_center = c;
+        }
+        if let Some(c) = paper_center {
+            v.center.x = c.x;
+            v.center.y = c.y;
+        }
+        if let Some(w) = width {
+            v.width = w;
+        }
+        if let Some(h) = height {
+            // The model keeps its scale when the window grows or shrinks.
+            let sc = if v.view_height > 0.0 { v.height / v.view_height } else { 0.0 };
+            v.height = h;
+            if sc > 0.0 {
+                v.view_height = h / sc;
+            }
+        }
+        if fit {
+            let (c, vh) = fit_view(s.doc()?, v.width, v.height);
+            v.view_center = c;
+            v.view_height = vh;
+        }
+        if let Some(o) = on {
+            v.on = o;
         }
         if let Some(l) = locked {
             v.locked = l;

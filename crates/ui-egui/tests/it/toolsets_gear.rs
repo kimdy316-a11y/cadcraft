@@ -16,6 +16,8 @@ const HIDDEN_CMD: &str = "revcloud";
 
 fn harness() -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::default(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.ui.in_window_menu = false;
     app.integrated_titlebar = true;
     let mut harness =

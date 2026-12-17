@@ -10,6 +10,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 
 fn harness() -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::default(), Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.ui.in_window_menu = false;
     app.integrated_titlebar = true;
     // Tall enough that the Parametric category, last in Drafting, is on screen.

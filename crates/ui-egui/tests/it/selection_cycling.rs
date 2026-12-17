@@ -20,6 +20,8 @@ fn harness(selectioncycling: i64) -> (Harness<'static, CadApp>, Vec<Handle>) {
     session.set_selection(Vec::new());
     let hs: Vec<Handle> = session.doc().unwrap().model.iter().map(|e| e.handle).collect();
     let mut app = CadApp::new(session, Services::default());
+    // Tool Sets are off by default (Window > Tool Sets shows them), as in the drafting program.
+    app.ui.show_toolsets = true;
     app.canvas.zoom_pending = true;
     let mut h = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1600.0, 1000.0)).build_ui_state(
         |ui, app: &mut CadApp| {

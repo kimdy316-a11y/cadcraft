@@ -680,7 +680,10 @@ impl EntityKind {
             EntityKind::Viewport(v) => {
                 let c = v.center.xy();
                 let h = Vec2::new(v.width / 2.0, v.height / 2.0);
-                Bounds2::new(c - h, c + h).corners().to_vec()
+                // The corners, then the centre, which moves the viewport on the sheet.
+                let mut g = Bounds2::new(c - h, c + h).corners().to_vec();
+                g.push(c);
+                g
             }
             EntityKind::Image(i) => vec![i.insert.xy()],
             EntityKind::Wipeout(w) => w.vertices().to_vec(),

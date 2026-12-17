@@ -84,6 +84,7 @@ pub mod title_bar;
 pub mod updates_ui;
 pub mod viewcube;
 pub mod vpscale;
+mod vpgrip;
 pub mod authoring;
 pub mod blockdlg;
 pub mod bclose_dialog;
@@ -231,7 +232,7 @@ impl Default for UiState {
             docking: docking::default_workspace(),
 
             interface_language: i18n::Preference::default(),
-            show_toolsets: true,
+            show_toolsets: false,
             show_palettes: true,
             show_toolbar: true,
             show_home_bar: false,
@@ -1420,9 +1421,6 @@ impl CadApp {
         if has_doc && self.ui.show_authoring {
             authoring::show(self, ui);
         }
-        if has_doc && !self.ui.show_toolsets {
-            palettes::toolsets_strip(self, ui);
-        }
         self.canvas.esc_used = false;
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
             if has_doc {
@@ -1971,7 +1969,7 @@ mod tests {
         a.run("options", json!({ "reset": true })).unwrap();
         assert!(a.ui.show_toolbar, "the tool bar is still hidden");
         assert!(a.ui.show_palettes, "the palettes are still hidden");
-        assert!(a.ui.show_toolsets);
+        assert!(!a.ui.show_toolsets, "Tool Sets stay closed, as they start");
         assert_eq!(a.ui.in_window_menu, !cfg!(target_os = "macos"), "the menu bar did not come back");
     }
 

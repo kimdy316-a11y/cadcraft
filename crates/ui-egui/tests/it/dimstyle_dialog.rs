@@ -37,7 +37,7 @@ fn harness(setup: impl FnOnce(&mut CadApp), render: bool) -> Harness<'static, Ca
     let mut app = CadApp::new(Session::new(), Services::default());
     setup(&mut app);
     app.ui.dialog = Some("dimstyle".into());
-    let builder = Harness::builder().with_size(vec2(1000.0, 640.0));
+    let builder = Harness::builder().with_size(vec2(1300.0, 780.0));
     let builder = if render { builder.wgpu() } else { builder };
     let mut h = builder.build_ui_state(
         move |ui, app: &mut CadApp| {
@@ -53,9 +53,12 @@ fn harness(setup: impl FnOnce(&mut CadApp), render: bool) -> Harness<'static, Ca
     h
 }
 
-/// Clicks the button (or list entry or tab) `label`.
+/// Clicks the button (or list entry or tab) `label`: the enabled one, since the manager stays
+/// under the window its buttons open, with its own buttons off.
 fn click(h: &mut Harness<'static, CadApp>, label: &str) {
-    h.get(by().label(label).role(egui::accesskit::Role::Button)).click();
+    let mut all: Vec<_> = h.get_all(by().label(label).role(egui::accesskit::Role::Button)).filter(|n| !n.accesskit_node().is_disabled()).collect();
+    assert_eq!(all.len(), 1, "one enabled {label}");
+    all.remove(0).click();
     h.run_steps(3);
 }
 
@@ -102,7 +105,7 @@ fn modify_keeps_closed_filled_per_end_arrowheads() {
     });
     click(&mut h, "Modify...");
     click(&mut h, "Symbols and Arrows");
-    for label in ["Arrow 1", "Arrow 2"] {
+    for label in ["First:", "Second:"] {
         h.get(by().label(label).role(egui::accesskit::Role::ComboBox)).click();
         h.run_steps(3);
         click(&mut h, "Closed filled");
@@ -115,7 +118,7 @@ fn modify_keeps_closed_filled_per_end_arrowheads() {
 
     click(&mut h, "Modify...");
     click(&mut h, "Symbols and Arrows");
-    for label in ["Arrow 1", "Arrow 2"] {
+    for label in ["First:", "Second:"] {
         h.get(by().label(label).role(egui::accesskit::Role::ComboBox).value("Closed filled"));
     }
 }
@@ -253,18 +256,21 @@ fn set_current_compare_and_delete() {
     click(&mut h, "Temp");
     click(&mut h, "Set Current");
     assert_eq!(h.state().session.doc().unwrap().header.str("DIMSTYLE", ""), "Temp");
-    // Neither the current style nor Standard can be deleted.
-    assert!(!enabled(&h, "Delete"));
-    click(&mut h, "Standard");
-    assert!(!enabled(&h, "Delete"));
+    // Neither the current style nor Standard can be deleted (their shortcut menus' Delete is off).
+    for name in ["Temp", "Standard"] {
+        right_click(&mut h, name);
+        assert!(!enabled(&h, "Delete"), "{name}");
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+    }
     click(&mut h, "Temp");
     click(&mut h, "Compare...");
-    h.get_by_label("All properties of Temp");
+    h.get_by_label("All properties for dimension style \"Temp\":");
     click(&mut h, "Close");
     // The current style can't be deleted; another unused one can.
     h.state_mut().run("dimstyle.current", json!({ "name": "Standard" })).unwrap();
     h.run_steps(3);
-    click(&mut h, "Temp");
+    right_click(&mut h, "Temp");
     click(&mut h, "Delete");
     assert!(h.state().session.doc().unwrap().dim_style("Temp").is_none());
 }

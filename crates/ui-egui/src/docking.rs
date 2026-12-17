@@ -89,7 +89,7 @@ pub type Workspace = craft_behavior::dock::Workspace<Panel>;
 
 /// The panel layout's shape version, saved beside it. Layouts saved without it, or with an
 /// older one, are the split frames from before the dock columns and give way to the default.
-pub const LAYOUT_VERSION: u32 = 2;
+pub const LAYOUT_VERSION: u32 = 3;
 
 /// Width of the left dock's Tool Sets column.
 pub const TOOL_SETS_WIDTH: f32 = 220.0;
@@ -103,19 +103,15 @@ fn dock(side: DockEdge, width: f32, groups: &[Panel]) -> Node<Panel> {
     Node::dock(side, vec![Column::new(groups).with_width(width)])
 }
 
-/// Tool Sets in the left dock, the drawing, and Layers above Properties in the right dock.
+/// The drawing, and Layers above Properties in the right dock. No Tool Sets: the ribbon holds the drafting
+/// tools, as in AutoCAD (Window > Tool Sets still opens the palette).
 pub fn default_workspace() -> Workspace {
     Workspace::new(Layout::new(
         Some(Node::split(
             Axis::X,
-            SplitSize::FixedFirst(TOOL_SETS_WIDTH),
-            dock(DockEdge::Start, TOOL_SETS_WIDTH, &[Panel::ToolSets]),
-            Node::split(
-                Axis::X,
-                SplitSize::FixedSecond(PALETTES_WIDTH),
-                tabs(Panel::Canvas),
-                dock(DockEdge::End, PALETTES_WIDTH, &[Panel::Layers, Panel::Properties]),
-            ),
+            SplitSize::FixedSecond(PALETTES_WIDTH),
+            tabs(Panel::Canvas),
+            dock(DockEdge::End, PALETTES_WIDTH, &[Panel::Layers, Panel::Properties]),
         )),
         Vec::new(),
     ))
@@ -476,6 +472,9 @@ pub struct LiveDock {
     specs: Tracked<DockSpecs>,
     /// A panel opened from a menu or command, whose floating window comes to the front on the next frame.
     raise: Option<Panel>,
+    /// The floating windows' rects last frame, by window id: a window whose rect changed has just been moved
+    /// ([`magnet`]).
+    float_rects: Vec<(u64, Rect)>,
 }
 
 impl LiveDock {
@@ -572,6 +571,7 @@ impl Glyph for PanelGlyph {
 /// Bodies may dispatch commands, so the canonical workspace is published before drawing while the shown `Arc` stays
 /// unchanged.
 pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
+    let area_rect = ui.max_rect();
     let mut workspace = app.ui.docking.clone();
     if let Err(error) = validate(&workspace).and_then(|()| sync(&mut workspace, app)) {
         app.set_status(format!("Panel layout could not be restored: {error}"));
@@ -643,6 +643,48 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
         if let Err(error) = apply_reported(app, action) {
             app.set_status(format!("Panel move was not applied: {error}"));
         }
+    }
+    magnet(app, ui.ctx(), area_rect);
+}
+
+/// How close (points) a floating palette's side must come to the window's side to dock there.
+const MAGNET: f32 = 14.0;
+
+/// AutoCAD's docking: a floating palette let go with its side at (or past) the window's left or right side docks
+/// there, beside any palettes docked on that side; holding Ctrl while letting go keeps it floating. Docked
+/// palettes come out by dragging their title.
+fn magnet(app: &mut crate::CadApp, ctx: &egui::Context, area: Rect) {
+    let layout = app.ui.docking.layout().clone();
+    let now: Vec<(u64, Rect)> = layout.floating.iter().filter(|f| f.native.is_none()).map(|f| (f.id, f.rect)).collect();
+    let before = std::mem::replace(&mut app.dock.float_rects, now.clone());
+    let (held, ctrl) = ctx.input(|i| (i.pointer.any_down(), i.modifiers.ctrl || i.modifiers.mac_cmd));
+    if held || ctrl {
+        // Still dragging (or kept floating): judge it when it is let go.
+        app.dock.float_rects = before.into_iter().filter(|(id, _)| now.iter().any(|(n, _)| n == id)).collect();
+        return;
+    }
+    for f in layout.floating.iter().filter(|f| f.native.is_none()) {
+        let moved = before.iter().find(|(id, _)| *id == f.id).is_some_and(|(_, r)| *r != f.rect);
+        if !moved {
+            continue;
+        }
+        let side = if f.rect.left() <= area.left() + MAGNET {
+            DockEdge::Start
+        } else if f.rect.right() >= area.right() - MAGNET {
+            DockEdge::End
+        } else {
+            continue;
+        };
+        let Some(lead) = f.column.groups.first().and_then(|g| g.panels.first()).copied() else { continue };
+        let to = match dock_groups(&layout, side).first().and_then(|column| column.last()).and_then(|group| group.first()) {
+            Some(anchor) => Target::at(*anchor, DockPlacement::group(true, None)),
+            None => Target::new_dock(side),
+        };
+        if let Err(error) = apply_reported(app, Action::move_window(lead, to)) {
+            app.set_status(format!("Panel move was not applied: {error}"));
+        }
+        app.dock.float_rects.retain(|(id, _)| *id != f.id);
+        return;
     }
 }
 
