@@ -66,6 +66,7 @@ mod properties_units;
 mod quickcalc_toggle;
 mod rapid_clicks;
 mod realtime_nav_release;
+mod rubber_band_dashed;
 mod save_changed_on_disk;
 mod selection_cycling;
 mod shared_controls;

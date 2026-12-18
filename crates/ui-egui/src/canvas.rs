@@ -1576,6 +1576,27 @@ fn press_at(app: &mut CadApp, xf: &Xf, ctx: &egui::Context, pos: Pos2, mods: egu
 /// crossing whichever way the cursor goes, and `BOX` crosses when the cursor is left of the first
 /// corner, as [`cadcraft_engine::select::SelectMode::select_in`] selects. `None` while no
 /// rectangle has its first corner.
+/// Whether the command `id` moves, copies, turns, scales or mirrors objects from a base point.
+fn moves_objects(id: Option<&str>) -> bool {
+    matches!(id, Some("move" | "copy" | "rotate" | "scale" | "mirror" | "stretch" | "mocoro" | "align" | "pasteclip" | "copybase"))
+}
+
+/// The ends of `e` (base end first) when it is a command's rubber band: a line from the prompt's
+/// base point.
+fn rubber_band(e: &cadcraft_doc::Entity, base: Option<Vec2>) -> Option<(Vec2, Vec2)> {
+    let base = base?;
+    let cadcraft_doc::EntityKind::Line(l) = &e.kind else { return None };
+    let (a, b) = (l.a.xy(), l.b.xy());
+    let near = |p: Vec2| (p - base).len() <= 1e-9 * (1.0 + base.len());
+    if near(a) {
+        Some((a, b))
+    } else if near(b) {
+        Some((b, a))
+    } else {
+        None
+    }
+}
+
 fn selection_band(session: &cadcraft_engine::Session, c: Vec2) -> Option<(Vec2, bool)> {
     use cadcraft_engine::select::SelectKind;
     if let Some(pw) = session.pending_window {
@@ -1750,8 +1771,15 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             let serial = app.session.clipboard_source.as_ref().map_or(0, |c| c.serial);
             let transparency = app.session.settings.transparency_display;
             draw_drag_gpu(&mut app.canvas, painter, &xf, &st.doc, &drag, (&app.session.clipboard, serial), bg, transparency);
-            let list = rebuilt_preview(&st.doc, extra.iter(), scale);
+            // The base-to-cursor line is the rubber band: dashed, as drafters know it, so it
+            // is not taken for an object being drawn.
+            let base = app.session.current_prompt().and_then(|p| p.base);
+            let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) = extra.iter().partition(|e| rubber_band(e, base).is_some());
+            let list = rebuilt_preview(&st.doc, objects, scale);
             draw_list(painter, &xf, &list, bg, false);
+            for (a, b) in bands.into_iter().filter_map(|e| rubber_band(e, base)) {
+                painter.extend(dashed_path(painter.clip_rect(), &[xf.to_screen(a), xf.to_screen(b)], 0.0, Stroke::new(1.0, t.rubber_band), 6.0, 4.0));
+            }
         }
     } else if let (Some(c), true) = (cursor, app.session.prompting()) {
         let ents = app.session.preview(c);
@@ -1762,8 +1790,16 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             if let Some(mesh) = area_preview_fill(app.session.active_command_id(), &ents, &xf, &mut app.canvas.area_preview_cache) {
                 painter.add(Shape::mesh(mesh));
             }
-            let list = rebuilt_preview(&st.doc, ents.iter(), scale);
+            // A command that moves, copies, turns or scales objects draws its base-to-cursor
+            // line as the dashed rubber band; a drawing command's line from its last point is
+            // the object being drawn and stays solid.
+            let base = app.session.current_prompt().and_then(|p| p.base).filter(|_| moves_objects(app.session.active_command_id()));
+            let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) = ents.iter().partition(|e| rubber_band(e, base).is_some());
+            let list = rebuilt_preview(&st.doc, objects, scale);
             draw_list(painter, &xf, &list, bg, false);
+            for (a, b) in bands.into_iter().filter_map(|e| rubber_band(e, base)) {
+                painter.extend(dashed_path(painter.clip_rect(), &[xf.to_screen(a), xf.to_screen(b)], 0.0, Stroke::new(1.0, t.rubber_band), 6.0, 4.0));
+            }
         }
     }
     // After the reLative option of SCALE, grip SCALE or MOCORO's Scale, the factor prompt marks the
