@@ -8,7 +8,7 @@ use std::sync::Arc;
 use cadcraft_engine::doc::{Drawing, Handle};
 use cadcraft_engine::properties::{Description, Kind, Row, VARIES};
 use cadcraft_engine::units::AngleSettings;
-use egui::{Sense, pos2, vec2};
+use egui::Sense;
 use serde_json::{Value, json};
 
 use super::visual_rows::{self, Sample};
@@ -36,10 +36,7 @@ pub(super) fn described(ui: &egui::Ui, app: &CadApp, sel: &[Handle]) -> Option<A
 
 /// A group header, as the palette draws General and Geometry.
 fn group(ui: &mut egui::Ui, title: &str) {
-    let t = Tokens::get();
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), 2.0, t.chrome_dark);
-    ui.painter().text(pos2(r.left() + 12.0, r.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(title), crate::theme::small(), t.text_dim);
+    super::grid::group(ui, title);
 }
 
 /// An edit the palette makes: the `properties.set` call and the row it came from.
@@ -156,25 +153,12 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
     let t = Tokens::get();
     let key = row.key;
     let mut picked: Option<Value> = None;
-    ui.horizontal(|ui| {
-        // The label: in the accent color where a dimension overrides its style, with a menu
-        // that goes back to the style's value.
-        let color = if row.overridden { t.accent } else { t.text_dim };
-        let label = on_off(key).map_or(row.label, |(l, _)| l);
-        let mut job = egui::text::LayoutJob::simple(crate::i18n::t(label).to_string(), crate::theme::body(), color, 106.0);
-        job.halign = egui::Align::RIGHT;
-        let galley = ui.painter().layout_job(job);
-        let sense = if row.overridden { Sense::click() } else { Sense::hover() };
-        let (lr, resp) = ui.allocate_exact_size(vec2(118.0, galley.size().y.max(22.0)), sense);
-        ui.painter().galley(pos2(lr.right() - 6.0, lr.center().y - galley.size().y / 2.0), galley, color);
-        if row.overridden {
-            resp.on_hover_text(crate::tl!("Overrides the dimension style. Right-click to use the style's value.")).context_menu(|ui| {
-                if ui.button(crate::tl!("Use the style's value")).clicked() {
-                    *edit = Some(Edit { params: json!({ "handles": ids, "clear": [key] }), label: row.label });
-                    ui.close();
-                }
-            });
-        }
+    // The label: in the accent color where a dimension overrides its style, with a menu that
+    // goes back to the style's value.
+    let color = if row.overridden { t.accent } else { t.text };
+    let label = on_off(key).map_or(row.label, |(l, _)| l);
+    let sense = if row.overridden { Sense::click() } else { Sense::hover() };
+    let resp = super::grid::row(ui, crate::i18n::t(label), color, sense, |ui| {
         let shown = shown(row);
         if !row.editable {
             let tip = note(row, text_style).unwrap_or_else(|| crate::tl!("Read-only").to_string());
@@ -250,6 +234,14 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
             }
         }
     });
+    if let Some(resp) = resp.filter(|_| row.overridden) {
+        resp.on_hover_text(crate::tl!("Overrides the dimension style. Right-click to use the style's value.")).context_menu(|ui| {
+            if ui.button(crate::tl!("Use the style's value")).clicked() {
+                *edit = Some(Edit { params: json!({ "handles": ids, "clear": [key] }), label: row.label });
+                ui.close();
+            }
+        });
+    }
     if let Some(v) = picked.filter(|v| row.varies || *v != row.value) {
         *edit = Some(Edit { params: json!({ "handles": ids, key: v }), label: row.label });
     }

@@ -62,6 +62,7 @@ mod plot_like_autocad;
 mod parameters_rename;
 mod pdf_import_dialog;
 mod pickdrag;
+mod polyline_properties_look;
 mod press_first_clicks;
 mod properties_described;
 mod properties_units;

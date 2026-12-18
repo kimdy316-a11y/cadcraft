@@ -1750,6 +1750,7 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
         crate::parametric::dismiss_inline(app, ui.ctx());
     }
     draw_selection_grips(app, painter, &xf, rect, hover_pos, t);
+    current_vertex_mark(app, painter, &xf);
     // Do not retain AREA validation across separate commands. The exact
     // coordinates in the cache key also cover Undo and changed selections.
     if app.session.active_command_id() != Some("area") {
@@ -1874,3 +1875,19 @@ mod images;
 mod rebuild;
 /// The Edit Reference bar while a reference is edited in place (REFEDIT).
 mod refedit;
+
+/// The X on the polyline vertex the Properties palette's Current Vertex shows, while that
+/// polyline is the one object selected.
+fn current_vertex_mark(app: &CadApp, painter: &egui::Painter, xf: &Xf) {
+    let Some((h, i)) = painter.ctx().data(|d| d.get_temp::<(Handle, usize)>(crate::palettes::object_rows::current_vertex_id())) else { return };
+    if app.session.selection() != [h] {
+        return;
+    }
+    let Some(cadcraft_doc::EntityKind::LwPolyline(p)) = app.session.doc().ok().and_then(|d| d.entity(h)).map(|e| e.kind.clone()) else { return };
+    let Some(v) = p.vertices.get(i) else { return };
+    let c = xf.to_screen(v.p);
+    let s = 7.0;
+    let stroke = egui::Stroke::new(1.5, Tokens::get().text);
+    painter.line_segment([c + egui::vec2(-s, -s), c + egui::vec2(s, s)], stroke);
+    painter.line_segment([c + egui::vec2(-s, s), c + egui::vec2(s, -s)], stroke);
+}

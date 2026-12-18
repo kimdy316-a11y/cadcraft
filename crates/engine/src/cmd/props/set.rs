@@ -402,16 +402,7 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 EntityKind::MText(t) => mtext(t, &c, &mut used),
                 EntityKind::MLeader(m) => mleader(m, &c, &mut used),
-                EntityKind::LwPolyline(pl) => {
-                    if let Some(x) = c.num("width").filter(|x| *x >= 0.0) {
-                        pl.const_width = x;
-                        used.insert("width");
-                    }
-                    if let Some(closed) = p.get("closed").and_then(Value::as_bool) {
-                        pl.closed = closed;
-                        used.insert("closed");
-                    }
-                }
+                EntityKind::LwPolyline(pl) => lwpolyline(pl, &c, &mut used),
                 EntityKind::Insert(i) => insert(i, &c, &mut used),
                 EntityKind::Dimension(dm) => dimension(dm, &c, h, &mut used),
                 EntityKind::Hatch(ha) => hatch(ha, &c, &mut used),
@@ -428,6 +419,87 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|o| o.keys().map(String::as_str).filter(|k| !matches!(*k, "handles" | "handle") && !used.contains(k)).collect())
         .unwrap_or_default();
     Ok(left_out.result(hs.len(), &ignored))
+}
+
+/// A polyline's global width, closed flag, elevation, linetype generation (`plinegen`) and one
+/// vertex (`vertex`: its 0-based `index` with any of `x`, `y`, `startWidth`, `endWidth`), as
+/// AutoCAD's Properties change them.
+fn lwpolyline<'c>(pl: &mut cadcraft_doc::LwPolyline, c: &'c Call<'_>, used: &mut Used<'c>) {
+    if let Some(x) = c.num("width").filter(|x| *x >= 0.0) {
+        pl.const_width = x;
+        for v in &mut pl.vertices {
+            v.start_width = x;
+            v.end_width = x;
+        }
+        used.insert("width");
+    }
+    if let Some(closed) = c.p.get("closed").and_then(Value::as_bool) {
+        pl.closed = closed;
+        used.insert("closed");
+    }
+    if let Some(z) = c.num("elevation") {
+        pl.elevation = z;
+        used.insert("elevation");
+    }
+    if let Some(g) = c.p.get("plinegen").and_then(Value::as_bool) {
+        pl.plinegen = g;
+        used.insert("plinegen");
+    }
+    let Some(v) = c.p.get("vertex") else { return };
+    let Some(vx) = v.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).and_then(|i| pl.vertices.get_mut(i)) else { return };
+    let num = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+    if let Some(x) = num("x") {
+        vx.p.x = x;
+    }
+    if let Some(y) = num("y") {
+        vx.p.y = y;
+    }
+    if let Some(w) = num("startWidth").filter(|w| *w >= 0.0) {
+        vx.start_width = w;
+    }
+    if let Some(w) = num("endWidth").filter(|w| *w >= 0.0) {
+        vx.end_width = w;
+    }
+    used.insert("vertex");
+}
+
+/// A block reference's position (`position`: x, y and an optional z; the attributes move with it)
+/// and its scale along each axis (`scaleX`, `scaleY`, `scaleZ`), as AutoCAD's Properties change them.
+fn insert_place<'c>(i: &mut Insert, c: &'c Call<'_>, used: &mut Used<'c>) {
+    if let Some(p) = c.p.get("position").and_then(Value::as_array) {
+        let num = |k: usize| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+        if let (Some(x), Some(y)) = (num(0), num(1)) {
+            let d = cadcraft_geom::Vec2::new(x, y) - i.insert.xy();
+            i.insert.x = x;
+            i.insert.y = y;
+            if let Some(z) = num(2) {
+                i.insert.z = z;
+            }
+            let m = cadcraft_geom::Mat3::translate(d);
+            for a in &mut i.attribs {
+                let mut k = EntityKind::Text(a.text.clone());
+                k.transform(&m);
+                if let EntityKind::Text(t) = k {
+                    a.text = t;
+                }
+                if let Some(ml) = &mut a.multiline {
+                    ml.mtext.insert.x += d.x;
+                    ml.mtext.insert.y += d.y;
+                }
+            }
+            used.insert("position");
+        }
+    }
+    for (key, axis) in [("scaleX", 0), ("scaleY", 1), ("scaleZ", 2)] {
+        if let Some(v) = c.num(key).filter(|v| *v != 0.0) {
+            match axis {
+                0 => i.scale.x = v,
+                1 => i.scale.y = v,
+                _ => i.scale.z = v,
+            }
+            used.insert(key);
+        }
+    }
 }
 
 /// A multileader's text: its contents (#1081) and height.
@@ -788,7 +860,8 @@ fn mtext_spacing(t: &mut MText, c: &Call<'_>, used: &mut Used<'_>) {
     }
 }
 
-fn insert(i: &mut Insert, c: &Call<'_>, used: &mut Used<'_>) {
+fn insert<'c>(i: &mut Insert, c: &'c Call<'_>, used: &mut Used<'c>) {
+    insert_place(i, c, used);
     if let Some(x) = c.num("rotation") {
         let turn = x.to_radians() - i.rotation;
         i.rotation = x.to_radians();
@@ -910,6 +983,44 @@ fn hatch(ha: &mut Hatch, c: &Call<'_>, used: &mut Used<'_>) {
     if let Some(x) = c.num("angle") {
         ha.angle = x.to_radians();
         used.insert("angle");
+    }
+    hatch_more(ha, c, used);
+}
+
+/// A hatch's origin, associativity, island detection style (Normal, Outer, Ignore) and
+/// background colour (`"None"` or a colour), as AutoCAD's Properties change them.
+fn hatch_more(ha: &mut Hatch, c: &Call<'_>, used: &mut Used<'_>) {
+    if let Some(o) = c.p.get("origin").and_then(Value::as_array) {
+        let num = |i: usize| o.get(i).and_then(Value::as_f64).filter(|v| v.is_finite());
+        if let (Some(x), Some(y)) = (num(0), num(1)) {
+            ha.origin = cadcraft_geom::Vec2::new(x, y);
+            used.insert("origin");
+        }
+    }
+    if let Some(a) = c.p.get("associative").and_then(Value::as_bool) {
+        ha.associative = a;
+        used.insert("associative");
+    }
+    if let Some(style) = str_param(c.p, "islandStyle") {
+        let code = match style.to_ascii_lowercase().as_str() {
+            "normal" => Some(0),
+            "outer" => Some(1),
+            "ignore" => Some(2),
+            _ => None,
+        };
+        if let Some(code) = code {
+            ha.style = code;
+            used.insert("islandStyle");
+        }
+    }
+    if let Some(b) = str_param(c.p, "background") {
+        if b.eq_ignore_ascii_case("none") {
+            ha.background = None;
+            used.insert("background");
+        } else if let Some(color) = Color::parse(b) {
+            ha.background = Some(color);
+            used.insert("background");
+        }
     }
 }
 

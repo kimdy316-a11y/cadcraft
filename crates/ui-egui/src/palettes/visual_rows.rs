@@ -173,10 +173,13 @@ pub(super) fn choice(
     current_pattern: Option<&[f64]>,
 ) -> Option<Value> {
     let t = Tokens::get();
-    let w = ui.available_width() - 10.0;
+    let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
+    // Flat in its cell, as AutoCAD's values are; the box and its arrow show under the pointer.
     let hovered = resp.hovered() || resp.has_focus();
-    ui.painter().rect_filled(rect, 2.0, if hovered { t.control_hover } else { t.control });
+    if hovered {
+        ui.painter().rect_filled(rect, 0.0, t.control);
+    }
     let sample_w = match sample {
         Sample::Arrow => 26.0,
         Sample::Plain => -4.0,
@@ -186,12 +189,14 @@ pub(super) fn choice(
     paint(ui.painter(), sr, sample, current.0, current_pattern, t.text);
     ui.painter().text(pos2(sr.right() + 6.0, rect.center().y), egui::Align2::LEFT_CENTER, current.1, crate::theme::body(), t.text);
     // The drop-down's arrow, as the other value boxes show it.
-    let c = pos2(rect.right() - 9.0, rect.center().y);
-    ui.painter().add(Shape::convex_polygon(
-        vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 2.5)],
-        t.text_dim,
-        Stroke::NONE,
-    ));
+    if hovered {
+        let c = pos2(rect.right() - 9.0, rect.center().y);
+        ui.painter().add(Shape::convex_polygon(
+            vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 2.5)],
+            t.text_dim,
+            Stroke::NONE,
+        ));
+    }
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, current.1));
     let mut out = None;
     egui::Popup::from_toggle_button_response(&resp).id(id).width(w.max(180.0)).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(

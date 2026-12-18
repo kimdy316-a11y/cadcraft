@@ -12,9 +12,11 @@ use crate::theme::Tokens;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod elements;
+mod grid;
 #[cfg(test)]
 mod layer_menu_tests;
 mod mleader_props;
+pub(crate) mod object_rows;
 /// The hatch pattern picker.
 pub mod patterns;
 /// The QuickCalc palette.
@@ -576,34 +578,38 @@ fn prop_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
 /// A Properties row labelled with the drawing's own text (an attribute tag), shown as it is: a
 /// name that happens to match an interface string must not be translated.
 fn data_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let t = Tokens::get();
-    ui.horizontal(|ui| {
-        let mut job = egui::text::LayoutJob::simple(label.to_string(), crate::theme::body(), t.text_dim, 106.0);
-        job.halign = egui::Align::RIGHT;
-        let galley = ui.painter().layout_job(job);
-        let (lr, label_response) = ui.allocate_exact_size(vec2(118.0, galley.size().y.max(22.0)), Sense::hover());
-        label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), label));
-        ui.painter().galley(pos2(lr.right() - 6.0, lr.center().y - galley.size().y / 2.0), galley, t.text_dim);
-        ui.label_inputs_by(label_response.id, add);
-    });
+    grid::row(ui, label, Tokens::get().text, Sense::hover(), add);
 }
 
+/// The object types drop-down over the grid: a box with the type and its arrow, as AutoCAD has it.
+fn type_box(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
+    let t = Tokens::get();
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+    ui.painter().rect_filled(rect, 2.0, if resp.hovered() { t.control_hover } else { t.control });
+    ui.painter().text(pos2(rect.left() + 6.0, rect.center().y), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(13.5), if enabled { t.text } else { t.text_faint });
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), vec2(12.0, 12.0)), Icon::ChevronDown, false);
+    resp
+}
+
+/// A value as AutoCAD's cells show it: plain text (greyed when it can't be changed), with the
+/// drop-down arrow at the cell's end while the pointer is on a list.
 fn value_box(ui: &mut egui::Ui, text: &str, combo: bool, enabled: bool) -> egui::Response {
     let t = Tokens::get();
-    let w = ui.available_width() - 10.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
-    ui.painter().rect_filled(rect, 2.0, if enabled { t.control } else { t.panel });
-    if !enabled {
-        ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, t.control), egui::StrokeKind::Inside);
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, grid::ROW_H - 4.0), Sense::click());
+    let hot = enabled && combo && (resp.hovered() || resp.has_focus());
+    if hot {
+        ui.painter().rect_filled(rect, 0.0, t.control);
     }
     ui.painter().text(
-        pos2(rect.left() + 6.0, rect.center().y),
+        pos2(rect.left() + 4.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         text,
-        crate::theme::body(),
+        egui::FontId::proportional(13.5),
         if enabled { t.text } else { t.text_faint },
     );
-    if combo {
+    if hot {
         icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.right() - 10.0, rect.center().y), vec2(11.0, 11.0)), Icon::ChevronDown, false);
     }
     resp
@@ -612,7 +618,7 @@ fn value_box(ui: &mut egui::Ui, text: &str, combo: bool, enabled: bool) -> egui:
 /// An editable numeric/text field that commits on Enter or focus loss.
 fn edit_field(ui: &mut egui::Ui, id: egui::Id, value: String) -> Option<String> {
     let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.clone());
-    let w = ui.available_width() - 10.0;
+    let w = ui.available_width();
     let te = id.with("te");
     let resp = ui.add_sized([w, 20.0], egui::TextEdit::singleline(&mut buf).id(te).font(crate::theme::body()));
     let mut out = None;
@@ -853,7 +859,7 @@ fn properties_header(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
         let w = (ui.available_width() - 80.0).max(60.0);
-        let resp = ui.allocate_ui(vec2(w, 20.0), |ui| value_box(ui, &header, true, count > 0)).inner;
+        let resp = ui.allocate_ui(vec2(w, 22.0), |ui| type_box(ui, &header, count > 0)).inner;
         if count > 0 {
             // Narrow the selection to one object type.
             egui::Popup::from_toggle_button_response(&resp).width(w - 10.0).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
@@ -1000,8 +1006,9 @@ fn plot_style_table_row(
 
 /// Properties palette: the selection's common properties, or the current defaults when nothing is selected; formats lengths per drawing units and dispatches setter commands.
 pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
-    let t = Tokens::get();
     properties_header(app, ui);
+    grid::begin(ui);
+    ui.spacing_mut().item_spacing.y = 0.0;
     // A parameter or action picked in the Block Editor (nothing else selected): its properties.
     if elements::show(app, ui) {
         return;
@@ -1207,11 +1214,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut vp_set: Option<Value> = None;
     // A Properties attribute field whose pending text was discarded after a change or removal.
     let mut att_stale = false;
-    let group = |ui: &mut egui::Ui, title: &str| {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-        ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), 2.0, t.chrome_dark);
-        ui.painter().text(pos2(r.left() + 12.0, r.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(title), crate::theme::small(), t.text_dim);
-    };
+    let group = |ui: &mut egui::Ui, title: &str| grid::group(ui, title);
     group(ui, "General");
     prop_row(ui, "Color", |ui| {
         let width = (ui.available_width() - 10.0).max(0.0);
@@ -1239,39 +1242,54 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             });
         });
     });
+    // Linetype and Lineweight list their choices with a sample of each line, as AutoCAD does.
     prop_row(ui, "Linetype", |ui| {
-        ui.menu_button(if ["ByLayer", "ByBlock", "*VARIES*"].contains(&linetype.as_str()) { crate::i18n::t(&linetype) } else { &linetype }, |ui| {
-            for l in std::iter::once("ByLayer".to_string())
-                .chain(std::iter::once("ByBlock".to_string()))
-                .chain(linetypes.iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())).cloned())
-            {
-                if ui.button(if ["ByLayer", "ByBlock"].contains(&l.as_str()) { crate::i18n::t(&l) } else { &l }).clicked() {
-                    set = Some(json!({ "handles": ids, "linetype": l }));
-                    ui.close();
-                }
-            }
-        });
+        let shown = |l: &str| if ["ByLayer", "ByBlock", "*VARIES*"].contains(&l) { crate::i18n::t(l).to_string() } else { l.to_string() };
+        let pattern = |n: &str| d.linetype(n).map(|l| l.pattern.iter().map(|e| e.length).collect::<Vec<f64>>());
+        let items: Vec<(Value, String, Option<Vec<f64>>)> = ["ByLayer", "ByBlock"]
+            .map(String::from)
+            .into_iter()
+            .chain(linetypes.iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())).cloned())
+            .map(|l| (json!(l), shown(&l), pattern(&l)))
+            .collect();
+        let cur = pattern(&linetype);
+        let id = egui::Id::unique(("properties_linetype", ids));
+        if let Some(Value::String(l)) = visual_rows::choice(ui, id, visual_rows::Sample::Linetype, (&json!(linetype), &shown(&linetype)), &items, cur.as_deref()) {
+            set = Some(json!({ "handles": ids, "linetype": l }));
+        }
     });
+    let insert_only = memo.get("all inserts", || sel.iter().filter_map(|h| d.entity(*h)).all(|e| matches!(e.kind, EntityKind::Insert(_))));
     prop_row(ui, "Linetype scale", |ui| {
-        if let Some(f) = number(edit_field(ui, ui.scope_id().with(("lts", ids)), lts.clone()), &mut bad) {
+        // A block reference's own linetype scale is not changed here, as AutoCAD greys it.
+        if insert_only {
+            read_only(ui, &lts);
+        } else if let Some(f) = number(edit_field(ui, ui.scope_id().with(("lts", ids)), lts.clone()), &mut bad) {
             set = Some(json!({ "handles": ids, "ltscale": f }));
         }
     });
+    // A colour-dependent drawing (PSTYLEMODE 1) plots by colour: ByColor, greyed.
+    let color_dependent = d.header.i64("PSTYLEMODE", 1) != 0;
+    let plot_style = same("plot style", &|e| {
+        if color_dependent || e.common.plot_style.is_empty() { "ByColor".to_string() } else { e.common.plot_style.clone() }
+    });
+    prop_row(ui, "Plot style", |ui| read_only(ui, &plot_style));
     prop_row(ui, "Lineweight", |ui| {
-        ui.menu_button(crate::i18n::t(&lw), |ui| {
-            for n in ["ByLayer", "ByBlock", "Default"] {
-                if ui.button(crate::i18n::t(n)).clicked() {
-                    set = Some(json!({ "handles": ids, "lineweight": n }));
-                    ui.close();
-                }
-            }
-            for v in cadcraft_doc::Lineweight::STANDARD {
-                if ui.button(format!("{:.2} mm", f64::from(v) / 100.0)).clicked() {
-                    set = Some(json!({ "handles": ids, "lineweight": f64::from(v) / 100.0 }));
-                    ui.close();
-                }
-            }
-        });
+        // Weights in hundredths of a millimetre; ByLayer -1, ByBlock -2, Default -3.
+        let mut items: Vec<(Value, String, Option<Vec<f64>>)> =
+            [("ByLayer", -1), ("ByBlock", -2), ("Default", -3)].map(|(n, v)| (json!(v), crate::i18n::t(n).to_string(), None)).into_iter().collect();
+        items.extend(cadcraft_doc::Lineweight::STANDARD.iter().map(|v| (json!(v), format!("{:.2} mm", f64::from(*v) / 100.0), None)));
+        let current = items.iter().find(|(_, n, _)| *n == crate::i18n::t(&lw) || n.trim_end_matches(" mm") == lw.trim_end_matches(" mm")).map_or(json!(null), |(v, _, _)| v.clone());
+        let id = egui::Id::unique(("properties_lineweight", ids));
+        if let Some(v) = visual_rows::choice(ui, id, visual_rows::Sample::Lineweight, (&current, crate::i18n::t(&lw)), &items, None) {
+            let value = match v.as_i64() {
+                Some(-1) => json!("ByLayer"),
+                Some(-2) => json!("ByBlock"),
+                Some(-3) => json!("Default"),
+                Some(w) => json!(w as f64 / 100.0),
+                None => return,
+            };
+            set = Some(json!({ "handles": ids, "lineweight": value }));
+        }
     });
     prop_row(ui, "Transparency", |ui| {
         // A click inside leaves the menu open, so a click on the percentage box starts typing in
@@ -1305,6 +1323,19 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
             });
         });
     });
+    prop_row(ui, "Hyperlink", |ui| unavailable(ui, ""));
+    // Thickness, for the objects that have one in AutoCAD's Properties.
+    let thick = memo.get("thick kinds", || {
+        sel.iter().filter_map(|h| d.entity(*h)).all(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::Circle(_) | EntityKind::Arc(_) | EntityKind::LwPolyline(_) | EntityKind::Text(_)))
+    });
+    if thick {
+        let thickness = same("thickness", &|e| len(e.common.thickness));
+        prop_row(ui, "Thickness", |ui| {
+            if let Some(f) = number(edit_field(ui, ui.scope_id().with(("thickness", ids)), thickness.clone()), &mut bad) {
+                set = Some(json!({ "handles": ids, "thickness": f }));
+            }
+        });
+    }
     let real = |v: f64| format!("{v:.4}");
     let realx = |v: f64| exact(real(v), v);
     // Rotations show as the drawing measures directions (ANGBASE, ANGDIR).
@@ -1382,19 +1413,10 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
             }
             EntityKind::LwPolyline(pl) => {
-                num(ui, "Global width", "width", len(pl.const_width), &mut set, &mut bad, ids);
-                let g = cadcraft_geom::Polyline { vertices: pl.vertices.clone(), closed: pl.closed };
-                prop_row(ui, "Length", |ui| read_only(ui, &len(g.len())));
-                if pl.closed {
-                    prop_row(ui, "Area", |ui| read_only(ui, &format!("{:.4}", g.area().abs())));
+                let rows = object_rows::Rows { ids, len: &len, group: &group };
+                if let Some(p) = object_rows::polyline(ui, e.handle, pl, &rows, &mut bad) {
+                    set = Some(p);
                 }
-                prop_row(ui, "Closed", |ui| {
-                    let mut c = pl.closed;
-                    let label = if c { "Yes" } else { "No" };
-                    if ui.checkbox(&mut c, crate::i18n::t(label)).changed() {
-                        set = Some(json!({ "handles": ids, "closed": c }));
-                    }
-                });
             }
             EntityKind::Hatch(hh) => {
                 prop_row(ui, "Pattern", |ui| {
