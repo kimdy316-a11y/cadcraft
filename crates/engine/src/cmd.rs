@@ -45,7 +45,7 @@ pub use draw2::breakline::BreaklineOptions;
 pub(crate) use props::UNIT_RANGES;
 pub use props::{MatchProps, text_styles_in_use};
 pub(crate) use props::{current_color_value, set_current_color_value};
-mod qselect;
+pub mod qselect;
 mod selecttools;
 mod settings;
 mod spline_opts;

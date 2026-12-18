@@ -122,7 +122,7 @@ pub fn window<R>(ctx: &egui::Context, id: &str, title: &str, size: Vec2, add: im
         .default_pos(center - pts / 2.0)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(pts, Sense::hover());
-            let mut d = Dlg { ui, origin: rect.min, ox: 0.0, oy: 0.0, id: egui::Id::unique(("win32", id)) };
+            let mut d = Dlg { ui, origin: rect.min, ox: 0.0, oy: 0.0, id: egui::Id::unique(("win32", id)), face: FACE };
             let close = d.title_bar(title, size.x);
             (add(&mut d), close)
         });
@@ -137,6 +137,8 @@ pub struct Dlg<'a> {
     ox: f32,
     oy: f32,
     id: egui::Id,
+    /// What group boxes sit on (their titles' backing): the dialog face, or a tab page.
+    pub face: Color32,
 }
 
 impl Dlg<'_> {
@@ -251,7 +253,7 @@ impl Dlg<'_> {
         let gap = Rect::from_min_size(pos2(label.x - 3.0, r.top() - 1.0), vec2(galley.size().x + 6.0, 2.0));
         let p = self.painter();
         p.rect_stroke(r, 0.0, Stroke::new(1.0, LINE), StrokeKind::Inside);
-        p.rect_filled(gap, 0.0, PAGE);
+        p.rect_filled(gap, 0.0, self.face);
         p.galley(pos2(label.x, label.y - galley.size().y / 2.0), galley, TEXT);
     }
 
@@ -298,6 +300,19 @@ impl Dlg<'_> {
     /// A push button. `default` draws the blue edge of the default button. True when clicked.
     pub fn button(&mut self, r: [f32; 4], label: &str, enabled: bool, default: bool) -> bool {
         self.button_aligned(r, label, enabled, default, Align2::CENTER_CENTER)
+    }
+
+    /// A push button showing a picture instead of a label; `name` is what a screen reader says.
+    pub fn icon_button(&mut self, r: [f32; 4], name: &str, icon: crate::icons::Icon, enabled: bool) -> bool {
+        let rect = self.r(r[0], r[1], r[2], r[3]);
+        let resp = self.ui.interact(rect, self.id(("icon_button", name)), if enabled { Sense::click() } else { Sense::hover() });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+        let fill = if resp.hovered() && enabled { Color32::from_rgb(0xE5, 0xF1, 0xFB) } else { BUTTON };
+        self.painter().rect_filled(rect, 4.0, fill);
+        self.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+        crate::icons::paint(self.painter(), rect.shrink(4.0), icon, !enabled);
+        let resp = resp.on_hover_text(name);
+        enabled && resp.clicked()
     }
 
     /// A push button whose label sits at `align` (AutoCAD left-aligns a few).

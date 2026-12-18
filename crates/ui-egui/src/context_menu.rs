@@ -98,9 +98,12 @@ fn push(groups: &mut Vec<Vec<Entry>>, group: Vec<Entry>) {
 /// The idle menu's groups of entries (separated by lines).
 pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
     let mut groups = Vec::new();
+    if !app.session.selection().is_empty() {
+        return crate::edit_menu::entries(app);
+    }
     let mut first = Vec::new();
     if let Some(last) = app.session.last_command.as_deref().and_then(find_command) {
-        let label = crate::tf!("Repeat {command}", command = last.id.to_ascii_uppercase());
+        let label = crate::tf!("&Repeat {command}", command = last.id.to_ascii_uppercase());
         first.push(Entry::Item { label, id: last.id.to_string(), shortcut: None, enabled: crate::clipboard::offered(&app.session, last) });
     }
     let recent: Vec<Entry> = app
@@ -115,7 +118,7 @@ pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
             enabled: crate::clipboard::offered(&app.session, c),
         })
         .collect();
-    first.extend(sub("Recent Commands", recent));
+    first.extend(sub("Recent Input", recent));
     push(&mut groups, first);
     let selected = !app.session.selection().is_empty();
     if selected {
@@ -146,6 +149,16 @@ pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
     last.extend(items(app, SETTINGS));
     push(&mut groups, last);
     groups
+}
+
+/// With a selection in the Block Editor: Object Visibility ▸, then saving the block or going back
+/// to the drawing.
+pub fn visibility_group(app: &CadApp) -> Vec<Entry> {
+    let mut g: Vec<Entry> = visibility_entries(app).into_iter().collect();
+    if app.session.state().is_ok_and(|st| st.block_edit.is_some()) {
+        g.extend(items(app, &["bsave", "bsaveas", "bclose"]));
+    }
+    g
 }
 
 /// Object Visibility ▸ in the Block Editor (AutoCAD's shortcut menu there): hide or show the
@@ -363,7 +376,7 @@ pub fn choose(app: &mut CadApp, id: &str) {
         let _ = app.run("properties.set", json!({ "handles": hs, "dimStyle": name }));
     } else if let Some(n) = id.strip_prefix(DIM_PRECISION).and_then(|n| n.parse::<u8>().ok()) {
         set_precision(app, n.min(8));
-    } else {
+    } else if !crate::edit_menu::choose(app, id) {
         activate(app, id);
     }
 }
@@ -465,9 +478,13 @@ pub fn show(app: &mut CadApp, resp: &egui::Response) {
         }
         return;
     }
-    popup(resp).show(|ui| {
-        let groups = if snap { snap_entries(app) } else { entries(app) };
-        groups_ui(ui, &groups, &mut clicked);
+    crate::edit_menu::tick(app);
+    let ctx = resp.ctx.clone();
+    crate::win32::with_light(&ctx, || {
+        popup(resp).show(|ui| {
+            let groups = if snap { snap_entries(app) } else { entries(app) };
+            crate::edit_menu::groups_ui(ui, &groups, &mut clicked);
+        });
     });
     match clicked {
         Some(id) if snap => choose_snap(app, &id),

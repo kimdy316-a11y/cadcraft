@@ -5,6 +5,7 @@ mod animation_effects;
 mod appload_dialog;
 mod attedit_dialog;
 mod authoring_palettes;
+mod autocad_edit_menu;
 mod autocad_options;
 mod autocad_properties;
 mod autocad_ribbon_tabs;

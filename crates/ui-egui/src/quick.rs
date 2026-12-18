@@ -22,6 +22,8 @@ struct QsState {
     /// (doc key, applyTo, type) → info reply.
     info_key: Option<(usize, bool, String)>,
     info: Value,
+    /// The dialog has set its starting choices.
+    started: bool,
 }
 
 impl Default for QsState {
@@ -31,27 +33,55 @@ impl Default for QsState {
             ty: "Multiple".into(),
             property: "color".into(),
             operator: "=".into(),
-            value: String::new(),
+            value: "ByLayer".into(),
             exclude: false,
             append: false,
             info_key: None,
             info: Value::Null,
+            started: false,
         }
     }
 }
 
-const OPERATORS: &[(&str, &str)] =
-    &[("=", "= Equals"), ("!=", "<> Not Equal"), (">", "> Greater than"), ("<", "< Less than"), ("*", "* Wildcard Match")];
+/// Operators: (engine operator, label). `all` selects every object of the type.
+const OPERATORS: &[(&str, &str)] = &[
+    ("=", "= Equals"),
+    ("!=", "<> Not Equal"),
+    (">", "> Greater than"),
+    ("<", "< Less than"),
+    ("*", "* Wildcard Match"),
+    ("all", "Select All"),
+];
+
+/// The general properties first, in the Properties palette's order, with their palette names.
+const GENERAL: &[(&str, &str)] = &[
+    ("color", "Color"),
+    ("layer", "Layer"),
+    ("linetype", "Linetype"),
+    ("ltscale", "Linetype scale"),
+    ("plotStyle", "Plot style"),
+    ("lineweight", "Lineweight"),
+    ("transparency", "Transparency"),
+    ("hyperlink", "Hyperlink"),
+    ("thickness", "Thickness"),
+];
 
 /// Friendly label for a property key (`centerX` → `Center X`).
 fn pretty(k: &str) -> String {
+    if let Some((_, l)) = GENERAL.iter().find(|(g, _)| *g == k) {
+        return (*l).to_string();
+    }
+    if matches!(k, "const_width" | "constWidth") {
+        return "Global width".into();
+    }
+    let k = &k.replace('_', " ");
     let mut out = String::new();
     for (i, c) in k.chars().enumerate() {
         if i == 0 {
             out.extend(c.to_uppercase());
         } else if c.is_uppercase() {
             out.push(' ');
-            out.push(c);
+            out.extend(c.to_lowercase());
         } else {
             out.push(c);
         }
@@ -59,11 +89,66 @@ fn pretty(k: &str) -> String {
     out
 }
 
-/// Quick Select window; caches `qselect.info` per drawing, apply-to choice and object type, then runs the selection with the chosen criteria.
+/// The properties the list shows, general ones first.
+fn ordered(props: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = GENERAL.iter().filter(|(g, _)| props.iter().any(|p| p == g)).map(|(g, _)| (*g).to_string()).collect();
+    for p in props {
+        if !out.contains(p) && !matches!(p.as_str(), "type" | "handle" | "visible") {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// The operators a property offers: text properties match wildcards, others compare.
+fn operators_for(property: &str, sample: Option<&Value>) -> Vec<(&'static str, &'static str)> {
+    let text = property != "color" && matches!(sample, Some(Value::String(_)));
+    OPERATORS.iter().copied().filter(|(o, _)| if text { !matches!(*o, ">" | "<") } else { *o != "*" }).collect()
+}
+
+/// The choices the Value box lists for a property (empty: typed).
+fn value_choices(app: &CadApp, property: &str) -> Vec<String> {
+    match property {
+        "color" => ["ByLayer", "ByBlock", "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta", "White"].iter().map(ToString::to_string).collect(),
+        "layer" => app.session.doc().map(|d| d.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
+        "linetype" => app.session.doc().map(|d| d.linetypes.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
+        "lineweight" => {
+            let mut v: Vec<String> = ["ByLayer", "ByBlock", "Default"].iter().map(ToString::to_string).collect();
+            v.extend([0u16, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211].iter().map(|n| format!("{:.2} mm", f64::from(*n) / 100.0)));
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
+thread_local! {
+    /// The dialog is hidden while objects are picked for Apply to.
+    static PICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Bring Quick Select back once the objects for Apply to are picked. Called every frame.
+pub fn reopen_after_pick(app: &mut CadApp) {
+    if PICKING.with(std::cell::Cell::get) && !app.session.prompting() {
+        PICKING.with(|p| p.set(false));
+        app.ui.dialog = Some("qselect".into());
+    }
+}
+
+/// Quick Select, laid out as AutoCAD's: Apply to (with Select objects), Object type,
+/// Properties, Operator, Value, How to apply, Append to current selection set, OK/Cancel/Help.
+/// It runs the engine's `qselect` command.
 pub fn qselect_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
-    let t = Tokens::get();
+    use crate::win32;
     let sid = egui::Id::unique("qselect_state");
     let mut st: QsState = ctx.data_mut(|d| d.get_temp(sid)).unwrap_or_default();
+    let has_sel = !app.session.selection().is_empty();
+    if !st.started {
+        st.apply_selection = has_sel;
+        st.started = true;
+    }
+    if !has_sel {
+        st.apply_selection = false;
+    }
     let key = app.session.state().map(|s| std::sync::Arc::as_ptr(&s.doc) as usize).unwrap_or(0);
     let want = (key, st.apply_selection, st.ty.clone());
     if st.info_key.as_ref() != Some(&want) {
@@ -74,155 +159,215 @@ pub fn qselect_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             .unwrap_or(Value::Null);
         st.info_key = Some(want);
     }
-    let has_sel = !app.session.selection().is_empty();
+    let types: Vec<String> = st.info.get("types").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| Some(v.get("type")?.as_str()?.to_string())).collect()).unwrap_or_default();
+    // With one type, AutoCAD starts on it.
+    if st.ty == "Multiple" && types.len() == 1 {
+        st.ty.clone_from(&types[0]);
+        st.info_key = None;
+    }
+    let props: Vec<String> =
+        ordered(&st.info.get("properties").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<String>>()).unwrap_or_default());
+    if !props.contains(&st.property)
+        && let Some(p) = props.first()
+    {
+        st.property.clone_from(p);
+    }
+    let sample = sample_value(app, &st);
+    let ops = operators_for(&st.property, sample.as_ref());
+    if !ops.iter().any(|(o, _)| *o == st.operator) {
+        st.operator = "=".into();
+    }
     let mut run: Option<Value> = None;
     let mut close = false;
-    egui::Window::new(crate::tl!("Quick Select"))
-        .id(egui::Id::unique("Quick Select"))
-        .open(open)
-        .collapsible(false)
-        .resizable(false)
-        .default_width(380.0)
-        .show(ctx, |ui| {
-            egui::Grid::new("qs_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                ui.label(crate::tl!("Apply to:"));
-                egui::ComboBox::from_id_salt("qs_apply")
-                    .width(220.0)
-                    .selected_text(crate::i18n::t(if st.apply_selection { "Current selection" } else { "Entire drawing" }))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut st.apply_selection, false, crate::tl!("Entire drawing"));
-                        ui.add_enabled_ui(has_sel, |ui| {
-                            ui.selectable_value(&mut st.apply_selection, true, crate::tl!("Current selection"));
-                        });
-                    });
-                ui.end_row();
-                ui.label(crate::tl!("Object type:"));
-                let types: Vec<(String, u64)> = st
-                    .info
-                    .get("types")
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| Some((v.get("type")?.as_str()?.to_string(), v.get("count").and_then(Value::as_u64).unwrap_or(0))))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                egui::ComboBox::from_id_salt("qs_type").width(220.0).selected_text(crate::i18n::t(&st.ty)).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.ty, "Multiple".to_string(), crate::tl!("Multiple"));
-                    for (n, c) in &types {
-                        ui.selectable_value(&mut st.ty, n.clone(), format!("{} ({c})", crate::i18n::t(n)));
-                    }
-                });
-                ui.end_row();
-                ui.label(crate::tl!("Properties:"));
-                let props: Vec<String> = st
-                    .info
-                    .get("properties")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-                    .unwrap_or_default();
-                egui::Frame::NONE.fill(t.chrome_dark).corner_radius(3).inner_margin(4).show(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(150.0).min_scrolled_height(150.0).show(ui, |ui| {
-                        ui.set_width(212.0);
-                        ui.vertical(|ui| {
-                            for p in &props {
-                                if ui.selectable_label(st.property == *p, crate::i18n::t(&pretty(p))).clicked() {
-                                    st.property = p.clone();
-                                }
-                            }
-                        });
-                    });
-                });
-                ui.end_row();
-                ui.label(crate::tl!("Operator:"));
-                let op_label = OPERATORS.iter().find(|o| o.0 == st.operator).map(|o| o.1).unwrap_or("= Equals");
-                egui::ComboBox::from_id_salt("qs_op").width(220.0).selected_text(crate::i18n::t(op_label)).show_ui(ui, |ui| {
-                    for (o, l) in OPERATORS {
-                        ui.selectable_value(&mut st.operator, o.to_string(), crate::i18n::t(l));
-                    }
-                });
-                ui.end_row();
-                let value_label = ui.label(crate::tl!("Value:"));
-                let choices: Vec<String> = match st.property.as_str() {
-                    "color" => {
-                        ["ByLayer", "ByBlock", "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta", "White"].iter().map(ToString::to_string).collect()
-                    }
-                    "layer" => app.session.doc().map(|d| d.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
-                    "linetype" => app.session.doc().map(|d| d.linetypes.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
-                    "type" => types.iter().map(|(n, _)| n.clone()).collect(),
-                    _ => Vec::new(),
-                };
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut st.value).desired_width(if choices.is_empty() { 220.0 } else { 190.0 }))
-                        .labelled_by(value_label.id);
-                    if !choices.is_empty() {
-                        ui.menu_button("▼", |ui| {
-                            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                                for c in &choices {
-                                    if ui
-                                        .button(if ["color", "type"].contains(&st.property.as_str()) { crate::i18n::t(c) } else { c.as_str() })
-                                        .clicked()
-                                    {
-                                        st.value = c.clone();
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        });
-                    }
-                });
-                ui.end_row();
-            });
-            ui.separator();
-            ui.label(crate::tl!("How to apply:"));
-            ui.radio_value(&mut st.exclude, false, crate::tl!("Include in new selection set"));
-            ui.radio_value(&mut st.exclude, true, crate::tl!("Exclude from new selection set"));
-            ui.checkbox(&mut st.append, crate::tl!("Append to current selection set"));
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(crate::tl!("  OK  ")).clicked() {
-                        let mode = if st.exclude {
-                            "exclude"
-                        } else if st.append {
-                            "append"
-                        } else {
-                            "new"
-                        };
-                        let mut p = json!({
-                            "applyTo": if st.apply_selection { "selection" } else { "drawing" },
-                            "mode": mode,
-                        });
-                        if let Some(o) = p.as_object_mut() {
-                            if st.ty != "Multiple" {
-                                o.insert("type".into(), json!(st.ty));
-                            }
-                            if !st.property.is_empty() && (!st.value.trim().is_empty() || st.operator == "*") {
-                                o.insert("property".into(), json!(st.property));
-                                o.insert("operator".into(), json!(st.operator));
-                                let v = st.value.trim();
-                                o.insert("value".into(), v.parse::<f64>().map(|f| json!(f)).unwrap_or_else(|_| json!(v)));
-                            }
-                        }
-                        run = Some(p);
-                        close = true;
-                    }
-                    if ui.button(crate::tl!("Cancel")).clicked() {
-                        close = true;
-                    }
-                });
-            });
+    let mut pick = false;
+    win32::with_light(ctx, || {
+        let shown = win32::window(ctx, "qselect", crate::tl!("Quick Select"), vec2(505.0, 735.0), |d| {
+            d.offset(10.0, 10.0);
+            let right = |d: &mut win32::Dlg<'_>, y: f32, text: &str| {
+                let r = d.r(20.0, y - 12.0, 160.0, y + 12.0);
+                d.text_in(r, text, egui::Align2::RIGHT_CENTER, win32::TEXT);
+            };
+            right(d, 104.0, crate::tl!("Apply to:"));
+            let mut applies = vec![crate::tl!("Entire drawing").to_string()];
+            if has_sel {
+                applies.push(crate::tl!("Current selection").to_string());
+            }
+            if let Some(i) = d.combo([177.0, 85.0, 443.0, 112.0], crate::tl!("Apply to"), &applies[usize::from(st.apply_selection)], &applies, true, None) {
+                st.apply_selection = i == 1;
+            }
+            if d.icon_button([453.0, 82.0, 487.0, 119.0], crate::tl!("Select objects"), crate::icons::Icon::SelectObjects, true) {
+                pick = true;
+            }
+            right(d, 142.0, crate::tl!("Object type:"));
+            let mut type_items = vec![crate::tl!("Multiple").to_string()];
+            type_items.extend(types.iter().map(|t| crate::i18n::t(t).to_string()));
+            let shown_ty = if st.ty == "Multiple" { type_items[0].clone() } else { crate::i18n::t(&st.ty).to_string() };
+            if let Some(i) = d.combo([177.0, 125.0, 443.0, 152.0], crate::tl!("Object type"), &shown_ty, &type_items, true, None) {
+                st.ty = if i == 0 { "Multiple".into() } else { types[i - 1].clone() };
+            }
+            right(d, 180.0, crate::tl!("Properties:"));
+            property_list(d, &props, &mut st.property);
+            right(d, 452.0, crate::tl!("Operator:"));
+            let op_items: Vec<String> = ops.iter().map(|(_, l)| crate::i18n::t(l).to_string()).collect();
+            let cur = ops.iter().position(|(o, _)| *o == st.operator).unwrap_or(0);
+            if let Some(i) = d.combo([177.0, 434.0, 443.0, 461.0], crate::tl!("Operator"), &op_items[cur], &op_items, true, None) {
+                st.operator = ops[i].0.to_string();
+            }
+            right(d, 494.0, crate::tl!("Value:"));
+            value_box(app, d, &mut st);
+            d.group(24.0, 530.0, 498.0, 630.0, crate::tl!("How to apply:"));
+            if d.radio(49.0, 564.0, crate::tl!("&Include in new selection set"), !st.exclude, true) {
+                st.exclude = false;
+            }
+            if d.radio(49.0, 599.0, crate::tl!("&Exclude from new selection set"), st.exclude, true) {
+                st.exclude = true;
+            }
+            d.check(33.0, 654.0, crate::tl!("&Append to current selection set"), &mut st.append, true);
+            if d.button([43.0, 695.0, 164.0, 727.0], "OK", true, true) {
+                run = Some(params(&st));
+                close = true;
+            }
+            if d.button([198.0, 695.0, 319.0, 727.0], crate::tl!("Cancel"), true, false) {
+                close = true;
+            }
+            d.button([353.0, 695.0, 474.0, 727.0], crate::tl!("&Help"), false, false);
         });
+        if shown.is_some_and(|(_, x)| x) {
+            close = true;
+        }
+    });
     ctx.data_mut(|d| d.insert_temp(sid, st));
     if let Some(p) = run {
-        let _ = app.run("qselect", p);
+        match app.run("qselect", p) {
+            Ok(r) => {
+                if let Some(m) = r.get("message").and_then(Value::as_str) {
+                    app.session.echo(m.to_string());
+                }
+            }
+            Err(e) => app.set_status(e),
+        }
+    }
+    if pick {
+        PICKING.with(|p| p.set(true));
+        ctx.data_mut(|d| d.remove::<QsState>(sid));
+        app.session.set_selection(Vec::new());
+        app.start("select");
+        *open = false;
+        return;
     }
     if close {
+        ctx.data_mut(|d| d.remove::<QsState>(sid));
         *open = false;
     }
 }
 
+/// One object's value of the chosen property, to tell text from numbers.
+fn sample_value(app: &CadApp, st: &QsState) -> Option<Value> {
+    let d = app.session.doc().ok()?;
+    let sel = app.session.selection();
+    let pool: Vec<Handle> = if st.apply_selection && !sel.is_empty() { sel } else { d.model.iter().take(500).map(|e| e.handle).collect() };
+    pool.iter().filter_map(|h| d.entity(*h)).find_map(|e| {
+        cadcraft_engine::cmd::qselect::properties(d, e).into_iter().find(|(k, _)| *k == st.property).map(|(_, v)| v)
+    })
+}
+
+/// The Properties list box.
+fn property_list(d: &mut crate::win32::Dlg<'_>, props: &[String], current: &mut String) {
+    let rect = d.r(177.0, 172.0, 443.0, 419.0);
+    let p = d.ui.painter().clone();
+    p.rect_filled(rect, 0.0, egui::Color32::WHITE);
+    p.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, egui::Color32::from_rgb(0x82, 0x87, 0x90)), egui::StrokeKind::Inside);
+    let mut child = d.ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(2.0)).layout(egui::Layout::top_down(egui::Align::Min)));
+    egui::ScrollArea::vertical().id_salt("qselect_props").auto_shrink([false, false]).show(&mut child, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for k in props {
+            let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 13.3), egui::Sense::click());
+            let label = crate::i18n::t(&pretty(k)).to_string();
+            let on = current == k;
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, &label));
+            let color = if on {
+                ui.painter().rect_filled(row, 0.0, crate::win32::SELECT);
+                egui::Color32::WHITE
+            } else {
+                egui::Color32::BLACK
+            };
+            ui.painter().text(egui::pos2(row.left() + 2.0, row.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(crate::win32::FONT), color);
+            if resp.clicked() {
+                current.clone_from(k);
+            }
+        }
+    });
+}
+
+/// The Value box: a list for colours, layers, linetypes and lineweights, otherwise typed.
+fn value_box(app: &CadApp, d: &mut crate::win32::Dlg<'_>, st: &mut QsState) {
+    let enabled = st.operator != "all";
+    let choices = value_choices(app, &st.property);
+    let r = [177.0, 482.0, 443.0, 512.0];
+    if choices.is_empty() {
+        d.edit(r, &mut st.value, crate::tl!("Value"), enabled);
+        return;
+    }
+    if !choices.iter().any(|c| c.eq_ignore_ascii_case(&st.value)) {
+        st.value.clone_from(&choices[0]);
+    }
+    let items: Vec<String> = choices.iter().map(|c| if st.property == "color" { crate::i18n::t(c).to_string() } else { c.clone() }).collect();
+    let cur = choices.iter().position(|c| c.eq_ignore_ascii_case(&st.value)).unwrap_or(0);
+    let color = st.property == "color";
+    let paint = |p: &egui::Painter, s: egui::Rect, i: usize| {
+        if !color {
+            return;
+        }
+        let fill = match i {
+            0 | 1 => egui::Color32::WHITE,
+            n => crate::win32::aci(u8::try_from(n - 1).unwrap_or(7)),
+        };
+        p.rect_filled(s, 0.0, fill);
+        p.rect_stroke(s, 0.0, egui::Stroke::new(1.0, egui::Color32::from_gray(80)), egui::StrokeKind::Inside);
+    };
+    if let Some(i) = d.combo(r, crate::tl!("Value"), &items[cur], &items, enabled, Some(&paint)) {
+        st.value.clone_from(&choices[i]);
+    }
+}
+
+/// The `qselect` command's parameters for the dialog's choices.
+fn params(st: &QsState) -> Value {
+    let mode = if st.exclude {
+        "exclude"
+    } else if st.append {
+        "append"
+    } else {
+        "new"
+    };
+    let mut p = json!({ "applyTo": if st.apply_selection { "selection" } else { "drawing" }, "mode": mode });
+    if let Some(o) = p.as_object_mut() {
+        if st.ty != "Multiple" {
+            o.insert("type".into(), json!(st.ty));
+        }
+        if st.operator != "all" && !st.property.is_empty() && (!st.value.trim().is_empty() || st.operator == "*") {
+            o.insert("property".into(), json!(st.property));
+            o.insert("operator".into(), json!(st.operator));
+            let v = st.value.trim();
+            // Lineweights are compared in hundredths of a millimetre.
+            let v = v.strip_suffix(" mm").and_then(|n| n.parse::<f64>().ok()).map_or_else(|| v.parse::<f64>().map(|f| json!(f)).unwrap_or_else(|_| json!(v)), |mm| json!((mm * 100.0).round()));
+            o.insert("value".into(), v);
+        }
+    }
+    p
+}
+
 // ---------------- Quick Properties ----------------
+
+thread_local! {
+    /// The selection the shortcut menu's Quick Properties showed the palette for, with QPMODE off.
+    static FORCED: std::cell::RefCell<Option<Vec<Handle>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Show Quick Properties for the current selection even with QPMODE off, until it changes.
+pub fn force_quick_properties(app: &CadApp) {
+    let sel = app.session.selection();
+    FORCED.with(|f| *f.borrow_mut() = Some(sel));
+}
 
 #[derive(Clone, Debug, Default)]
 struct QpState {
@@ -252,7 +397,11 @@ fn ro_row(ui: &mut egui::Ui, label: &str, v: String) {
 pub fn quick_properties(app: &mut CadApp, ctx: &egui::Context) {
     let sid = egui::Id::unique("qp_state");
     let sel = app.session.selection();
-    let active = app.session.settings.qpmode
+    let forced = FORCED.with(|f| f.borrow().as_ref() == Some(&sel));
+    if !forced {
+        FORCED.with(|f| *f.borrow_mut() = None);
+    }
+    let active = (app.session.settings.qpmode || forced)
         && !sel.is_empty()
         && app.session.running.is_none()
         && !app.ui.start_tab

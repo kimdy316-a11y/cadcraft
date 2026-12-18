@@ -24,6 +24,8 @@ pub fn build_version() -> &'static str {
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     crate::mtext_editor::show(app, ctx);
     crate::mask_dialog::show(app, ctx);
+    crate::quick::reopen_after_pick(app);
+    crate::edit_menu::select_similar_settings(app, ctx);
     crate::xref_attach::show(app, ctx);
     crate::attentry::show(app, ctx);
     crate::line_editor::show(app, ctx);

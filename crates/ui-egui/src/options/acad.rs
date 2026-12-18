@@ -142,6 +142,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
             d.text(66.0, 62.0, crate::tl!("Current drawing:"), true);
             d.text(258.0, 62.0, &drawing, true);
             d.page(33.0, 109.0, 1048.0, 818.0);
+            d.face = win32::PAGE;
             let labels: Vec<(f32, f32, &str)> = TABS.iter().map(|(_, l, a, b)| (*a, *b, crate::i18n::t(l))).collect();
             next_tab = d.tabs(&labels, 85.0, 109.0, tab);
             match tab {

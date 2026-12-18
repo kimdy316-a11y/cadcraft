@@ -103,6 +103,7 @@ pub mod ribbon_rows;
 pub mod ribbon_tabs;
 pub mod xref_attach;
 pub mod win32;
+pub mod edit_menu;
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
