@@ -97,6 +97,8 @@ mod window_edges;
 pub mod exchange;
 mod file_provider_app;
 pub mod file_providers;
+pub mod ribbon_rows;
+pub mod ribbon_tabs;
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -128,6 +130,14 @@ pub struct UiState {
     /// existed turns it on, and the desktop app shows it on a first start.
     #[serde(default = "homebar::shown_by_default")]
     pub show_home_bar: bool,
+    /// The ribbon tab shown (0 Home, then Insert, Annotate, View, Manage, Output).
+    #[serde(default)]
+    pub ribbon_tab: u8,
+    /// The window has been set up as AutoCAD's once: the Quick Access Toolbar in the title bar,
+    /// no separate tool bar or menu bar row (the desktop app does it on the first start with
+    /// this setting; the bars can be shown again).
+    #[serde(default)]
+    pub autocad_chrome: bool,
     /// The Drafting Settings tab to open on next (OSNAP: Object Snap).
     pub dsettings_tab: Option<u8>,
     /// The Block Authoring Palettes while the Block Editor is open ([`authoring`]); off in a new
@@ -246,6 +256,8 @@ impl Default for UiState {
             show_palettes: true,
             show_toolbar: true,
             show_home_bar: false,
+            ribbon_tab: 0,
+            autocad_chrome: false,
             dsettings_tab: None,
             show_authoring: false,
             show_file_tabs: true,
@@ -1428,6 +1440,7 @@ impl CadApp {
             menus::menu_bar(self, ui);
         }
         if self.ui.show_home_bar && !self.session.docs.is_empty() && !self.ui.start_tab {
+            ribbon_tabs::show(self, ui);
             homebar::show(self, ui);
         }
         if self.ui.show_status_bar {

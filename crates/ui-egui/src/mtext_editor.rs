@@ -1,7 +1,9 @@
-//! The in-place MTEXT editor: while MTEXT asks for its text, a text box opens on the canvas at
-//! the text's location and width with a formatting toolbar (font, height, bold, italic,
-//! underline, overline, colour, alignment, lists, tabs) and a ruler for the paragraph's indents
-//! and tab stops. The text and its formats live in the engine's
+//! The in-place MTEXT editor, as AutoCAD edits text: while MTEXT (or a multileader) asks for its
+//! text, the text is typed on the drawing at its location and size, on a light box with a width
+//! tab over its top-left corner and a grip at its bottom-right; the ribbon shows the Text Editor
+//! tab ([`ribbon`]) with the formatting (font, height, bold, italic, underline, overline, colour,
+//! alignment, lists, symbols) and Close Text Editor, and the Ruler there shows the ruler for the
+//! paragraph's indents and tab stops. The text and its formats live in the engine's
 //! [`cadcraft_engine::mtext_edit::Formatted`]; this file only draws and forwards edits. TEXTEDIT
 //! (and so a double-click) on an existing MTEXT opens it here with its contents (#842).
 
@@ -14,6 +16,9 @@ use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Shape, Stroke, TextFo
 use crate::CadApp;
 use crate::theme::Tokens;
 
+/// The ribbon's Text Editor tab while text is edited in place.
+pub mod ribbon;
+
 /// Smallest and largest size of the text in the box, in points: the box stays readable at any zoom.
 const MIN_PX: f32 = 13.0;
 const MAX_PX: f32 = 36.0;
@@ -23,6 +28,41 @@ const FAMILIES: [&str; 6] = ["Arial", "Times New Roman", "Courier New", "Verdana
 const SWATCHES: [u16; 7] = [1, 2, 3, 4, 5, 6, 7];
 /// Ruler snap, in text heights.
 const SNAP: f64 = 0.25;
+/// The in-place box: the width tab's height over its top-left corner, its fill and edge (the
+/// light box AutoCAD edits text on, the text in black on it).
+const TAB_H: f32 = 13.0;
+const BOX_FILL: Color32 = Color32::from_gray(214);
+const BOX_EDGE: Color32 = Color32::from_gray(150);
+const BOX_TEXT: Color32 = Color32::BLACK;
+
+/// The width tab over the box's top-left corner: a light key with a left and a right arrow.
+fn width_tab(p: &egui::Painter, r: Rect) {
+    p.rect_filled(r, 1.0, Color32::from_gray(222));
+    p.rect_stroke(r, 1.0, Stroke::new(1.0, BOX_EDGE), egui::StrokeKind::Inside);
+    let (c, s) = (r.center(), r.height() * 0.28);
+    let dark = Color32::from_gray(90);
+    p.add(Shape::convex_polygon(vec![pos2(c.x - 1.5, c.y - s), pos2(c.x - 1.5, c.y + s), pos2(c.x - 1.5 - s * 1.6, c.y)], dark, Stroke::NONE));
+    p.add(Shape::convex_polygon(vec![pos2(c.x + 1.5, c.y - s), pos2(c.x + 1.5 + s * 1.6, c.y), pos2(c.x + 1.5, c.y + s)], dark, Stroke::NONE));
+}
+
+/// The resize grip in the box's bottom-right corner: two short diagonal strokes.
+fn grip(p: &egui::Painter, r: Rect) {
+    let c = r.right_bottom() - vec2(2.0, 2.0);
+    for d in [5.0, 9.0] {
+        p.line_segment([pos2(c.x - d, c.y), pos2(c.x, c.y - d)], Stroke::new(1.0, Color32::from_gray(130)));
+    }
+}
+
+/// A box as wide as its longest line (and the caret), for a text without a set width.
+fn fitted_width(ui: &egui::Ui, st: &State, px: f32) -> f32 {
+    let widest = st
+        .fmt
+        .text()
+        .split('\n')
+        .map(|line| ui.fonts_mut(|f| f.layout_no_wrap(line.to_string(), FontId::proportional(px), BOX_TEXT).size().x))
+        .fold(0.0, f32::max);
+    widest + px * 0.6 + 10.0
+}
 
 /// Keep the actual diameter character in editable text even without optional fonts.
 /// This original circle-and-slash rasterizer is a last fallback, after installed fonts.
@@ -67,8 +107,12 @@ struct State {
     typing: CharFmt,
     /// Caret the `typing` format was set for.
     typing_at: usize,
-    /// Height of the toolbar and ruler above the text box (last frame).
-    top: f32,
+    /// The ribbon's Close Text Editor was clicked: the editor finishes on its next pass.
+    close: bool,
+    /// The ribbon's Ruler is on: the ruler shows over the box.
+    ruler: bool,
+    /// The box's size on screen last pass, to place it by its attachment point.
+    box_size: Option<egui::Vec2>,
     /// Selection (characters) of the last frame, for toolbar actions of this one.
     sel: (usize, usize),
     /// A caret position to set on the text box in the next frame (after a toolbar insertion).
@@ -129,42 +173,40 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         }
         // An existing text opens with the caret at its end.
         let caret = (!fmt.is_empty()).then(|| fmt.len());
-        State { fmt, typing: CharFmt::default(), typing_at: 0, top: 70.0, sel: (0, 0), caret, focused: false, asking: false, target: Some(target.clone()) }
+        State { fmt, typing: CharFmt::default(), typing_at: 0, close: false, ruler: false, box_size: None, sel: (0, 0), caret, focused: false, asking: false, target: Some(target.clone()) }
     });
     let base_h = if mt.height > 0.0 { mt.height } else { 0.2 };
     let px = ((base_h * scale) as f32).clamp(MIN_PX, MAX_PX);
     let width = if mt.width > 0.0 { ((mt.width * scale) as f32).clamp(280.0, rect.width().max(280.0) * 0.9) } else { 380.0 };
-    // The box's top-left corner on screen (rotation is ignored while editing).
+    // The box's top-left corner on screen, so the box sits at the text's attachment point (a
+    // multileader's text left-middle at the end of its landing); its size is last pass's.
+    // Rotation is ignored while editing.
     let code = usize::from(mt.attach.clamp(1, 9) - 1);
-    let (col, row) = ((code % 3) as f64, (code / 3) as f64);
-    let ww = f64::from(width) / scale;
-    let corner = cadcraft_geom::Vec2::new(mt.insert.x - col * ww / 2.0, mt.insert.y + row * base_h * 2.0);
-    let at = app.canvas.xf.map_or(rect.center(), |x| x.to_screen(corner));
-    let max_x = (rect.right() - width - 8.0).max(rect.left());
-    let pos = pos2(at.x.clamp(rect.left(), max_x), at.y.clamp(rect.top() + st.top, (rect.bottom() - 120.0).max(rect.top() + st.top)));
-
-    let mut done = Done::No;
-    let top_start = pos.y - st.top;
-    egui::Area::new(egui::Id::unique("mtext_editor_area")).order(egui::Order::Foreground).fixed_pos(pos2(pos.x, top_start)).show(ctx, |ui| {
-        egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.accent)).inner_margin(egui::Margin::same(0)).show(ui, |ui| {
-            ui.set_width(width);
-            let y0 = ui.cursor().top();
-            toolbar(ui, &mut st, base_h);
-            ruler(ui, &mut st, px, width, base_h);
-            st.top = ui.cursor().top() - y0;
-            text_box(ui, &mut st, base_h, px, width, &t);
-            ui.horizontal(|ui| {
-                ui.add_space(4.0);
-                if ui.button(crate::tl!("OK")).clicked() {
-                    done = Done::Ok;
-                }
-                if ui.button(crate::tl!("Cancel")).clicked() {
-                    done = Done::Cancel;
-                }
-                let finish = if ui.ctx().os().is_mac() { crate::tl!("⌘↩ to finish") } else { crate::tl!("Ctrl+Enter to finish") };
-                ui.label(RichText::new(finish).small().color(t.text_dim));
-            });
+    let (col, row) = ((code % 3) as f32, (code / 3) as f32);
+    let size = st.box_size.unwrap_or(vec2(width.min(60.0), px * 1.3 + 2.0));
+    let at = app.canvas.xf.map_or(rect.center(), |x| x.to_screen(cadcraft_geom::Vec2::new(mt.insert.x, mt.insert.y)));
+    let at = at - vec2(col * size.x / 2.0, row * size.y / 2.0);
+    let max_x = (rect.right() - size.x - 8.0).max(rect.left());
+    let pos = pos2(at.x.clamp(rect.left(), max_x), at.y.clamp(rect.top() + TAB_H, (rect.bottom() - 40.0).max(rect.top() + TAB_H)));
+    // In place, as AutoCAD edits text: the text at the drawing's size on a light box at its
+    // location, a width tab over the box's top-left corner and a grip at its bottom-right; the
+    // formatting is in the ribbon's Text Editor tab ([`ribbon`]).
+    let mut done = if std::mem::take(&mut st.close) { Done::Ok } else { Done::No };
+    egui::Area::new(egui::Id::unique("mtext_editor_area")).order(egui::Order::Foreground).fixed_pos(pos2(pos.x, pos.y - TAB_H)).show(ctx, |ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        let fitted = if mt.width > 0.0 { width } else { fitted_width(ui, &st, px) };
+        if st.ruler {
+            ruler(ui, &mut st, px, fitted.max(120.0), base_h);
+        } else {
+            let (tab, _) = ui.allocate_exact_size(vec2(26.0, TAB_H), Sense::hover());
+            width_tab(ui.painter(), tab);
+        }
+        let inner = egui::Frame::NONE.fill(BOX_FILL).stroke(Stroke::new(1.0, BOX_EDGE)).show(ui, |ui| {
+            ui.set_width(fitted);
+            text_box(ui, &mut st, base_h, px, fitted, &t);
         });
+        grip(ui.painter(), inner.response.rect);
+        st.box_size = Some(inner.response.rect.size());
     });
     // Esc or Ctrl+Enter while a shortcut is being recorded is the recorder's.
     let recording = crate::keys::recording(ctx);
@@ -318,131 +360,9 @@ fn set_flag(c: &mut CharFmt, f: Flag, on: bool) {
     }
 }
 
-/// MTEXT formatting toolbar for the current selection: font, height, bold/italic/underline/overline, colour, alignment, lists, tab, degree/plus-minus and Diameter. Font, bold/italic/underline/overline, ByLayer/palette colour, alignment, list, tab and special-character changes refocus the editor; height and custom RGB colour changes do not.
-fn toolbar(ui: &mut egui::Ui, st: &mut State, base_h: f64) {
-    let cur = current(st);
-    let range = st.sel.0.min(st.sel.1)..st.sel.0.max(st.sel.1);
-    let mut refocus = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(4.0);
-        // Font
-        let shown = cur.font.clone().unwrap_or_else(|| st.fmt.base_font.clone());
-        egui::ComboBox::from_id_salt("mtext_font")
-            .width(120.0)
-            .selected_text(shown.clone())
-            .show_ui(ui, |ui| {
-                for fam in FAMILIES.iter().map(ToString::to_string).chain(cur.font.clone().filter(|f| !FAMILIES.contains(&f.as_str()))) {
-                    if ui.selectable_label(shown == fam, &fam).clicked() {
-                        change(st, |c| c.font = Some(fam.clone()));
-                        refocus = true;
-                    }
-                }
-            })
-            .response
-            .accessible_name(crate::tl!("Font"));
-        // Height
-        let mut h = cur.height.unwrap_or(base_h);
-        if height_field(ui, &mut h, base_h) {
-            let none = (h - base_h).abs() < 1e-9;
-            change(st, |c| {
-                c.height = (!none).then_some(h);
-                c.height_rel = None;
-            });
-        }
-        ui.separator();
-        for (flag, label, tip) in [
-            (Flag::Bold, RichText::new("B").strong(), crate::tl!("Bold")),
-            (Flag::Italic, RichText::new("I").italics(), crate::tl!("Italic")),
-            (Flag::Underline, RichText::new("U").underline(), crate::tl!("Underline")),
-            (Flag::Overline, RichText::new("O").strikethrough(), crate::tl!("Overline")),
-        ] {
-            if ui.selectable_label(flag_of(&cur, flag), label).on_hover_text(tip).clicked() {
-                toggle(st, flag);
-                refocus = true;
-            }
-        }
-        // Colour
-        let swatch = cur.color.map_or(ui.visuals().text_color(), color32);
-        ui.menu_button(RichText::new("A").color(swatch).strong(), |ui| {
-            if ui.button(crate::tl!("ByLayer")).clicked() {
-                change(st, |c| c.color = None);
-                refocus = true;
-                ui.close();
-            }
-            ui.horizontal(|ui| {
-                for v in SWATCHES {
-                    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-                    ui.painter().rect_filled(r, 2.0, color32(MTextColor::Aci(v)));
-                    if resp.clicked() {
-                        change(st, |c| c.color = Some(MTextColor::Aci(v)));
-                        refocus = true;
-                        ui.close();
-                    }
-                }
-            });
-            let mut rgb = cur.color.map_or([255, 255, 255], |c| {
-                let k = color32(c);
-                [k.r(), k.g(), k.b()]
-            });
-            if ui.color_edit_button_srgb(&mut rgb).changed() {
-                let v = (u32::from(rgb[0]) << 16) | (u32::from(rgb[1]) << 8) | u32::from(rgb[2]);
-                change(st, |c| c.color = Some(MTextColor::Rgb(v)));
-            }
-        })
-        .response
-        .accessible_name(crate::tl!("Text color"))
-        .on_hover_text(crate::tl!("Text color"));
-        ui.separator();
-        // Paragraph alignment
-        let para = st.fmt.para(st.fmt.paragraph_of(range.start));
-        for (al, tip) in [
-            (ParaAlign::Left, crate::tl!("Left")),
-            (ParaAlign::Center, crate::tl!("Center")),
-            (ParaAlign::Right, crate::tl!("Right")),
-            (ParaAlign::Justify, crate::tl!("Justify")),
-        ] {
-            let on = para.align == al;
-            if formatting_button(ui, FormattingIcon::Align(al), tip, on) {
-                st.fmt.edit_paras(range.clone(), |p| p.align = if on { ParaAlign::Default } else { al });
-                refocus = true;
-            }
-        }
-        ui.separator();
-        // Lists and special characters
-        if formatting_button(ui, FormattingIcon::Bullets, crate::tl!("Bulleted list"), false) {
-            st.fmt.make_list(range.clone(), ListStyle::Bullet, 3.0 * base_h);
-            refocus = true;
-        }
-        if formatting_button(ui, FormattingIcon::Numbers, crate::tl!("Numbered list"), false) {
-            st.fmt.make_list(range.clone(), ListStyle::Number, 3.0 * base_h);
-            refocus = true;
-        }
-        if formatting_button(ui, FormattingIcon::Tab, crate::tl!("Insert tab"), false) {
-            insert(st, "\t");
-            refocus = true;
-        }
-        for (glyph, tip, code) in [("°", crate::tl!("Degree"), "°"), ("±", crate::tl!("Plus/minus"), "±")] {
-            if ui.button(glyph).on_hover_text(tip).clicked() {
-                insert(st, code);
-                refocus = true;
-            }
-        }
-        if diameter_button(ui) {
-            insert(st, "⌀");
-            refocus = true;
-        }
-    });
-    if refocus {
-        ui.ctx().memory_mut(|m| m.request_focus(edit_id()));
-    }
-}
-
-/// Formatting marks use geometry so the toolbar works with the bundled font stack on web too.
+/// The paragraph alignment buttons' marks, drawn as lines so they need no font.
 enum FormattingIcon {
     Align(ParaAlign),
-    Bullets,
-    Numbers,
-    Tab,
 }
 
 /// Glyph-only MTEXT toolbar button: paints `icon`, exposes `label` as its accessible name and tooltip, and returns whether it was clicked.
@@ -468,32 +388,11 @@ fn formatting_button(ui: &mut egui::Ui, icon: FormattingIcon, label: &str, selec
                 painter.line_segment([c + vec2(x, y), c + vec2(x + width, y)], stroke);
             }
         }
-        FormattingIcon::Bullets | FormattingIcon::Numbers => {
-            for row in 0..3 {
-                let y = (row as f32 - 1.0) * 5.0;
-                if matches!(icon, FormattingIcon::Bullets) {
-                    painter.circle_filled(c + vec2(-6.0, y), 1.2, color);
-                } else {
-                    painter.text(c + vec2(-6.0, y), Align2::CENTER_CENTER, (row + 1).to_string(), FontId::proportional(7.0), color);
-                }
-                painter.line_segment([c + vec2(-2.0, y), c + vec2(7.0, y)], stroke);
-            }
-        }
-        FormattingIcon::Tab => {
-            for [a, b] in [
-                [vec2(-7.0, 0.0), vec2(4.0, 0.0)],
-                [vec2(0.0, -4.0), vec2(4.0, 0.0)],
-                [vec2(0.0, 4.0), vec2(4.0, 0.0)],
-                [vec2(7.0, -5.0), vec2(7.0, 5.0)],
-            ] {
-                painter.line_segment([c + a, c + b], stroke);
-            }
-        }
     }
     response.clicked()
 }
 
-/// The MTEXT toolbar's height field. It has no visible caption, so the AccessKit label carries
+/// The Text Editor tab's height field. It has no visible caption, so the AccessKit label carries
 /// the meaning of its hover tooltip; a tooltip alone leaves an unnamed spin button.
 fn height_field(ui: &mut egui::Ui, height: &mut f64, base_h: f64) -> bool {
     ui.add(egui::DragValue::new(height).speed(base_h * 0.02).range(base_h * 0.05..=base_h * 50.0).max_decimals(4))
@@ -502,30 +401,6 @@ fn height_field(ui: &mut egui::Ui, height: &mut f64, base_h: f64) -> bool {
         .changed()
 }
 
-/// The MTEXT Diameter button. U+2300 is absent from every bundled face (including the
-/// monochrome and emoji fallbacks) and the web build has no system fonts, so the sign is painted
-/// rather than shaped from text. The semantic button name keeps the glyph-only control
-/// discoverable to accessibility tools.
-fn diameter_button(ui: &mut egui::Ui) -> bool {
-    let min_size = vec2(22.0, ui.spacing().interact_size.y);
-    let resp = ui.add(egui::Button::new(" ").min_size(min_size)).on_hover_text(crate::tl!("Diameter"));
-    let color = if resp.enabled() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-    let stroke = Stroke::new(1.4, color);
-    let center = resp.rect.center();
-    let radius = resp.rect.height() * 0.3;
-    let diagonal = radius * std::f32::consts::FRAC_1_SQRT_2;
-    let painter = ui.painter();
-    painter.circle_stroke(center, radius, stroke);
-    painter.line_segment([center + vec2(-diagonal, diagonal), center + vec2(diagonal, -diagonal)], stroke);
-    // Name the node directly as well as through `WidgetInfo`: on a clicked frame `widget_info`
-    // emits an output event and does not update the AccessKit node, which would leave the
-    // glyph-only button unnamed for that frame.
-    let resp = resp.accessible_name(crate::tl!("Diameter"));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), crate::tl!("Diameter")));
-    resp.clicked()
-}
-
-/// Insert `s` at the caret (over the selection).
 fn insert(st: &mut State, s: &str) {
     let (a, b) = (st.sel.0.min(st.sel.1), st.sel.0.max(st.sel.1));
     let chars: Vec<char> = st.fmt.text().chars().collect();
@@ -612,7 +487,9 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         s.store(ui.ctx(), id);
     }
     let fmt = st.fmt.clone();
-    let default_color = t.text;
+    // The box is light whatever the theme: the text is black on it, as AutoCAD shows it.
+    let _ = t;
+    let default_color = BOX_TEXT;
     let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap;
@@ -659,8 +536,10 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     let out = egui::TextEdit::multiline(&mut buf)
         .id(id)
         .desired_width(width)
-        .desired_rows(5)
-        .margin(egui::Margin::symmetric(4, 4))
+        .desired_rows(1)
+        .frame(egui::Frame::NONE)
+        .text_color(BOX_TEXT)
+        .margin(egui::Margin::symmetric(3, 1))
         .lock_focus(true)
         .char_limit(cadcraft_engine::mtext_edit::MAX_CHARS)
         .layouter(&mut layouter)
@@ -702,29 +581,48 @@ mod tests {
 
     use crate::Services;
 
-    /// Clicking Diameter inserts U+2300 into both the formatted text and `to_contents()`, selects it, and leaves no unnamed widget.
-    #[test]
-    fn diameter_insertion_keeps_real_text_and_renders_without_optional_fonts() {
-        let state = State {
+    /// A state for a new, empty text.
+    fn empty() -> State {
+        State {
             fmt: Formatted::default(),
             typing: CharFmt::default(),
             typing_at: 0,
-            top: 70.0,
+            close: false,
+            ruler: false,
+            box_size: None,
             sel: (0, 0),
             caret: None,
             focused: false,
             asking: false,
             target: None,
-        };
-        let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).with_context_setup(install_diameter_glyph).build_ui_state(
+        }
+    }
+
+    /// The Text Editor tab over the in-place text box, as the window shows them.
+    fn tab_and_box(ctx: impl FnOnce(&egui::Context) + 'static) -> Harness<'static, State> {
+        let mut harness = Harness::builder().with_size(vec2(1500.0, 300.0)).with_context_setup(ctx).build_ui_state(
             |ui, state| {
-                toolbar(ui, state, 2.5);
+                let full = Rect::from_min_size(ui.max_rect().min, vec2(1500.0, 98.0));
+                ui.allocate_rect(full, Sense::hover());
+                if ribbon::tab(ui, full, state, &["Standard".to_string()], "Standard", 2.5) {
+                    ui.ctx().memory_mut(|m| m.request_focus(edit_id()));
+                }
                 text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get());
             },
-            state,
+            empty(),
         );
         harness.run();
-        harness.get_by_role_and_label(Role::Button, "Diameter").click();
+        harness
+    }
+
+    /// Symbol ▸ Diameter inserts U+2300 into both the formatted text and `to_contents()`, puts
+    /// the caret after it, and leaves no unnamed widget.
+    #[test]
+    fn diameter_insertion_keeps_real_text_and_renders_without_optional_fonts() {
+        let mut harness = tab_and_box(install_diameter_glyph);
+        harness.get_by_role_and_label(Role::Button, "Symbol").click();
+        harness.run();
+        harness.get_by_label_contains("Diameter").click();
         harness.run();
         assert_eq!(harness.state().fmt.text(), "⌀");
         assert_eq!(harness.state().fmt.to_contents(), "⌀");
@@ -736,25 +634,7 @@ mod tests {
     /// take it back.
     #[test]
     fn an_empty_editor_leaves_the_focus_on_the_height_field() {
-        let state = State {
-            fmt: Formatted::default(),
-            typing: CharFmt::default(),
-            typing_at: 0,
-            top: 70.0,
-            sel: (0, 0),
-            caret: None,
-            focused: false,
-            asking: false,
-            target: None,
-        };
-        let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).build_ui_state(
-            |ui, state| {
-                toolbar(ui, state, 2.5);
-                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get());
-            },
-            state,
-        );
-        harness.run();
+        let mut harness = tab_and_box(|_| {});
         assert!(harness.ctx.memory(|m| m.has_focus(edit_id())), "the editor opens with the focus");
         harness.get_by_role_and_label(Role::SpinButton, "Text height").click();
         harness.run();
@@ -762,63 +642,18 @@ mod tests {
         assert!(!harness.ctx.memory(|m| m.has_focus(edit_id())), "the height field keeps the focus");
     }
 
-    /// The ten toolbar controls listed in the test are found by semantic name under the harness's default bundled fonts, and no toolbar widget is unnamed.
+    /// The Text Editor tab's controls are found by their names under the harness's bundled fonts,
+    /// and none is unnamed; Close Text Editor asks the editor to finish.
     #[test]
-    fn the_whole_toolbar_uses_bundled_glyphs_and_names_its_controls() {
-        let mut state = State {
-            fmt: Formatted::default(),
-            typing: CharFmt::default(),
-            typing_at: 0,
-            top: 70.0,
-            sel: (0, 0),
-            caret: None,
-            focused: false,
-            asking: false,
-            target: None,
-        };
-        let mut harness = Harness::builder().with_size(vec2(1100.0, 120.0)).build_ui(move |ui| toolbar(ui, &mut state, 2.5));
-        harness.run();
-        for name in ["Left", "Center", "Right", "Justify", "Bulleted list", "Numbered list", "Insert tab", "Diameter", "Text color", "Font"] {
+    fn the_text_editor_tab_names_its_controls_and_closes_the_editor() {
+        let mut harness = tab_and_box(|_| {});
+        for name in ["Bold", "Italic", "Underline", "Overline", "Font", "Text color", "Left", "Center", "Right", "Justify", "Bullets and Numbering", "Symbol", "Ruler", "Close Text Editor"] {
             assert!(harness.query_by_label(name).is_some(), "missing semantic control {name}");
         }
         assert!(harness.unnamed_widgets().is_empty(), "unnamed controls: {:?}", harness.unnamed_widgets());
-    }
-
-    /// Strict bundled-font and accessibility regression for the glyph-only Diameter button: the
-    /// test context uses egui's bundled faces only (no `theme::install_fonts` system prepend),
-    /// and the harness panics on a missing glyph by default. The sign must be painted, not
-    /// shaped from U+2300.
-    #[test]
-    fn diameter_button_is_painted_and_named_under_bundled_fonts() {
-        let ctx = egui::Context::default();
-        crate::framework::install_headless(&ctx);
-        ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
-        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(120.0, 60.0))), ..Default::default() };
-        let mut out = ctx.run_ui(raw, |ui| {
-            diameter_button(ui);
-        });
-        out.textures_delta.clear();
-        let mut text = String::new();
-        let (mut circle, mut slash) = (false, false);
-        for shape in &out.shapes {
-            match &shape.shape {
-                Shape::Circle(_) => circle = true,
-                Shape::LineSegment { .. } => slash = true,
-                Shape::Text(t) => text.push_str(&t.galley.job.text),
-                _ => {}
-            }
-        }
-        assert!(circle, "the diameter sign's circle is painted");
-        assert!(slash, "the diameter sign's slash is painted");
-        assert!(!text.contains('\u{2300}'), "U+2300 must not be shaped from a font: {text:?}");
-
-        let mut harness = Harness::builder().with_size(vec2(240.0, 80.0)).build_ui(|ui| {
-            diameter_button(ui);
-        });
+        harness.get_by_label("Close Text Editor").click();
         harness.run();
-        let button = harness.get_by_label("Diameter");
-        assert_eq!(button.accesskit_node().role(), Role::Button);
-        assert!(harness.unnamed_widgets().is_empty(), "unnamed controls: {:?}", harness.unnamed_widgets());
+        assert!(harness.state().close, "Close Text Editor finishes the text");
     }
 
     /// The height DragValue has no visible caption, so its AccessKit label must be set explicitly.

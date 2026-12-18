@@ -41,6 +41,80 @@ const TOOLBAR: &[&[(Icon, &str, &str, Option<&str>)]] = &[
     &[(Icon::Help, "ui.dialog.about", "Help", None)],
 ];
 
+/// The Quick Access Toolbar in the title bar, as AutoCAD has it: New, Open, Save, Save As,
+/// Plot, Undo and Redo (each with its list arrow), the toolbar's menu arrow, and Share.
+const QUICK_ACCESS: &[(Icon, &str, &str)] = &[
+    (Icon::New, "new", "New"),
+    (Icon::Open, "open", "Open"),
+    (Icon::Save, "qsave", "Save"),
+    (Icon::SaveAs, "saveas", "Save As"),
+    (Icon::Plot, "plot", "Plot"),
+    (Icon::Undo, "u", "Undo"),
+    (Icon::Redo, "redo", "Redo"),
+];
+
+/// The application button and the Quick Access Toolbar, left to right in `ui`; the command a
+/// button started, if any.
+fn quick_access(ui: &mut egui::Ui) -> Option<&'static str> {
+    let t = Tokens::get();
+    let mut clicked = None;
+    let h = ui.available_height().min(30.0);
+    // The application button: the app's mark on its badge, with its menu arrow.
+    let (badge, resp) = ui.allocate_exact_size(vec2(44.0, h), Sense::click());
+    let mark = Rect::from_min_size(pos2(badge.left() + 6.0, badge.center().y - 10.0), vec2(24.0, 20.0));
+    ui.painter().rect_filled(mark, 3.0, t.accent);
+    ui.painter().text(mark.center(), egui::Align2::CENTER_CENTER, "C", egui::FontId::proportional(15.0), egui::Color32::WHITE);
+    small_arrow(ui.painter(), pos2(mark.right() + 7.0, badge.center().y), t.text_dim);
+    icons::describe_control(ui, &resp, "Application Menu", None, false);
+    egui::Popup::menu(&resp).show(|ui| {
+        for (cmd, label) in [("new", "New"), ("open", "Open"), ("qsave", "Save"), ("saveas", "Save As"), ("export", "Export"), ("plot", "Print"), ("close", "Close")] {
+            if ui.button(crate::i18n::t(label)).clicked() {
+                clicked = Some(cmd);
+                ui.close();
+            }
+        }
+    });
+    ui.add_space(6.0);
+    for (icon, cmd, label) in QUICK_ACCESS {
+        let (r, resp) = ui.allocate_exact_size(vec2(26.0, h), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(r.shrink2(vec2(0.0, 3.0)), 3.0, t.control_hover.gamma_multiply(0.6));
+        }
+        icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(18.0, 18.0)), *icon, false);
+        icons::describe_control(ui, &resp, label, None, false);
+        if resp.on_hover_text(crate::i18n::t(label)).clicked() {
+            clicked = Some(*cmd);
+        }
+        // Undo and Redo have their lists' arrows.
+        if matches!(*cmd, "u" | "redo") {
+            let (ar, _) = ui.allocate_exact_size(vec2(10.0, h), Sense::hover());
+            small_arrow(ui.painter(), ar.center() - vec2(3.5, 0.0), t.text_dim);
+        }
+    }
+    // The toolbar's own menu arrow, then Share.
+    let (ar, _) = ui.allocate_exact_size(vec2(16.0, h), Sense::hover());
+    ui.painter().line_segment([ar.center() + vec2(-4.0, -5.0), ar.center() + vec2(4.0, -5.0)], Stroke::new(1.2, t.text_dim));
+    small_arrow(ui.painter(), ar.center() - vec2(3.5, -1.0), t.text_dim);
+    let label = crate::i18n::t("Share");
+    let w = 30.0 + ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(13.0), t.text).size().x;
+    let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r.shrink2(vec2(0.0, 3.0)), 3.0, t.control_hover.gamma_multiply(0.6));
+    }
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(18.0, 18.0)), Icon::Share, false);
+    ui.painter().text(pos2(r.left() + 24.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), t.text);
+    icons::describe_control(ui, &resp, "Share", None, false);
+    if resp.clicked() {
+        clicked = Some("share");
+    }
+    clicked
+}
+
+/// A small down arrow (a list's) with its left corner at `at`.
+fn small_arrow(p: &egui::Painter, at: egui::Pos2, c: egui::Color32) {
+    p.add(egui::Shape::convex_polygon(vec![pos2(at.x, at.y - 2.0), pos2(at.x + 7.0, at.y - 2.0), pos2(at.x + 3.5, at.y + 2.0)], c, Stroke::NONE));
+}
+
 /// Height of the macOS integrated title row (#161): the standard 28 pt title-bar band AppKit centres the traffic
 /// lights in.
 const MAC_TITLE_BAR: f32 = 28.0;
@@ -63,7 +137,10 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
         (true, false) if fullscreen => 0.0,
         (true, false) => INTEGRATED_TITLE_BAR,
     };
-    let tb_h = if app.ui.show_toolbar { 34.0 } else { 0.0 };
+    // With the window set up as AutoCAD's but its title bar the desktop's (Use system title bar),
+    // the commands of the Quick Access Toolbar stay at hand in the tool bar row.
+    let quick_lost = app.ui.autocad_chrome && !app.integrated_titlebar && !mac;
+    let tb_h = if app.ui.show_toolbar || quick_lost { 34.0 } else { 0.0 };
     egui::Panel::top("cc_title_toolbar").exact_size(title_h + tb_h).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
         let r = ui.max_rect();
         if title_h > 0.0 {
@@ -73,12 +150,31 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
                 _ => format!("CADCraft      {}", crate::tl!("Start")),
             };
             let row = Rect::from_min_size(r.min, vec2(r.width(), title_h));
+            // The framework's title bar (not macOS's): the application button and the Quick
+            // Access Toolbar at its start, as AutoCAD's title bar has them.
+            let mut quick = None;
+            let with_quick = !mac;
             ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
-                let bar = craft_ui::shell::TitleBar::new().show_titled(ui, craft_ui::shell::Title::new(title), |_, _| {}, |_, _| {});
+                let bar = craft_ui::shell::TitleBar::new().show_titled(
+                    ui,
+                    craft_ui::shell::Title::new(title),
+                    |ui, _| {
+                        if with_quick {
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                quick = quick_access(ui);
+                            });
+                        }
+                    },
+                    |_, _| {},
+                );
                 if bar.close_requested {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+            if let Some(command) = quick {
+                app.start(command);
+            }
         }
         if tb_h > 0.0 {
             let row = Rect::from_min_size(pos2(r.left(), r.top() + title_h), vec2(r.width(), tb_h));

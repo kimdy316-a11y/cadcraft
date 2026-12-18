@@ -43,6 +43,21 @@ pub struct BarData {
     patterns: std::collections::HashMap<String, Vec<f64>>,
     /// Objects are selected at the Command prompt: a choice changes them.
     selected: bool,
+    /// The drawing's styles and named views and the current ones, for the other tabs' drop-downs.
+    pub(crate) styles: Styles,
+}
+
+/// The drawing's text, dimension, multileader and table styles and named views, each with the
+/// current one, and the current text height as the drawing writes lengths.
+#[derive(Default)]
+pub(crate) struct Styles {
+    pub text: (Vec<String>, String),
+    pub dim: (Vec<String>, String),
+    pub mleader: (Vec<String>, String),
+    pub table: (Vec<String>, String),
+    pub views: Vec<String>,
+    pub text_size: String,
+    pub layers: Vec<String>,
 }
 
 /// A choice made in one of the drop-downs.
@@ -54,6 +69,8 @@ pub enum Change {
     Lineweight(Value),
     /// A command started as typed ("Select Colors...", "Other...").
     Start(&'static str),
+    /// A command run with its parameters (a current style picked).
+    Run(&'static str, Value),
 }
 
 /// The values to show: the selected objects' common ones, or the current settings.
@@ -86,6 +103,15 @@ pub fn read(app: &CadApp) -> BarData {
     if let Some(l) = data.layer.as_deref().and_then(|n| d.layers.iter().find(|l| l.name.eq_ignore_ascii_case(n))) {
         data.by_layer = (l.color, l.linetype.clone(), l.lineweight);
     }
+    data.styles = Styles {
+        text: (d.text_styles.iter().map(|s| s.name.clone()).collect(), h.str("TEXTSTYLE", "Standard")),
+        dim: (d.dim_styles.iter().map(|s| s.name.clone()).collect(), h.str("DIMSTYLE", "Standard")),
+        mleader: (d.mleader_styles.iter().map(|s| s.name.clone()).collect(), h.str("CMLEADERSTYLE", "Standard")),
+        table: (d.table_styles.iter().map(|s| s.name.clone()).collect(), h.str("CTABLESTYLE", "Standard")),
+        views: d.views.iter().map(|v| v.name.clone()).collect(),
+        text_size: cadcraft_engine::units::format_distance(h.f64("TEXTSIZE", 0.2), h.i64("LUNITS", 2), h.i64("LUPREC", 4)),
+        layers: data.layers.iter().map(|l| l.0.clone()).collect(),
+    };
     data
 }
 
@@ -106,6 +132,7 @@ pub fn apply(app: &mut CadApp, data: &BarData, change: Change) {
             app.start(c);
             Ok(Value::Null)
         }
+        Change::Run(c, params) => app.run(c, params),
     };
     if let Err(e) = result {
         app.session.echo(e.to_string());

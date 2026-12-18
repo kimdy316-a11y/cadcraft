@@ -835,6 +835,8 @@ fn main() -> eframe::Result {
             if let Some(title_bar) = title_bar {
                 app.set_title_bar(title_bar);
             }
+            // AutoCAD's window: the Quick Access Toolbar in the title bar, no tool bar or menu bar rows.
+            app.use_autocad_chrome(cfg!(target_os = "macos"));
             if surface.present_mode == eframe::wgpu::PresentMode::AutoNoVsync {
                 app.frame_cap = Some(cadcraft_ui_egui::gpu::FrameCap::new(240));
             }

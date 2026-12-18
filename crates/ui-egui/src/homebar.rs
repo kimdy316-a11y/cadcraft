@@ -26,6 +26,43 @@ pub enum Item {
     LayerStack,
     /// The colour, lineweight and linetype drop-downs.
     PropsStack,
+    /// A column of up to three rows: style drop-downs, a search field, a row of buttons.
+    Rows(&'static [Row]),
+}
+
+/// One row of an [`Item::Rows`] column.
+#[derive(Debug)]
+pub enum Row {
+    Combo(Combo),
+    /// A search field with its placeholder.
+    Field(&'static str),
+    /// Buttons side by side, icon and label (an empty label shows the icon only).
+    Buttons(&'static [Cmd]),
+}
+
+/// What a ribbon drop-down lists and sets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Combo {
+    /// The current text style (TEXTSTYLE).
+    TextStyle,
+    /// The current text height (TEXTSIZE).
+    TextHeight,
+    /// The current dimension style (DIMSTYLE).
+    DimStyle,
+    /// The layer new dimensions go on (DIMLAYER: Use Current or a layer).
+    DimLayer,
+    /// The current multileader style (CMLEADERSTYLE).
+    MLeaderStyle,
+    /// The layer new multileaders go on (Use Current).
+    LeaderLayer,
+    /// The current table style (CTABLESTYLE).
+    TableStyle,
+    /// The drawing's named views.
+    NamedView,
+    /// What Export saves.
+    ExportWhat,
+    /// The page setup Export uses.
+    ExportSetup,
 }
 
 pub struct Panel {
@@ -33,7 +70,7 @@ pub struct Panel {
     pub items: &'static [Item],
 }
 
-use Item::{Icons, LayerStack, Large, PropsStack, Small, Splits};
+use Item::{Icons, LayerStack, Large, PropsStack, Rows, Small, Splits};
 
 pub const PANELS: &[Panel] = &[
     Panel {
@@ -115,6 +152,8 @@ const ICON_BTN: f32 = 24.0;
 const PAD: f32 = 4.0;
 /// Small buttons' labels.
 const SMALL_FONT: f32 = 12.0;
+/// A column of drop-down rows.
+const ROWS_W: f32 = 230.0;
 
 /// How wide `text` is drawn at `size` points, in the interface's own fonts (Korean and Chinese
 /// glyphs are wider than Latin ones).
@@ -168,6 +207,7 @@ enum Shown {
     Splits(Vec<&'static [Cmd]>),
     LayerStack,
     PropsStack,
+    Rows(&'static [Row]),
     /// The folded panel's button: its first command's icon over the panel's name.
     Folded(Icon),
 }
@@ -180,7 +220,7 @@ fn panel_icon(p: &Panel) -> Icon {
             Large(c) => Some(c.0),
             Small(cmds) | Icons(cmds) => cmds.first().map(|c| c.0),
             Splits(rows) => rows.first().and_then(|r| r.first()).map(|c| c.0),
-            LayerStack | PropsStack => None,
+            LayerStack | PropsStack | Rows(_) => None,
         })
         .unwrap_or(Icon::Properties)
 }
@@ -215,6 +255,7 @@ fn shown(p: &Panel, fit: Fit) -> Vec<Shown> {
             Splits(rows) => Shown::Splits(rows.to_vec()),
             LayerStack => Shown::LayerStack,
             PropsStack => Shown::PropsStack,
+            Rows(rows) => Shown::Rows(rows),
         });
     }
     flush(&mut out, &mut pending);
@@ -229,6 +270,7 @@ fn shown_width(ui: &egui::Ui, item: &Shown, name: &str) -> f32 {
         Shown::Splits(_) => ICON_BTN + SPLIT_ARROW_W + 2.0,
         Shown::LayerStack => crate::homebar_props::LAYER_W.max(4.0 * (ICON_BTN + 2.0) + 4.0 + small_width(ui, &["Make Current", "Match Layer"])),
         Shown::PropsStack => crate::homebar_props::PROPS_W,
+        Shown::Rows(_) => ROWS_W,
         Shown::Folded(_) => large_width(ui, name) + 8.0,
     }
 }
@@ -251,11 +293,15 @@ pub fn panel_width(ui: &egui::Ui, p: &Panel) -> f32 {
 /// labels and then folding into a button; then Draw, Modify, Annotation and Layers lose their
 /// labels, then their large buttons, and last they fold too.
 pub fn fits(ui: &egui::Ui, width: f32) -> Vec<Fit> {
-    /// The drawing panels (Draw, Modify, Annotation, Layers) keep their size longest.
-    const KEEP: usize = 4;
-    let n = PANELS.len();
-    let right: Vec<usize> = (KEEP..n).rev().collect();
-    let left: Vec<usize> = (0..KEEP.min(n)).rev().collect();
+    fits_for(ui, PANELS, 4, width)
+}
+
+/// [`fits`] for a tab's `panels`, the first `keep` of them keeping their size longest.
+pub fn fits_for(ui: &egui::Ui, panels: &[Panel], keep: usize, width: f32) -> Vec<Fit> {
+    let n = panels.len();
+    let keep = keep.min(n);
+    let right: Vec<usize> = (keep..n).rev().collect();
+    let left: Vec<usize> = (0..keep).rev().collect();
     let plan: Vec<(usize, Fit)> = right
         .iter()
         .flat_map(|&i| [(i, Fit::Compact), (i, Fit::Folded)])
@@ -264,12 +310,12 @@ pub fn fits(ui: &egui::Ui, width: f32) -> Vec<Fit> {
         .chain(left.iter().map(|&i| (i, Fit::Folded)))
         .collect();
     let mut fits = vec![Fit::Full; n];
-    let mut widths: Vec<f32> = PANELS.iter().map(|p| panel_width_at(ui, p, Fit::Full)).collect();
+    let mut widths: Vec<f32> = panels.iter().map(|p| panel_width_at(ui, p, Fit::Full)).collect();
     for (i, step) in plan {
         if widths.iter().sum::<f32>() <= width {
             break;
         }
-        if let (Some(f), Some(w), Some(p)) = (fits.get_mut(i), widths.get_mut(i), PANELS.get(i)) {
+        if let (Some(f), Some(w), Some(p)) = (fits.get_mut(i), widths.get_mut(i), panels.get(i)) {
             let narrower = panel_width_at(ui, p, step);
             if narrower < *w {
                 *f = step;
@@ -293,12 +339,19 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| test_bar(app, ui, &block));
         return;
     }
+    // Text typed in place: the Text Editor tab holds the bar's place until it closes.
+    if crate::mtext_editor::ribbon::active(app) {
+        crate::mtext_editor::ribbon::show(app, ui, HEIGHT);
+        return;
+    }
     // HATCH running: the Hatch Creation bar holds the bar's place until it ends.
     if crate::hatchbar::active(app) {
         crate::hatchbar::show(app, ui, HEIGHT);
         return;
     }
     let mut clicked: Option<&'static str> = None;
+    // The tab picked in the tab row: Home's panels, or another tab's.
+    let panels = crate::ribbon_tabs::panels(app).unwrap_or(PANELS);
     let data = crate::homebar_props::read(app);
     let mut changes = Vec::new();
     let flyout_id = egui::Id::unique("home_bar_flyout");
@@ -308,13 +361,13 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
         let full = ui.max_rect();
         bar_bottom = full.bottom();
-        let fits = fits(ui, full.width());
-        let widths: Vec<f32> = PANELS.iter().zip(&fits).map(|(p, f)| panel_width_at(ui, p, *f)).collect();
+        let fits = if std::ptr::eq(panels, PANELS) { fits(ui, full.width()) } else { fits_for(ui, panels, 0, full.width()) };
+        let widths: Vec<f32> = panels.iter().zip(&fits).map(|(p, f)| panel_width_at(ui, p, *f)).collect();
         let total: f32 = widths.iter().sum();
         egui::ScrollArea::horizontal().id_salt("home_bar_scroll").show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(vec2(total.max(full.width()), HEIGHT), Sense::hover());
             let mut x = area.left();
-            for (i, ((p, fit), w)) in PANELS.iter().zip(&fits).zip(&widths).enumerate() {
+            for (i, ((p, fit), w)) in panels.iter().zip(&fits).zip(&widths).enumerate() {
                 let r = Rect::from_min_size(pos2(x, area.top()), vec2(*w, HEIGHT));
                 match panel(ui, p, *fit, r, &data, &mut changes) {
                     Some(FOLDED) => flyout = if flyout == Some(i) { None } else { Some(i) },
@@ -328,7 +381,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         });
     });
-    flyout = show_flyout(ui, flyout, &folded_rects, bar_bottom, &data, &mut changes, &mut clicked);
+    flyout = show_flyout(ui, panels, (flyout, &folded_rects), bar_bottom, &data, &mut changes, &mut clicked);
     ui.ctx().data_mut(|d| d.insert_temp(flyout_id, flyout));
     if let Some(c) = clicked {
         app.start(c);
@@ -354,8 +407,8 @@ fn frame(ui: &egui::Ui, name: &str, r: Rect) -> Rect {
 /// pointer presses elsewhere. Returns the panel still open.
 fn show_flyout(
     ui: &egui::Ui,
-    open: Option<usize>,
-    folded: &[(usize, Rect)],
+    panels: &'static [Panel],
+    (open, folded): (Option<usize>, &[(usize, Rect)]),
     bar_bottom: f32,
     data: &crate::homebar_props::BarData,
     changes: &mut Vec<crate::homebar_props::Change>,
@@ -364,7 +417,7 @@ fn show_flyout(
     let t = Tokens::get();
     let i = open?;
     // The window grew and the panel unfolded: nothing to open.
-    let (p, at) = PANELS.get(i).zip(folded.iter().find(|(j, _)| *j == i).map(|(_, r)| *r))?;
+    let (p, at) = panels.get(i).zip(folded.iter().find(|(j, _)| *j == i).map(|(_, r)| *r))?;
     let w = panel_width(ui, p);
     let area = egui::Area::new(egui::Id::unique("home_bar_flyout_area")).order(egui::Order::Foreground).fixed_pos(pos2(at.left(), bar_bottom)).show(
         ui.ctx(),
@@ -414,6 +467,7 @@ fn panel(
                 crate::homebar_props::props_stack(ui, data, col, changes);
                 None
             }
+            Shown::Rows(rows) => crate::ribbon_rows::rows(ui, rows, col, data, changes),
             Shown::Folded(icon) => folded(ui, *icon, p.name, col).then_some(FOLDED),
         };
         if hit.is_some() {
@@ -444,8 +498,11 @@ fn folded(ui: &mut egui::Ui, icon: Icon, name: &'static str, col: Rect) -> bool 
 /// A button's hover and focus look, its accessible name and its tooltip; `Some(command)` when clicked.
 fn button(ui: &mut egui::Ui, rect: Rect, cmd: Cmd) -> (egui::Response, bool) {
     let t = Tokens::get();
-    let resp = ui.interact(rect, ui.scope_id().with(("home", cmd.1)), Sense::click());
-    if resp.hovered() || resp.has_focus() {
+    // A command CADCraft does not run yet is shown greyed and does nothing, as AutoCAD greys
+    // what does not apply.
+    let enabled = crate::ribbon_tabs::runs(cmd.1);
+    let resp = ui.interact(rect, ui.scope_id().with(("home", cmd.1, cmd.2)), if enabled { Sense::click() } else { Sense::hover() });
+    if enabled && (resp.hovered() || resp.has_focus()) {
         ui.painter().rect_filled(rect, 3.0, t.control_hover.gamma_multiply(0.6));
     }
     if resp.has_focus() {
@@ -453,20 +510,22 @@ fn button(ui: &mut egui::Ui, rect: Rect, cmd: Cmd) -> (egui::Response, bool) {
     }
     icons::describe_control(ui, &resp, cmd.2, None, false);
     let resp = resp.on_hover_text(format!("{} ({})", crate::i18n::t(cmd.2), cmd.1.to_ascii_uppercase()));
-    let clicked = resp.clicked();
+    let clicked = enabled && resp.clicked();
     (resp, clicked)
 }
 
 fn large(ui: &mut egui::Ui, cmd: Cmd, col: Rect) -> Option<&'static str> {
     let t = Tokens::get();
     let (_, clicked) = button(ui, col, cmd);
+    let enabled = crate::ribbon_tabs::runs(cmd.1);
+    let color = if enabled { t.text } else { t.text_dim.gamma_multiply(0.6) };
     let icon = Rect::from_center_size(pos2(col.center().x, col.top() + 4.0 + LARGE_ICON / 2.0), vec2(LARGE_ICON, LARGE_ICON));
-    icons::paint(ui.painter(), icon, cmd.0, false);
+    icons::paint(ui.painter(), icon, cmd.0, !enabled);
     // The label under the icon, on two lines when it is two words that don't fit on one.
     let label = crate::i18n::t(cmd.2);
     let font = FontId::proportional(12.0);
-    let galley = ui.painter().layout(label.to_string(), font, t.text, col.width() - 2.0);
-    ui.painter().galley(pos2(col.center().x - galley.size().x / 2.0, icon.bottom() + 4.0), galley, t.text);
+    let galley = ui.painter().layout(label.to_string(), font, color, col.width() - 2.0);
+    ui.painter().galley(pos2(col.center().x - galley.size().x / 2.0, icon.bottom() + 4.0), galley, color);
     clicked.then_some(cmd.1)
 }
 
@@ -495,10 +554,12 @@ fn column(ui: &mut egui::Ui, cmds: &[Cmd], col: Rect, labels: bool) -> Option<&'
         let y = col.top() + i as f32 * (ROW_H + gap);
         let rect = Rect::from_min_size(pos2(col.left(), y), vec2(col.width(), ROW_H));
         let (_, hit) = button(ui, rect, *cmd);
+        let enabled = crate::ribbon_tabs::runs(cmd.1);
         let icon = Rect::from_center_size(pos2(rect.left() + 3.0 + SMALL_ICON / 2.0, rect.center().y), vec2(SMALL_ICON, SMALL_ICON));
-        icons::paint(ui.painter(), icon, cmd.0, false);
+        icons::paint(ui.painter(), icon, cmd.0, !enabled);
         if labels {
-            ui.painter().text(pos2(icon.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(SMALL_FONT), t.text);
+            let color = if enabled { t.text } else { t.text_dim.gamma_multiply(0.6) };
+            ui.painter().text(pos2(icon.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(SMALL_FONT), color);
         }
         if hit {
             clicked = Some(cmd.1);
@@ -744,11 +805,15 @@ fn editor_bar(app: &mut CadApp, ui: &mut egui::Ui) {
 mod tests {
     use super::*;
 
-    /// Every button names a command the app knows (an engine command, alias or the app's own).
+    /// Every button names a command the app knows (an engine command, alias or the app's own);
+    /// on the other tabs, a button that doesn't is one the ribbon greys, and every greyed one is
+    /// really unknown.
     #[test]
     fn every_button_starts_a_known_command() {
         let mut missing = Vec::new();
-        for p in PANELS {
+        let mut greyed_but_known = Vec::new();
+        let tabs = [PANELS, crate::ribbon_tabs::INSERT, crate::ribbon_tabs::ANNOTATE, crate::ribbon_tabs::VIEW, crate::ribbon_tabs::MANAGE, crate::ribbon_tabs::OUTPUT, crate::ribbon_tabs::LAYOUT];
+        for p in tabs.iter().flat_map(|t| t.iter()) {
             for item in p.items {
                 let cmds: Vec<Cmd> = match item {
                     Large(c) => vec![*c],
@@ -759,17 +824,23 @@ mod tests {
                         .map(|id| (Icon::LayerProps, id, id))
                         .collect(),
                     PropsStack => Vec::new(),
+                    Rows(rows) => rows.iter().flat_map(|r| if let Row::Buttons(cs) = r { cs.to_vec() } else { Vec::new() }).collect(),
                 };
                 for (_, id, _) in cmds {
                     let known = cadcraft_engine::cmd::find_command(&cadcraft_engine::cmd::resolve_alias(id)).is_some()
                         || crate::menus::is_ui_command(id)
                         || matches!(id, "layer" | "qselect" | "quickcalc" | "block" | "bedit" | "eattedit");
-                    if !known {
+                    let greyed = !crate::ribbon_tabs::runs(id);
+                    if !known && !greyed {
                         missing.push(id);
+                    }
+                    if known && greyed {
+                        greyed_but_known.push(id);
                     }
                 }
             }
         }
         assert!(missing.is_empty(), "unknown commands: {missing:?}");
+        assert!(greyed_but_known.is_empty(), "greyed though CADCraft runs them: {greyed_but_known:?}");
     }
 }

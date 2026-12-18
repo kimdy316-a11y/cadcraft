@@ -22,14 +22,19 @@ pub struct TitleBar {
 }
 
 impl TitleBar {
-    /// The frames for both values of the setting, or `None` to leave the frame to the desktop, as before. Only where
-    /// the desktop draws no frame (a Wayland compositor without server-side decorations: GNOME) or
-    /// `CADCRAFT_TITLEBAR` asks: the policy would also draw the app's buttons on desktops that frame their windows
-    /// (Windows, KDE), which is a decision for the whole suite rather than this setting.
+    /// The frames for both values of the setting, or `None` to leave the frame to the desktop, as before. Where the
+    /// desktop draws no frame (a Wayland compositor without server-side decorations: GNOME), on Windows (where the
+    /// title bar carries the application button and the Quick Access Toolbar, as AutoCAD's does), or where
+    /// `CADCRAFT_TITLEBAR` asks.
     #[must_use]
     pub fn new(app: Decision, system: Decision, system_title_bar: bool) -> Option<Self> {
+        Self::new_on(app, system, system_title_bar, cfg!(target_os = "windows"))
+    }
+
+    /// [`TitleBar::new`], `windows` saying whether the app runs on Windows.
+    fn new_on(app: Decision, system: Decision, system_title_bar: bool, windows: bool) -> Option<Self> {
         let leaves_frame_to_app = app.desktop.ssd == Some(false);
-        (leaves_frame_to_app || app.overridden.is_some()).then_some(Self { app, system, applied: system_title_bar })
+        (leaves_frame_to_app || windows || app.overridden.is_some()).then_some(Self { app, system, applied: system_title_bar })
     }
 
     /// The frame the window opens with.
@@ -59,6 +64,16 @@ impl CadApp {
     pub fn set_title_bar(&mut self, title_bar: TitleBar) {
         self.integrated_titlebar = crate::framework::draws_title_row(Some(title_bar.decision()));
         self.title_bar = Some(title_bar);
+    }
+
+    /// Set the window up as AutoCAD's once, where the title bar is the app's (not macOS's): the
+    /// Quick Access Toolbar is in the title bar, so the separate tool bar and menu bar rows go.
+    pub fn use_autocad_chrome(&mut self, mac: bool) {
+        if self.integrated_titlebar && !mac && !self.ui.autocad_chrome {
+            self.ui.show_toolbar = false;
+            self.ui.in_window_menu = false;
+            self.ui.autocad_chrome = true;
+        }
     }
 
     /// Whether Use system title bar changes anything here: the framework decides the frame and `CADCRAFT_TITLEBAR`
@@ -103,6 +118,7 @@ mod tests {
         let mut framed = app.clone();
         framed.desktop.ssd = Some(true);
         assert!(TitleBar::new(framed.clone(), system.clone(), false).is_none(), "KDE and Sway draw their own frames");
+        assert!(TitleBar::new_on(framed.clone(), system.clone(), false, true).is_some(), "Windows: the title bar carries the Quick Access Toolbar");
         framed.overridden = Some(true);
         assert!(TitleBar::new(framed, system, false).is_some(), "CADCRAFT_TITLEBAR=app asks anyway");
     }

@@ -334,7 +334,20 @@ impl Interactive for MLeaderM {
     fn preview(&self, s: &Session, c: Vec2) -> Vec<EntityKind> {
         // While its text is typed, the placed leader shows where the text will go.
         if self.opt.is_none() && self.wants_text() && self.leader_done {
-            return mleader_kind(s, &self.leader(None), "", self.landing).into_iter().collect();
+            // Laid out with a text, so the landing is drawn to where the text goes; the text
+            // itself is the editor's.
+            return mleader_kind(s, &self.leader(None), "X", self.landing)
+                .map(|k| match k {
+                    EntityKind::MLeader(mut m) => {
+                        if let Some(t) = m.text.as_mut() {
+                            t.contents.clear();
+                        }
+                        EntityKind::MLeader(m)
+                    }
+                    other => other,
+                })
+                .into_iter()
+                .collect();
         }
         if self.opt.is_some() || self.wants_text() || self.leader_done || self.pts.is_empty() {
             return Vec::new();

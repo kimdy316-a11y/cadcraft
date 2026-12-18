@@ -11,6 +11,8 @@ use egui_kittest::kittest::Queryable;
 fn harness() -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::new(), Services::default());
     app.ui.start_tab = false;
+    // The ribbon, as the app opens with it.
+    app.ui.show_home_bar = true;
     let mut h = Harness::builder()
         .with_context_setup(cadcraft_ui_egui::framework::install_headless)
         .with_size(egui::vec2(1400.0, 1100.0))
@@ -53,8 +55,19 @@ fn the_leader_shows_while_its_text_is_typed_and_esc_asks_to_keep_it() {
     place_leader(&mut h);
     assert!(h.state().session.prompt_text().contains("Enter leader text"), "{}", h.state().session.prompt_text());
     // The in-place editor is open, and the leader is drawn under it.
-    assert!(h.query_by_label_contains("to finish").is_some(), "the text editor is open");
+    if let Some(d) = std::env::var_os("CADCRAFT_MLEADER_SHOTS").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&d).unwrap();
+        h.render().unwrap().save(d.join("mleader-text-step.png")).unwrap();
+    }
+    assert!(h.query_by_label("Close Text Editor").is_some(), "the ribbon shows the Text Editor tab");
+    assert!(h.query_by_label("Text").is_some(), "the text is typed in place");
     assert!(!h.state().session.preview(Vec2::new(9.0, 9.0)).is_empty(), "the placed leader is previewed");
+    if let Some(d) = std::env::var_os("CADCRAFT_MLEADER_SHOTS").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&d).unwrap();
+        h.event(egui::Event::Text("12313123".to_string()));
+        h.run_steps(3);
+        h.render().unwrap().save(d.join("mleader-typing.png")).unwrap();
+    }
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert!(h.query_by_label("Do you want to save your text changes?").is_some(), "Esc asks");
