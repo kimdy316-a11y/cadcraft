@@ -141,6 +141,25 @@ pub enum Kind {
     Transparency,
     TextStyle,
     DimStyle,
+    /// A background mask (MTEXT's, a multileader's text): `value` is `{ on, offset,
+    /// useBackground, color }`, shown Yes or No and changed in the Background Mask dialog.
+    Mask,
+}
+
+/// A background mask as a Properties value and as `properties.set` takes it: whether it is on,
+/// its border offset factor, whether it fills with the drawing's background colour, and its fill
+/// colour's name otherwise.
+pub fn mask_value(bg: Option<&cadcraft_doc::MTextBackground>) -> Value {
+    match bg {
+        Some(b) if b.mask & 0x03 != 0 => json!({
+            "on": true,
+            "offset": b.scale,
+            "useBackground": b.mask & 2 != 0 || b.color.is_none(),
+            "color": b.color.map_or_else(|| "Red".to_string(), |c| c.name()),
+        }),
+        Some(b) => json!({ "on": false, "offset": b.scale, "useBackground": false, "color": b.color.map_or_else(|| "Red".to_string(), |c| c.name()) }),
+        None => json!({ "on": false, "offset": 0.0, "useBackground": false, "color": "Red" }),
+    }
 }
 
 /// A transparency as `properties.set` takes it: "ByLayer", "ByBlock" or a percentage.
@@ -351,7 +370,7 @@ fn text_groups(c: &Ctx, ents: &[&Entity], texts: &[&Text]) -> Vec<Group> {
         c.row("text", "Contents", Kind::Text, texts.iter().map(|t| json!(t.value))).quick(),
         c.choice("style", "Style", Kind::TextStyle, c.text_styles(), texts.iter().map(|t| json!(t.style))).quick(),
         annotative(c, ents),
-        c.choice("justify", "Justification", Kind::Choice, options(TEXT_JUSTIFY), texts.iter().map(|t| json!(text_justify(t)))).quick(),
+        c.choice("justify", "Justify", Kind::Choice, options(TEXT_JUSTIFY), texts.iter().map(|t| json!(text_justify(t)))).quick(),
         c.row("height", "Height", Kind::Distance, texts.iter().map(|t| json!(t.height))).quick(),
         c.row("rotation", "Rotation", Kind::Direction, texts.iter().map(|t| json!(t.rotation.to_degrees()))).quick(),
         c.row("widthFactor", "Width factor", Kind::Number, texts.iter().map(|t| json!(t.width_factor))),
@@ -391,7 +410,8 @@ fn mtext_groups(c: &Ctx, ents: &[&Entity], mts: &[&MText]) -> Vec<Group> {
         c.row("text", "Contents", Kind::Contents, mts.iter().map(|t| json!(t.contents))).quick(),
         c.choice("style", "Style", Kind::TextStyle, c.text_styles(), mts.iter().map(|t| json!(t.style))).quick(),
         annotative(c, ents),
-        c.choice("justify", "Justification", Kind::Choice, options(MTEXT_JUSTIFY), mts.iter().map(|t| json!(mtext_justify(t.attach)))).quick(),
+        c.choice("justify", "Justify", Kind::Choice, options(MTEXT_JUSTIFY), mts.iter().map(|t| json!(mtext_justify(t.attach)))).quick(),
+        c.row("direction", "Direction", Kind::Text, mts.iter().map(|_| json!("By style"))).read_only(),
         c.row("height", "Text height", Kind::Distance, mts.iter().map(|t| json!(t.height))).quick(),
         c.row("rotation", "Rotation", Kind::Direction, mts.iter().map(|t| json!(t.rotation.to_degrees()))).quick(),
         c.row("lineSpacing", "Line space factor", Kind::Number, mts.iter().map(|t| json!(t.line_spacing))),
@@ -403,8 +423,11 @@ fn mtext_groups(c: &Ctx, ents: &[&Entity], mts: &[&MText]) -> Vec<Group> {
             spacing,
             mts.iter().map(|t| json!(if t.line_spacing_exact { "exactly" } else { "atLeast" })),
         ),
+        c.row("backgroundMask", "Background mask", Kind::Mask, mts.iter().map(|t| mask_value(t.background.as_ref()))),
         c.row("width", "Defined width", Kind::Distance, mts.iter().map(|t| json!(t.width))),
+        c.row("definedHeight", "Defined height", Kind::Distance, mts.iter().map(|_| json!(0.0))).read_only(),
         c.row("columns", "Columns", Kind::Text, mts.iter().map(|t| json!(columns(t)))).read_only(),
+        c.row("textFrame", "Text frame", Kind::Bool, mts.iter().map(|t| json!(t.background.as_ref().is_some_and(|b| b.mask & 0x10 != 0)))),
     ];
     let geometry = vec![
         c.row("positionX", "Position X", Kind::Distance, mts.iter().map(|t| json!(t.insert.x))),
@@ -689,6 +712,25 @@ fn measurement_text(dm: &Dimension, st: &DimStyle, meas: f64) -> String {
     }
 }
 
+/// A dimension's Fill color, AutoCAD's first Text row: None, Background (the drawing's) or a
+/// colour behind the text (DIMTFILL and DIMTFILLCLR).
+fn fill_color_row(c: &Ctx, dims: &[&Dimension], styles: &[DimStyle]) -> Row {
+    let names = ["ByBlock", "ByLayer", "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta", "White"];
+    let options: Vec<Choice> = [("None", "None"), ("Background", "Background")]
+        .into_iter()
+        .chain(names.iter().map(|n| (*n, *n)))
+        .map(|(v, l)| Choice::new(json!(v), l))
+        .collect();
+    let values = styles.iter().map(|st| match st.text_fill {
+        0 => json!("None"),
+        1 => json!("Background"),
+        _ => json!(st.text_fill_color.name()),
+    });
+    let mut r = c.choice("fillColor", "Fill color", Kind::Choice, options, values);
+    r.overridden = dims.iter().any(|dm| overrides(dm, "textFill") || overrides(dm, "textFillColor"));
+    r
+}
+
 fn dimension_groups(c: &Ctx, ents: &[&Entity], dims: &[&Dimension]) -> Vec<Group> {
     let styles: Vec<DimStyle> = dims.iter().map(|dm| c.d.dim_style(&dm.style).cloned().unwrap_or_default().with_overrides(&dm.overrides)).collect();
     let values: Vec<Value> = styles.iter().map(|st| serde_json::to_value(st).unwrap_or(Value::Null)).collect();
@@ -745,6 +787,7 @@ fn dimension_groups(c: &Ctx, ents: &[&Entity], dims: &[&Dimension]) -> Vec<Group
                 }
                 rows.push(m);
                 rows.push(c.row("textOverride", "Text override", Kind::Text, dims.iter().map(|dm| json!(dm.text))).quick());
+                rows.insert(0, fill_color_row(c, dims, &styles));
             }
             "Primary Units" => {
                 let (pre, suf): (Vec<Value>, Vec<Value>) = styles.iter().map(|st| split_post(&st.post)).map(|(p, s)| (json!(p), json!(s))).unzip();

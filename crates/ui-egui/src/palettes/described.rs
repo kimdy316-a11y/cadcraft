@@ -74,6 +74,7 @@ fn shown(row: &Row) -> String {
     }
     match row.kind {
         Kind::Bool | Kind::Choice | Kind::Color => crate::i18n::t(&row.display).to_string(),
+        Kind::Mask => crate::i18n::t(if row.value["on"].as_bool() == Some(true) { "Yes" } else { "No" }).to_string(),
         Kind::Linetype if row.display == "ByBlock" => crate::i18n::t("ByBlock").to_string(),
         _ => row.display.clone(),
     }
@@ -228,6 +229,8 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
                     });
                 }
             }
+            // Yes or No, and the "..." button that opens the Background Mask dialog, as AutoCAD has it.
+            Kind::Mask => crate::mask_dialog::cell(ui, &row.value, ids),
             // General's own kinds (layer, lineweight, transparency) aren't in the typed groups.
             _ => {
                 value_box(ui, &shown, false, false);

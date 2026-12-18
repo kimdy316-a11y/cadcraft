@@ -27,7 +27,7 @@ fn harness(name: &str, setup: impl FnOnce(&mut CadApp) -> Vec<String>) -> Harnes
         app,
     );
     h.run_steps(4);
-    if let Some(d) = shots {
+    if let Some(d) = shots.filter(|_| !name.is_empty()) {
         std::fs::create_dir_all(&d).unwrap();
         h.render().unwrap().save(d.join(format!("{name}.png"))).unwrap();
     }
@@ -122,4 +122,70 @@ fn a_layout_viewport_shows_autocads_misc_rows() {
         ],
     );
     let _ = Handle::parse_hex("1");
+}
+
+/// The palette and the dialogs, as the window draws them.
+fn window(name: &str, setup: impl FnOnce(&mut CadApp) -> Vec<String>) -> Harness<'static, CadApp> {
+    let mut app = CadApp::new(Session::default(), Services::default());
+    app.ui.start_tab = false;
+    let handles = setup(&mut app);
+    app.run("select", json!({ "handles": handles })).unwrap();
+    let shots = std::env::var_os("CADCRAFT_PROPS_SHOTS").map(std::path::PathBuf::from);
+    let builder = Harness::builder().with_size(vec2(1400.0, 1100.0)).with_context_setup(cadcraft_ui_egui::framework::install_headless);
+    let builder = if shots.is_some() { builder.wgpu() } else { builder };
+    let mut h = builder.build_ui_state(
+        move |ui, app: &mut CadApp| {
+            cadcraft_ui_egui::theme::apply(ui.ctx(), egui::Theme::Dark, false);
+            app.logic(&ui.ctx().clone());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(4);
+    let _ = name;
+    h
+}
+
+fn shot(h: &mut Harness<'static, CadApp>, name: &str) {
+    if let Some(d) = std::env::var_os("CADCRAFT_PROPS_SHOTS").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&d).unwrap();
+        h.render().unwrap().save(d.join(format!("{name}.png"))).unwrap();
+    }
+}
+
+#[test]
+fn mtext_shows_autocads_text_rows_and_its_background_mask_dialog_sets_the_mask() {
+    let h = harness("mtext", |app| vec![handle_of(&app.run("mtext", json!({ "at": [0, 0], "text": "ASDFASDF", "height": 2.5 })).unwrap())]);
+    shown_in_order(
+        &h,
+        &[
+            "Text", "Contents", "Style", "Annotative", "Justify", "Direction", "Text height", "Rotation", "Line space factor",
+            "Line space distance", "Line space style", "Background mask", "Defined width", "Defined height", "Columns", "Text frame",
+            "Geometry", "Position X", "Position Y", "Position Z",
+        ],
+    );
+    drop(h);
+    let mut h = window("mtext-mask", |app| vec![handle_of(&app.run("mtext", json!({ "at": [0, 0], "text": "ASDFASDF", "height": 2.5 })).unwrap())]);
+    h.get_by_label("Background Mask...").click();
+    h.run_steps(3);
+    h.get_by_label("Use background mask").click();
+    h.run_steps(2);
+    shot(&mut h, "mask-dialog");
+    h.get_by_label("Use drawing background color").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let bg = match &h.state().session.doc().unwrap().model.iter().next().unwrap().kind {
+        EntityKind::MText(t) => t.background.clone(),
+        _ => unreachable!(),
+    };
+    let bg = bg.expect("the mask is on");
+    assert_eq!(bg.mask & 3, 3, "filled with the drawing's background colour");
+    assert!((1.0..=5.0).contains(&bg.scale));
+}
+
+#[test]
+fn a_dimension_has_autocads_fill_color_first_in_its_text_rows() {
+    let h = harness("dimension", |app| vec![handle_of(&app.run("dimlinear", json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 3] })).unwrap())]);
+    shown_in_order(&h, &["Fill color", "Text color", "Text height"]);
 }

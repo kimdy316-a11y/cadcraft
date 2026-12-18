@@ -291,6 +291,8 @@ impl LeftOut {
 }
 
 pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
+    let expanded = expand_fill_color(p);
+    let p = expanded.as_ref().unwrap_or(p);
     let hs = targets(s, p)?;
     if hs.is_empty() {
         return Err(bad("properties.set", "nothing selected"));
@@ -419,6 +421,41 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|o| o.keys().map(String::as_str).filter(|k| !matches!(*k, "handles" | "handle") && !used.contains(k)).collect())
         .unwrap_or_default();
     Ok(left_out.result(hs.len(), &ignored))
+}
+
+/// A dimension's Fill color as AutoCAD's Properties pick it (`fillColor`: None, Background or a
+/// colour) becomes its two style variables: DIMTFILL (0 none, 1 the drawing's background, 2 a
+/// colour) and DIMTFILLCLR. `None` when the call has no Fill color.
+fn expand_fill_color(p: &Value) -> Option<Value> {
+    let clears = p.get("clear").and_then(Value::as_array).is_some_and(|a| a.iter().any(|k| k == "fillColor"));
+    if clears {
+        // Back to the style's Fill color: both variables' overrides go.
+        let mut out = p.clone();
+        let keys: Vec<Value> = p["clear"]
+            .as_array()?
+            .iter()
+            .flat_map(|k| if k == "fillColor" { vec![json!("textFill"), json!("textFillColor")] } else { vec![k.clone()] })
+            .collect();
+        out.as_object_mut()?.insert("clear".into(), Value::Array(keys));
+        return Some(out);
+    }
+    let f = str_param(p, "fillColor")?;
+    let mut out = p.clone();
+    let o = out.as_object_mut()?;
+    o.remove("fillColor");
+    match f.to_ascii_lowercase().as_str() {
+        "none" => {
+            o.insert("textFill".into(), json!(0));
+        }
+        "background" => {
+            o.insert("textFill".into(), json!(1));
+        }
+        _ => {
+            o.insert("textFill".into(), json!(2));
+            o.insert("textFillColor".into(), json!(f));
+        }
+    }
+    Some(out)
 }
 
 /// A polyline's global width, closed flag, elevation, linetype generation (`plinegen`) and one
@@ -586,9 +623,15 @@ fn mleader_text<'c>(t: &mut cadcraft_doc::MText, c: &'c Call<'_>, used: &mut Use
         t.line_spacing_exact = v.eq_ignore_ascii_case("exactly");
         used.insert("lineSpaceStyle");
     }
-    if let Some(b) = p.get("backgroundMask").and_then(Value::as_bool) {
-        t.background = b.then_some(cadcraft_doc::MTextBackground { mask: 3, color: None, scale: 1.5 });
-        used.insert("backgroundMask");
+    // The Background Mask dialog's settings, or just on (the drawing's background colour) or off.
+    if let Some(v) = p.get("backgroundMask") {
+        let was_off = t.background.as_ref().is_none_or(|b| b.mask & 0x03 == 0);
+        if v.as_bool() == Some(true) && was_off {
+            t.background = Some(cadcraft_doc::MTextBackground { mask: 3, color: None, scale: 1.5 });
+            used.insert("backgroundMask");
+        } else if apply_mask(&mut t.background, v) {
+            used.insert("backgroundMask");
+        }
     }
 }
 
@@ -823,6 +866,16 @@ fn mtext(t: &mut MText, c: &Call<'_>, used: &mut Used<'_>) {
         used.insert("justify");
     }
     mtext_spacing(t, c, used);
+    if let Some(v) = p.get("backgroundMask")
+        && apply_mask(&mut t.background, v)
+    {
+        used.insert("backgroundMask");
+    }
+    if let Some(frame) = p.get("textFrame").and_then(Value::as_bool) {
+        let bg = t.background.get_or_insert(cadcraft_doc::MTextBackground { mask: 0, color: None, scale: 1.5 });
+        bg.mask = if frame { bg.mask | 0x10 } else { bg.mask & !0x10 };
+        used.insert("textFrame");
+    }
     if let Some(to) = p.get("position").and_then(point_value) {
         t.insert.x = to.x;
         t.insert.y = to.y;
@@ -834,6 +887,36 @@ fn mtext(t: &mut MText, c: &Call<'_>, used: &mut Used<'_>) {
             used.insert(k);
         }
     }
+}
+
+/// A background mask as the Background Mask dialog sets it: `true`/`false`, or `{ on, offset,
+/// useBackground, color }` (the border offset factor kept from 1 to 5, as AutoCAD keeps it).
+/// The text frame bit is kept. Returns whether `v` was one.
+pub(super) fn apply_mask(bg: &mut Option<cadcraft_doc::MTextBackground>, v: &Value) -> bool {
+    let (on, offset, use_background, color) = match v {
+        Value::Bool(b) => (*b, None, None, None),
+        Value::Object(o) => (
+            o.get("on").and_then(Value::as_bool).unwrap_or(true),
+            o.get("offset").and_then(Value::as_f64).filter(|x| x.is_finite()),
+            o.get("useBackground").and_then(Value::as_bool),
+            o.get("color").and_then(Value::as_str).and_then(Color::parse),
+        ),
+        _ => return false,
+    };
+    let b = bg.get_or_insert(cadcraft_doc::MTextBackground { mask: 0, color: None, scale: 1.5 });
+    let frame = b.mask & 0x10;
+    if let Some(x) = offset {
+        b.scale = x.clamp(1.0, 5.0);
+    }
+    if let Some(c) = color {
+        b.color = Some(c);
+    }
+    let use_background = use_background.unwrap_or(b.mask & 2 != 0 || b.color.is_none());
+    b.mask = frame | if on { if use_background { 3 } else { 1 } } else { 0 };
+    if on && !use_background && b.color.is_none() {
+        b.color = Some(Color::Index(1));
+    }
+    true
 }
 
 /// MTEXT's line spacing: a factor, a distance, or its style.

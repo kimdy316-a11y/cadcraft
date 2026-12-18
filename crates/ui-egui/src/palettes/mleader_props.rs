@@ -88,12 +88,8 @@ pub(super) fn rows(ui: &mut egui::Ui, d: &Drawing, m: &MLeader, r: &Rows<'_>, ba
     // The distance from one line's base to the next: 5/3 of the text height at factor 1.
     prop_row(ui, "Line space distance", |ui| read_only(ui, &(r.len)(t.height * t.line_spacing * 5.0 / 3.0)));
     choice(ui, r, "Line space style", "lineSpaceStyle", if t.line_spacing_exact { "Exactly" } else { "At least" }, &["At least", "Exactly"], &mut out);
-    choice(ui, r, "Background mask", "backgroundMask", yes_no(t.background.is_some()), &["Yes", "No"], &mut out);
-    if let Some(Value::Object(o)) = &mut out
-        && let Some(v) = o.get("backgroundMask").and_then(Value::as_str).map(|v| v == "Yes")
-    {
-        o.insert("backgroundMask".into(), json!(v));
-    }
+    let mask = cadcraft_engine::properties::mask_value(t.background.as_ref());
+    prop_row(ui, "Background mask", |ui| crate::mask_dialog::cell(ui, &mask, r.ids));
     for (label, value) in [("Attachment type", "Horizontal"), ("Left attachment", "Middle of top line"), ("Right attachment", "Middle of top line")] {
         prop_row(ui, label, |ui| read_only(ui, value));
     }
