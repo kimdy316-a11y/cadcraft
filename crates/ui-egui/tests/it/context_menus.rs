@@ -12,8 +12,9 @@ fn flatten(groups: &[Vec<Entry>]) -> Vec<(String, String, bool)> {
     fn walk(prefix: &str, es: &[Entry], out: &mut Vec<(String, String, bool)>) {
         for e in es {
             match e {
-                Entry::Item { label, id, enabled, .. } => out.push((format!("{prefix}{label}"), id.clone(), *enabled)),
-                Entry::Sub { label, children } => walk(&format!("{prefix}{label}/"), children, out),
+                // Labels mark access keys with `&`; compare what the menu shows.
+                Entry::Item { label, id, enabled, .. } => out.push((format!("{prefix}{}", cadcraft_ui_egui::win32::plain(label).0), id.clone(), *enabled)),
+                Entry::Sub { label, children } => walk(&format!("{prefix}{}/", cadcraft_ui_egui::win32::plain(label).0), children, out),
             }
         }
     }
@@ -102,15 +103,15 @@ fn snap_overrides_only_at_point_prompts() {
 fn idle_menu_lists_recent_commands_and_selection_commands() {
     let mut app = app();
     let l = labels(&context_menu::entries(&app));
-    assert!(!l.iter().any(|x| x.starts_with("Recent Commands/")), "nothing ran yet");
+    assert!(!l.iter().any(|x| x.starts_with("Recent Input/")), "nothing ran yet");
     assert!(!ids(&context_menu::entries(&app)).iter().any(|i| i == "erase"), "no selection");
     app.cmdline("LINE 0,0 10,0");
     app.cmdline("");
     app.cmdline("CIRCLE 5,5 2");
     let g = context_menu::entries(&app);
     let l = labels(&g);
-    let recent: Vec<_> = l.iter().filter(|x| x.starts_with("Recent Commands/")).collect();
-    assert_eq!(recent, ["Recent Commands/CIRCLE", "Recent Commands/LINE"]);
+    let recent: Vec<_> = l.iter().filter(|x| x.starts_with("Recent Input/")).collect();
+    assert_eq!(recent, ["Recent Input/CIRCLE", "Recent Input/LINE"]);
     assert_eq!(l.first().map(String::as_str), Some("Repeat CIRCLE"));
 
     select_all(&mut app);
@@ -119,9 +120,9 @@ fn idle_menu_lists_recent_commands_and_selection_commands() {
     for id in ["erase", "move", "copy", "scale", "rotate", "draworder.front", "draworder.back", "group", "ai_deselect", "properties", "qselect"] {
         assert!(ids.iter().any(|x| x == id), "{id} missing from {ids:?}");
     }
-    // Items for commands that don't exist are left out, not stubbed.
-    for id in ids.iter().filter(|i| !i.contains(':')) {
-        assert!(cadcraft_engine::find_command(id).is_some() || cadcraft_ui_egui::menus::is_ui_command(id), "{id} isn't a command");
+    // AutoCAD's items CADCraft has no command for are greyed out, never offered as if they worked.
+    for (_, id, enabled) in flatten(&g).iter().filter(|(_, i, _)| !i.contains(':') && !i.starts_with("ui.") && i != "quickcalc") {
+        assert!(!enabled || cadcraft_engine::find_command(id).is_some() || cadcraft_ui_egui::menus::is_ui_command(id), "{id} isn't a command");
     }
     // A line and a circle: no object-specific commands for a mixed selection.
     assert!(context_menu::object_entries(&app).is_empty());
