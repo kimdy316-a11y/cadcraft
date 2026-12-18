@@ -6,7 +6,6 @@
 //! the command. The dialogs read the drawing and change it only through the same commands
 //! (`app.run`), so every change is undoable and scriptable.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use egui::{RichText, Sense, Stroke, vec2};
 use serde_json::{Value, json};
@@ -44,7 +43,7 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
         "constraintsettings" | "csettings" => "csettings",
         "vports.named" => "namedvports",
         "plot" | "print" => {
-            PLOT_GEN.fetch_add(1, Ordering::Relaxed);
+            app.ui.plot_generation = app.ui.plot_generation.wrapping_add(1);
             "plot"
         }
         _ => return None,
@@ -940,8 +939,6 @@ fn apply_page_change(page: &mut cadcraft_doc::PageSetup, key: &str, v: &Value) {
 
 // ---------- Plot ----------
 
-/// Bumped each time PLOT opens its dialog, so it starts again from the page setup.
-static PLOT_GEN: AtomicU32 = AtomicU32::new(0);
 
 /// Set while PLOTWINDOW picks the Plot dialog's window ("Window <").
 const PICKING_WINDOW: &str = "plot_picking_window";
@@ -969,8 +966,11 @@ pub(crate) fn set_flag(ctx: &egui::Context, id: &str, on: bool) {
     set_temp(ctx, id, on);
 }
 
-/// Plot areas for model space (a layout always plots its sheet).
+/// Plot areas for model space.
 const MODEL_AREAS: &[&str] = &["extents", "display", "limits", "window"];
+/// Plot areas for a layout: its whole sheet, or its extents, display or a window placed on the
+/// paper like model space.
+const LAYOUT_AREAS: &[&str] = &["layout", "extents", "display", "window"];
 
 /// The Plot dialog's settings until OK.
 #[derive(Clone)]
@@ -1029,6 +1029,74 @@ impl PlotState {
             window_picked: false,
         }
     }
+
+    /// The settings a later session's "<Previous plot>" brings back, as JSON for the preferences.
+    fn to_json(&self) -> Value {
+        json!({
+            "target": self.target,
+            "page": self.page,
+            "window": self.window,
+            "copies": self.copies,
+            "center": self.center,
+            "offsetMm": self.offset_mm,
+            "plotStyles": self.plot_styles,
+            "upsideDown": self.upside_down,
+            "inches": self.inches,
+            "shade": self.shade,
+            "quality": self.quality,
+        })
+    }
+
+    /// Settings saved by [`Self::to_json`]; `None` when they don't read as a plot's.
+    fn from_json(v: &Value) -> Option<PlotState> {
+        let page: cadcraft_doc::PageSetup = serde_json::from_value(v.get("page")?.clone()).ok()?;
+        let target = v.get("target")?.as_str()?.to_string();
+        let window: [f64; 4] = serde_json::from_value(v.get("window")?.clone()).ok().filter(|w: &[f64; 4]| w.iter().all(|x| x.is_finite()))?;
+        let mut st = PlotState::new(0, target, page, window);
+        st.copies = v.get("copies").and_then(Value::as_u64).and_then(|c| u32::try_from(c).ok()).unwrap_or(1).clamp(1, 999);
+        st.center = v.get("center").and_then(Value::as_bool).unwrap_or(true);
+        st.offset_mm = serde_json::from_value(v.get("offsetMm").cloned().unwrap_or_default()).ok().filter(|o: &[f64; 2]| o.iter().all(|x| x.is_finite())).unwrap_or([0.0, 0.0]);
+        st.plot_styles = v.get("plotStyles").and_then(Value::as_bool).unwrap_or(true);
+        st.upside_down = v.get("upsideDown").and_then(Value::as_bool).unwrap_or(false);
+        st.inches = v.get("inches").and_then(Value::as_bool);
+        if let Some(s) = v.get("shade").and_then(Value::as_str) {
+            st.shade = s.to_string();
+        }
+        if let Some(q) = v.get("quality").and_then(Value::as_str) {
+            st.quality = q.to_string();
+        }
+        st.window_picked = st.page.plot_area == "window";
+        Some(st)
+    }
+
+    /// These settings for plotting `target` instead: a plot area that sheet has none of becomes
+    /// its extents.
+    fn for_target(mut self, target: &str, generation: u32) -> PlotState {
+        let model = target == "Model";
+        let areas = if model { MODEL_AREAS } else { LAYOUT_AREAS };
+        if !areas.contains(&self.page.plot_area.as_str()) {
+            self.page.plot_area = "extents".into();
+        }
+        // A window of another space means nothing here.
+        if self.target != target && self.page.plot_area == "window" {
+            self.page.plot_area = if model { "extents".into() } else { "layout".into() };
+            self.window_picked = false;
+        }
+        if self.page.plot_area == "layout" {
+            self.page.scale_to_fit = false;
+        }
+        self.target = target.to_string();
+        self.generation = generation;
+        self.setup = String::new();
+        self.ask_assign = None;
+        self.adding = None;
+        self
+    }
+}
+
+/// The last plot's settings: this session's, else the one the preferences kept.
+fn previous_plot(ctx: &egui::Context, app: &CadApp) -> Option<PlotState> {
+    temp::<PlotState>(ctx, PLOT_PREVIOUS).or_else(|| app.ui.previous_plot.as_ref().and_then(PlotState::from_json))
 }
 
 /// The page setup a plot of `target` starts from: the layout's, or model-space defaults (fitted
@@ -1036,7 +1104,13 @@ impl PlotState {
 fn plot_page(d: &cadcraft_doc::Drawing, target: &str) -> cadcraft_doc::PageSetup {
     if let Some(l) = d.layouts.iter().find(|l| l.name == target) {
         let mut page = l.page.clone();
-        page.plot_area = "layout".into();
+        // The layout's own plot area when it is one a layout plots, else its sheet.
+        if !LAYOUT_AREAS.contains(&page.plot_area.as_str()) {
+            page.plot_area = "layout".into();
+        }
+        if page.plot_area == "layout" {
+            page.scale_to_fit = false;
+        }
         return page;
     }
     // Model remembers only its plot style table.
@@ -1100,7 +1174,9 @@ fn plot_params(st: &PlotState, preview_dpi: Option<f64>) -> Value {
         if st.upside_down {
             o.insert("upsideDown".into(), json!(true));
         }
-        if st.target == "Model" {
+        // Model space, and a layout plotted by its extents, display or a window, are placed on
+        // the paper; a layout's sheet plots as it is, at its scale.
+        if st.target == "Model" || page.plot_area != "layout" {
             o.insert("plotArea".into(), json!(page.plot_area));
             if output != "svg" {
                 o.insert("center".into(), json!(st.center));
@@ -1115,6 +1191,8 @@ fn plot_params(st: &PlotState, preview_dpi: Option<f64>) -> Value {
                 let [x1, y1, x2, y2] = st.window;
                 o.insert("window".into(), json!([[x1, y1], [x2, y2]]));
             }
+        } else if !page.scale_to_fit && (page.scale - 1.0).abs() > 1e-9 {
+            o.insert("scale".into(), json!(page.scale));
         }
     }
     p
@@ -1130,14 +1208,15 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let mut layouts: Vec<(u32, String)> = d.layouts.iter().map(|l| (l.tab_order, l.name.clone())).collect();
     layouts.sort_by_key(|l| l.0);
     let layouts: Vec<String> = layouts.into_iter().map(|l| l.1).collect();
-    let generation = PLOT_GEN.load(Ordering::Relaxed);
+    let generation = app.ui.plot_generation;
     let kept = temp::<PlotState>(ctx, "plot_state").filter(|s| s.generation == generation && (s.target == "Model" || layouts.contains(&s.target)));
     // Print... from a preview belongs to the dialog it was opened from: a dialog opened afresh
     // drops one left over.
     if kept.is_none() {
         set_temp(ctx, PLOT_NOW, false);
     }
-    let mut st = kept.unwrap_or_else(|| fresh_plot_state(ctx, d, app.session.layout_space().tab_name(), generation));
+    let previous = previous_plot(ctx, app);
+    let mut st = kept.unwrap_or_else(|| fresh_plot_state(previous.clone(), d, app.session.layout_space().tab_name(), generation));
     let model = st.target == "Model";
     let choices = PageChoices::new(ctx, d);
     let offset_supported =
@@ -1165,7 +1244,7 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         offset_supported,
         unresolved,
         setups: setups.iter().map(|(n, _)| n.clone()).collect(),
-        has_previous: temp::<PlotState>(ctx, PLOT_PREVIOUS).is_some(),
+        has_previous: previous.is_some(),
         has_layouts: !layouts.is_empty(),
     };
     let center = ctx.content_rect().center();
@@ -1187,11 +1266,10 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             }
         });
     if let Some(name) = clicked.setup.take() {
-        let found = if name == plot_ui::PREVIOUS { temp::<PlotState>(ctx, PLOT_PREVIOUS) } else { setups.iter().find(|(n, _)| *n == name).map(|(_, s)| s.clone()) };
-        if let Some(saved) = found.filter(|s| s.target == st.target || s.target == "Model" && model) {
-            let keep = (st.generation, st.target.clone());
-            st = saved;
-            (st.generation, st.target) = keep;
+        let found = if name == plot_ui::PREVIOUS { previous } else { setups.iter().find(|(n, _)| *n == name).map(|(_, s)| s.clone()) };
+        // Settings from another sheet apply too, with a plot area this sheet has.
+        if let Some(saved) = found {
+            st = saved.for_target(&st.target.clone(), st.generation);
             st.setup = name;
         }
     }
@@ -1246,6 +1324,8 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     }
     if ok {
         set_temp(ctx, PLOT_PREVIOUS, st.clone());
+        // Kept across restarts, so the next session's "<Previous plot>" brings it back.
+        app.ui.previous_plot = Some(st.to_json());
         if st.save_changes {
             let (cmd, p) = apply_to_layout(&st);
             let _ = app.run(cmd, p);
@@ -1261,16 +1341,13 @@ const PLOT_PREVIOUS: &str = "plot_previous";
 
 /// The settings a Plot dialog opens with: the layout's page setup, or for Model the previous
 /// plot's settings (else model defaults).
-fn fresh_plot_state(ctx: &egui::Context, d: &cadcraft_doc::Drawing, target: &str, generation: u32) -> PlotState {
-    let mut ext = d.extents(&cadcraft_doc::Space::Model);
+fn fresh_plot_state(previous: Option<PlotState>, d: &cadcraft_doc::Drawing, target: &str, generation: u32) -> PlotState {
+    let mut ext = d.extents(&plot_space(target));
     if ext.is_empty() {
         ext = cadcraft_geom::Bounds2::new(cadcraft_geom::Vec2::ZERO, cadcraft_geom::Vec2::new(12.0, 9.0));
     }
-    if let Some(mut prev) = temp::<PlotState>(ctx, PLOT_PREVIOUS).filter(|p| p.target == target) {
-        prev.generation = generation;
-        prev.setup = String::new();
-        prev.ask_assign = None;
-        prev.adding = None;
+    if let Some(prev) = previous.filter(|p| p.target == target) {
+        let mut prev = prev.for_target(target, generation);
         // Model's plot style table is the drawing's.
         if target == "Model" {
             prev.page.plot_style_table = d.model_page.as_ref().map(|m| m.plot_style_table.clone()).unwrap_or(prev.page.plot_style_table);
@@ -1278,6 +1355,11 @@ fn fresh_plot_state(ctx: &egui::Context, d: &cadcraft_doc::Drawing, target: &str
         return prev;
     }
     PlotState::new(generation, target.to_string(), plot_page(d, target), [ext.min.x, ext.min.y, ext.max.x, ext.max.y])
+}
+
+/// The space a plot of `target` ("Model" or a layout name) draws.
+fn plot_space(target: &str) -> cadcraft_doc::Space {
+    if target == "Model" { cadcraft_doc::Space::Model } else { cadcraft_doc::Space::Paper(target.to_string()) }
 }
 
 /// The drawing area the plot area names, in drawing units (for the fitted scale and centring).
@@ -1294,7 +1376,7 @@ fn plot_area_bounds(d: &cadcraft_doc::Drawing, st: &PlotState) -> cadcraft_geom:
             }
         }
         _ => {
-            let e = d.extents(&cadcraft_doc::Space::Model);
+            let e = d.extents(&plot_space(&st.target));
             if e.is_empty() { Bounds2::new(Vec2::ZERO, Vec2::new(12.0, 9.0)) } else { e }
         }
     }

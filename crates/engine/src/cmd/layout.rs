@@ -1208,17 +1208,26 @@ fn run_plot(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
     Ok(r)
 }
 
-/// The model-space rectangle a plot of `plotArea` covers: `extents` (default) plots everything,
-/// `display` the current model view, `limits` the drawing limits, `window` the `window` corners.
-/// Layouts plot their sheet (`layout`).
+/// The rectangle a plot of `plotArea` covers, in the plotted space's units: `extents` (default
+/// in model space) plots everything, `display` the current view, `limits` the drawing limits
+/// (model space), `window` the `window` corners. A layout plots its sheet (`layout`, its
+/// default), or its extents, display or a window of it placed on the paper like model space.
 fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Option<Bounds2>> {
     let area = str_param(p, "plotArea").map(str::to_ascii_lowercase);
     let w = match (space, area.as_deref()) {
         (_, None) | (Space::Model, Some("extents")) | (Space::Paper(_), Some("layout")) => return Ok(None),
-        (Space::Paper(_), Some(_)) => return Err(bad(cmd, "a layout plots its whole sheet: `plotArea` must be layout")),
-        (Space::Model, Some("display")) => {
+        // A layout's extents: what is drawn on the sheet, as a window.
+        (Space::Paper(_), Some("extents")) => {
+            let e = s.doc()?.extents(space);
+            if e.is_empty() {
+                return Err(bad(cmd, "the layout has nothing drawn to plot"));
+            }
+            e
+        }
+        (Space::Paper(_), Some("limits")) => return Err(bad(cmd, "a layout plots its layout, extents, display or a window: `plotArea` limits is for model space")),
+        (_, Some("display")) => {
             let st = s.state()?;
-            let v = st.views.iter().find(|(sp, _)| *sp == Space::Model).map(|(_, v)| *v).unwrap_or_default();
+            let v = st.views.iter().find(|(sp, _)| sp == space).map(|(_, v)| *v).unwrap_or_default();
             let (px, py) = s.viewport_px;
             let aspect = if px.is_finite() && py.is_finite() && px > 0.0 && py > 0.0 { px / py } else { 1.0 };
             let half = Vec2::new(v.height * aspect / 2.0, v.height / 2.0);
@@ -1230,7 +1239,7 @@ fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Optio
             let hi = d.header.point("LIMMAX").map(|p| p.xy()).unwrap_or(Vec2::new(12.0, 9.0));
             Bounds2::new(lo, hi)
         }
-        (Space::Model, Some("window")) => {
+        (_, Some("window")) => {
             let corners = p.get("window").and_then(Value::as_array);
             let a = corners.and_then(|c| c.first()).and_then(point_value);
             let b = corners.and_then(|c| c.get(1)).and_then(point_value);
@@ -1239,7 +1248,7 @@ fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Optio
             };
             Bounds2::new(a, b)
         }
-        (Space::Model, Some(_)) => return Err(bad(cmd, "`plotArea` must be extents, display, limits or window (layouts: layout)")),
+        (_, Some(_)) => return Err(bad(cmd, "`plotArea` must be extents, display, limits or window (layouts: layout, extents, display or window)")),
     };
     let ok = w.min.is_finite() && w.max.is_finite() && w.width() > 1e-9 && w.height() > 1e-9;
     if ok { Ok(Some(w)) } else { Err(bad(cmd, "the plot area is empty")) }

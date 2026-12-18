@@ -309,10 +309,16 @@ fn paper(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts, title: egui::Id) {
     }
 }
 
+/// Whether the plot is placed on the paper (fitted, centred or offset): model space, and a
+/// layout plotted by its extents, display or a window rather than as its whole sheet.
+pub(super) fn placed(st: &PlotState, f: &Facts) -> bool {
+    f.model || st.page.plot_area != "layout"
+}
+
 fn plot_area(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts, c: &mut Clicked) {
     let label = ui.label(crate::tl!("What to plot:"));
     ui.horizontal(|ui| {
-        let areas: &[&str] = if f.model { super::MODEL_AREAS } else { &["layout"] };
+        let areas: &[&str] = if f.model { super::MODEL_AREAS } else { super::LAYOUT_AREAS };
         let mut change = None;
         ui.add_enabled_ui(areas.len() > 1, |ui| {
             egui::ComboBox::from_id_salt("plot_what").selected_text(crate::i18n::t(area_label(&st.page.plot_area))).width(120.0).show_ui(ui, |ui| {
@@ -328,12 +334,16 @@ fn plot_area(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts, c: &mut Clicked) 
         .labelled_by(label.id);
         if let Some(a) = change {
             apply_page_change(&mut st.page, "plotArea", &json!(a));
+            // A layout plotted as its sheet is not fitted.
+            if a == "layout" {
+                apply_page_change(&mut st.page, "scaleToFit", &json!(false));
+            }
             // Choosing Window picks it at once, as nothing is picked yet.
             if a == "window" && !st.window_picked {
                 c.pick = true;
             }
         }
-        if f.model && st.page.plot_area == "window" {
+        if st.page.plot_area == "window" {
             c.pick |= ui.button(crate::tl!("Window<")).on_hover_text(crate::tl!("Pick the window's corners in the drawing")).clicked();
         }
     });
@@ -343,7 +353,7 @@ fn offset(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
     let unit_mm = shown_unit_mm(st);
     let unit = if unit_mm == 1.0 { "mm" } else { "inch" };
     let shown = offset_mm(st, f.area);
-    let editable = f.model && f.offset_supported && !st.center;
+    let editable = placed(st, f) && f.offset_supported && !st.center;
     egui::Grid::new("plot_offset").num_columns(3).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
         for (i, axis) in ["X:", "Y:"].iter().enumerate() {
             let label = ui.label(*axis);
@@ -357,7 +367,7 @@ fn offset(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
             ui.label(unit);
             if i == 0 {
                 let was = st.center;
-                ui.add_enabled_ui(f.model && f.offset_supported, |ui| ui.checkbox(&mut st.center, crate::tl!("Center the plot")));
+                ui.add_enabled_ui(placed(st, f) && f.offset_supported, |ui| ui.checkbox(&mut st.center, crate::tl!("Center the plot")));
                 // Unchecking keeps the plot where it was, as the offsets now say.
                 if was && !st.center {
                     st.offset_mm = shown;
@@ -374,14 +384,15 @@ fn round6(v: f64) -> f64 {
 
 fn scale(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
     let mut fit = st.page.scale_to_fit;
-    if ui.add_enabled(f.model, egui::Checkbox::new(&mut fit, crate::tl!("Fit to paper"))).changed() {
+    // A layout plotted as its whole sheet has nothing to fit: its other plot areas do.
+    if ui.add_enabled(placed(st, f), egui::Checkbox::new(&mut fit, crate::tl!("Fit to paper"))).changed() {
         apply_page_change(&mut st.page, "scaleToFit", &json!(fit));
     }
     let unit_mm = shown_unit_mm(st);
     let inches = unit_mm != 1.0;
     // Drawing units per shown paper unit.
     let per = unit_mm / mm_per_unit(st, f.area);
-    let editable = f.model && !st.page.scale_to_fit;
+    let editable = !st.page.scale_to_fit;
     let current = SCALES.iter().find(|(_, n, inch)| (*n - per).abs() <= 1e-9 * n.max(1.0) && (!*inch || inches)).map_or("Custom", |s| s.0);
     let mut set_per = None;
     ui.horizontal(|ui| {
@@ -402,7 +413,7 @@ fn scale(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
     });
     egui::Grid::new("plot_scale_values").num_columns(3).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
         ui.add_enabled_ui(false, |ui| ui.label("1"));
-        ui.add_enabled_ui(f.model, |ui| {
+        ui.add_enabled_ui(true, |ui| {
             egui::ComboBox::from_id_salt("plot_scale_unit").selected_text(if inches { crate::tl!("inches") } else { crate::tl!("mm") }).width(80.0).show_ui(
                 ui,
                 |ui| {

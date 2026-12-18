@@ -169,6 +169,11 @@ pub struct UiState {
     pub save_version: String,
     /// Drawings opened from a path, newest first (File ▸ Open Recent and the Start page).
     pub recent_files: Vec<String>,
+    /// The last plot's settings (the Plot dialog's "<Previous plot>"), kept across restarts.
+    pub previous_plot: Option<Value>,
+    /// Bumped each time PLOT opens its dialog, so it starts again from the page setup (this
+    /// window's own count: another window's PLOT leaves this one's dialog as it is).
+    pub plot_generation: u32,
     pub(crate) hatch_patterns: std::collections::BTreeMap<String, String>,
     /// The folder the last APPLOAD file came from: the next pick starts there.
     pub last_lisp_dir: Option<String>,
@@ -258,6 +263,8 @@ impl Default for UiState {
             save_format: SaveFormat::default(),
             save_version: SaveVersion::default().year().to_string(),
             recent_files: Vec::new(),
+            previous_plot: None,
+            plot_generation: 0,
             hatch_patterns: Default::default(),
             last_lisp_dir: None,
             last_pgp_dir: None,
@@ -872,6 +879,9 @@ impl CadApp {
         if !self.ui.recent_files.is_empty() {
             prefs["recentFiles"] = json!(self.ui.recent_files);
         }
+        if let Some(plot) = &self.ui.previous_plot {
+            prefs["previousPlot"] = plot.clone();
+        }
         if let Some(dir) = &self.ui.last_lisp_dir {
             prefs["lispDir"] = json!(dir);
         }
@@ -923,6 +933,9 @@ impl CadApp {
         }
         if let Some(files) = v.get("recentFiles").and_then(Value::as_array) {
             self.ui.recent_files = files.iter().filter_map(Value::as_str).filter(|p| !p.is_empty()).take(RECENT_FILES).map(str::to_string).collect();
+        }
+        if let Some(plot) = v.get("previousPlot").filter(|p| p.is_object()) {
+            self.ui.previous_plot = Some(plot.clone());
         }
         if let Some(dir) = v.get("lispDir").and_then(Value::as_str).filter(|d| !d.is_empty()) {
             self.ui.last_lisp_dir = Some(dir.to_string());

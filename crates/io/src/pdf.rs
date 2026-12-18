@@ -567,8 +567,11 @@ pub(crate) fn with_saved_setup(d: &Drawing, space: &Space, o: &PdfOptions) -> Pd
         return o;
     }
     let saved = paper::saved_plot(page);
-    // A layout is plotted over its own sheet: only its saved window applies, not one in the options.
-    o.window = saved.window;
+    // A plot area the options give (a window, or the layout's extents or display as one) wins;
+    // otherwise the saved window applies.
+    if o.window.is_none() {
+        o.window = saved.window;
+    }
     // An explicit scale beats a saved scale to fit (the scale is ignored while fitting).
     if o.fit.is_none() && o.scale.is_none() && saved.fit {
         o.fit = Some(true);

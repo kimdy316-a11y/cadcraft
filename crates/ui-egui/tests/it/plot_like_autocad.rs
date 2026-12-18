@@ -5,7 +5,7 @@ use cadcraft_engine::Session;
 use cadcraft_ui_egui::{CadApp, Services};
 use egui::vec2;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
 fn harness(app: CadApp, render: bool) -> Harness<'static, CadApp> {
@@ -169,4 +169,92 @@ fn plot_ok_opens_the_written_pdf() {
     let Some(pdf) = written else { return };
     assert!(pdf.starts_with(b"%PDF"));
     assert_eq!(*opened.lock().unwrap(), [out.to_string_lossy().to_string()], "the PDF opens once it is written");
+}
+
+fn real_plotter() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: Some(|d, space, opts| cadcraft_io::plotter::plot(d, space, opts).map_err(|e| e.to_string())),
+    });
+}
+
+/// A layout with a small rectangle in a corner of its sheet.
+fn small_layout() -> Session {
+    let mut s = Session::new();
+    s.execute("layout.set", &json!({ "name": "Layout1" })).unwrap();
+    let ids: Vec<String> = s.doc().unwrap().layout("Layout1").unwrap().entities.iter().map(|e| e.handle.hex()).collect();
+    if !ids.is_empty() {
+        s.execute("erase", &json!({ "handles": ids })).unwrap();
+    }
+    s.execute("rectang", &json!({ "p1": [1, 1], "p2": [2, 1.5] })).unwrap();
+    s
+}
+
+/// A layout plots its extents or a window fitted to the paper, as model space does: what is
+/// drawn fills the sheet, where the plain layout plot leaves it small.
+#[test]
+fn a_layout_plots_its_extents_and_a_window_fitted_to_paper() {
+    real_plotter();
+    let mut s = small_layout();
+    let png = |s: &mut Session, extra: serde_json::Value| -> Option<Vec<u8>> {
+        let mut p = json!({ "layout": "Layout1", "output": "png", "device": "None", "paper": "ANSI A", "landscape": true, "resolution": 30 });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let r = s.execute("plot", &p).ok()?;
+        cadcraft_engine::cmd::file::base64_decode(r["data"].as_str()?)
+    };
+    // Another test may have installed hooks without the plotter first.
+    let Some(plain) = png(&mut s, json!({ "fit": false })) else { return };
+    let extents = png(&mut s, json!({ "plotArea": "extents", "fit": true })).unwrap();
+    let window = png(&mut s, json!({ "plotArea": "window", "window": [[0.9, 0.9], [2.1, 1.6]], "fit": true })).unwrap();
+    assert!(ink(&extents) > ink(&plain) * 4, "fitted extents fill the sheet: {} vs {}", ink(&extents), ink(&plain));
+    assert!(ink(&window) > ink(&plain) * 4, "a fitted window too");
+    // Limits are model space's.
+    assert!(s.execute("plot", &json!({ "layout": "Layout1", "output": "png", "plotArea": "limits" })).is_err());
+}
+
+#[test]
+fn layout_plot_dialog_offers_its_plot_areas_fit_and_the_previous_plot() {
+    // No plotter is needed: OK keeps the settings whether or not this test's process plots.
+    let mut app = CadApp::new(small_layout(), Services::default());
+    app.start("plot");
+    let mut h = harness(app, std::env::var_os("CADCRAFT_PLOT_SHOTS").is_some());
+    let fit = || egui_kittest::kittest::by().label("Fit to paper").role(egui::accesskit::Role::CheckBox);
+    // As its sheet, the layout has nothing to fit.
+    assert!(h.get(fit()).accesskit_node().is_disabled());
+    h.get_by_label("What to plot:").click();
+    h.run_steps(3);
+    for area in ["Layout", "Extents", "Display"] {
+        assert!(h.query_all_by_label(area).count() > 0, "{area} offered");
+    }
+    h.get_all_by_label("Extents").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run_steps(3);
+    assert!(!h.get(fit()).accesskit_node().is_disabled(), "extents can be fitted");
+    h.get(fit()).click();
+    h.run_steps(3);
+    assert!(!h.get_by_label("Center the plot").accesskit_node().is_disabled(), "and placed");
+    shot(&mut h, "8-layout-extents-fit");
+    h.get_by_label("OK").click();
+    h.run_steps(5);
+    // The plot's settings are kept in the preferences, for the next session.
+    let prefs = h.state().prefs_json();
+    assert!(prefs.contains("previousPlot"), "kept: {prefs}");
+
+    // A later session, plotting another layout: it opens with its own page setup, and
+    // <Previous plot> brings the last plot's settings back.
+    let mut s = small_layout();
+    s.execute("layout.set", &json!({ "name": "Layout2" })).unwrap();
+    let mut app = CadApp::new(s, Services::default());
+    app.load_prefs(&prefs);
+    app.start("plot");
+    let mut h = harness(app, false);
+    assert!(h.get(fit()).accesskit_node().is_disabled(), "its own page setup: the sheet");
+    let names: Vec<_> = h.get_all_by_label("Name:").filter(|n| n.rect().width() > 200.0).collect();
+    names.iter().min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run_steps(3);
+    h.get_by_label("<Previous plot>").click();
+    h.run_steps(3);
+    let checked = h.get(fit()).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+    assert!(checked, "fit to paper is back");
+    h.get(egui_kittest::kittest::by().label("What to plot:").role(egui::accesskit::Role::ComboBox).value("Extents"));
 }
