@@ -189,3 +189,29 @@ fn a_dimension_has_autocads_fill_color_first_in_its_text_rows() {
     let h = harness("dimension", |app| vec![handle_of(&app.run("dimlinear", json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 3] })).unwrap())]);
     shown_in_order(&h, &["Fill color", "Text color", "Text height"]);
 }
+
+#[test]
+fn with_nothing_selected_the_palette_shows_general_plot_style_view_and_misc() {
+    let h = harness("no-selection", |_| Vec::new());
+    shown_in_order(
+        &h,
+        &[
+            "General", "Color", "Layer", "Linetype", "Linetype scale", "Lineweight", "Transparency", "Thickness", "Plot style",
+            "Plot style table", "Plot table attached to", "Plot table type", "View", "Center X", "Center Y", "Center Z", "Height", "Width",
+            "Misc", "Annotation scale", "UCS icon On", "UCS icon at origin", "UCS per viewport", "UCS Name",
+        ],
+    );
+}
+
+#[test]
+fn lines_circles_and_arcs_show_autocads_geometry_rows() {
+    let h = harness("line", |app| vec![handle_of(&app.run("line", json!({ "points": [[0, 0], [10, 5]] })).unwrap())]);
+    shown_in_order(&h, &["Start X", "Start Y", "Start Z", "End X", "End Y", "End Z", "Delta X", "Delta Y", "Delta Z", "Length", "Angle"]);
+    let h = harness("circle", |app| vec![handle_of(&app.run("circle", json!({ "center": [0, 0], "radius": 5 })).unwrap())]);
+    shown_in_order(&h, &["Center X", "Center Y", "Center Z", "Radius", "Diameter", "Circumference", "Area", "Normal X", "Normal Y", "Normal Z"]);
+    let h = harness("arc", |app| vec![handle_of(&app.run("arc", json!({ "center": [0, 0], "radius": 5, "start": 0, "end": 90 })).unwrap())]);
+    shown_in_order(
+        &h,
+        &["Center X", "Center Y", "Center Z", "Radius", "Start angle", "End angle", "Total angle", "Arc length", "Area", "Normal X", "Normal Y", "Normal Z"],
+    );
+}

@@ -405,6 +405,12 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
                 EntityKind::MText(t) => mtext(t, &c, &mut used),
                 EntityKind::MLeader(m) => mleader(m, &c, &mut used),
                 EntityKind::LwPolyline(pl) => lwpolyline(pl, &c, &mut used),
+                EntityKind::Point(pt) => {
+                    if let Some(v) = c.p.get("position") {
+                        set_xy(&mut pt.p, v);
+                        used.insert("position");
+                    }
+                }
                 EntityKind::Insert(i) => insert(i, &c, &mut used),
                 EntityKind::Dimension(dm) => dimension(dm, &c, h, &mut used),
                 EntityKind::Hatch(ha) => hatch(ha, &c, &mut used),

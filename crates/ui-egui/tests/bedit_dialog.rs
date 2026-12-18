@@ -234,7 +234,7 @@ fn in_the_block_editor_the_dialog_switches_blocks_asking_to_save_first() {
 
     assert!(!bedit::confirm(h.state_mut()));
     h.run_steps(2);
-    h.get_by_label("Yes").click();
+    h.query_all_by_label("Yes").last().unwrap().click(); // the dialog's (the palette can show Yes too)
     h.run_steps(2);
     let st = h.state().session.state().unwrap();
     assert_eq!(st.block_editor(), Some("door"));

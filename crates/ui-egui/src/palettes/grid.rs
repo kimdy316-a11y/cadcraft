@@ -53,7 +53,8 @@ pub(crate) fn group(ui: &mut egui::Ui, title: &str) {
         vec![pos2(c.x - 5.0, c.y - 2.5), pos2(c.x + 5.0, c.y - 2.5), pos2(c.x, c.y + 3.0)]
     };
     ui.painter().add(Shape::convex_polygon(tri, t.text_dim, Stroke::NONE));
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, !folded, name));
+    // A heading that folds, not a button: its name can be a menu's (View) or a row's.
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Heading, true, !folded, name));
     ui.ctx().data_mut(|d| d.insert_temp(open_id(), !folded));
 }
 

@@ -1035,10 +1035,6 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         // Current properties for new objects; each row runs the command that sets it.
         let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
         let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
-        let text_styles: Vec<String> = d.text_styles.iter().map(|l| l.name.clone()).collect();
-        let dim_styles: Vec<String> = d.dim_styles.iter().map(|l| l.name.clone()).collect();
-        let ml_styles: Vec<String> = d.mleader_styles.iter().map(|l| l.name.clone()).collect();
-        let tb_styles: Vec<String> = d.table_styles.iter().map(|l| l.name.clone()).collect();
         let mut action: Option<(&str, Value)> = None;
         let mut act = |c: &'static str, p: Value| action = Some((c, p));
         // In the Block Editor, the edited block's name and description come first.
@@ -1057,6 +1053,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
             });
         }
+        grid::group(ui, "General");
         prop_row(ui, "Color", |ui| {
             ui.menu_button(format!("■ {}", crate::i18n::t(&Color::from_aci(h.i64("CECOLOR", 256) as i16).name())), |ui| {
                 for (n, c) in [
@@ -1118,32 +1115,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 act("setvar", json!({ "name": "THICKNESS", "value": f }));
             }
         });
-        prop_row(ui, "Text style", |ui| {
-            if let Some(n) = pick_menu(ui, &h.str("TEXTSTYLE", "Standard"), text_styles) {
-                act("style.current", json!({ "name": n }));
-            }
-        });
-        prop_row(ui, "Dimension style", |ui| {
-            if let Some(n) = pick_menu(ui, &h.str("DIMSTYLE", "Standard"), dim_styles) {
-                act("dimstyle.current", json!({ "name": n }));
-            }
-        });
-        prop_row(ui, "Multileader style", |ui| {
-            if let Some(n) = pick_menu(ui, &h.str("CMLEADERSTYLE", "Standard"), ml_styles) {
-                act("mleaderstyle", json!({ "name": n, "current": true }));
-            }
-        });
-        prop_row(ui, "Table style", |ui| {
-            if let Some(n) = pick_menu(ui, &h.str("CTABLESTYLE", "Standard"), tb_styles) {
-                act("tablestyle", json!({ "name": n, "current": true }));
-            }
-        });
-        prop_row(ui, "Annotation scale", |ui| unavailable(ui, "1:1"));
-        prop_row(ui, "Text height", |ui| {
-            if let Some(f) = number(edit_field(ui, ui.scope_id().with("cur_textsize"), len(h.f64("TEXTSIZE", 0.2))), &mut bad) {
-                act("setvar", json!({ "name": "TEXTSIZE", "value": f }));
-            }
-        });
+        grid::group(ui, "Plot style");
         // The current layout's (or Model's) plot style table; named tables give the current plot style.
         let space = app.session.layout_space();
         let (sheet, current) = space
@@ -1162,13 +1134,36 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         // New... and Edit... open the Plot Style Manager (after this palette's own command).
         let manager = plot_style_table_row(ui, d, &sheet, &current, &mut act);
-        prop_row(ui, "Plot style attached to", |ui| read_only(ui, &sheet));
+        prop_row(ui, "Plot table attached to", |ui| read_only(ui, &sheet));
         let kind = match &table {
             Some(t) if t.is_color_dependent() => "Color-dependent",
             Some(_) => "Named",
             None => "Not available",
         };
         prop_row(ui, "Plot table type", |ui| read_only(ui, kind));
+        // The current view, as AutoCAD lists it with nothing selected.
+        grid::group(ui, "View");
+        let view = app.session.state().map(|st| st.view()).unwrap_or_default();
+        let aspect = app.canvas.xf.map_or(1.0, |x| f64::from(x.rect.width()) / f64::from(x.rect.height().max(1.0)));
+        for (label, v) in [("Center X", view.center.x), ("Center Y", view.center.y), ("Center Z", 0.0), ("Height", view.height), ("Width", view.height * aspect)] {
+            prop_row(ui, label, |ui| read_only(ui, &format!("{v:.4}")));
+        }
+        grid::group(ui, "Misc");
+        prop_row(ui, "Annotation scale", |ui| read_only(ui, &h.str("CANNOSCALE", "1:1")));
+        let icon = h.i64("UCSICON", 3);
+        let yes_no = |b: bool| if b { "Yes" } else { "No" };
+        prop_row(ui, "UCS icon On", |ui| {
+            if let Some(v) = pick_menu(ui, yes_no(icon & 1 != 0), ["Yes", "No"].map(String::from)) {
+                act("setvar", json!({ "name": "UCSICON", "value": if v == "Yes" { icon | 1 } else { icon & !1 } }));
+            }
+        });
+        prop_row(ui, "UCS icon at origin", |ui| {
+            if let Some(v) = pick_menu(ui, yes_no(icon & 2 != 0), ["Yes", "No"].map(String::from)) {
+                act("setvar", json!({ "name": "UCSICON", "value": if v == "Yes" { icon | 2 } else { icon & !2 } }));
+            }
+        });
+        prop_row(ui, "UCS per viewport", |ui| read_only(ui, yes_no(h.i64("UCSVP", 0) != 0)));
+        prop_row(ui, "UCS Name", |ui| read_only(ui, &h.str("UCSNAME", "")));
         if let Some((c, p)) = action {
             let _ = app.run(c, p);
         }
@@ -1363,56 +1358,30 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         geometry_group(ui, &group, &e.kind);
         match &e.kind {
             EntityKind::Line(l) => {
-                prop_row(ui, "Start X", |ui| {
-                    if let Some(f) = number(edit_field(ui, ui.scope_id().with(("sx", ids)), len(l.a.x)), &mut bad) {
-                        set = Some(json!({ "handles": ids, "start": [f, l.a.y] }));
-                    }
-                });
-                prop_row(ui, "Start Y", |ui| {
-                    if let Some(f) = number(edit_field(ui, ui.scope_id().with(("sy", ids)), len(l.a.y)), &mut bad) {
-                        set = Some(json!({ "handles": ids, "start": [l.a.x, f] }));
-                    }
-                });
-                prop_row(ui, "End X", |ui| {
-                    if let Some(f) = number(edit_field(ui, ui.scope_id().with(("ex", ids)), len(l.b.x)), &mut bad) {
-                        set = Some(json!({ "handles": ids, "end": [f, l.b.y] }));
-                    }
-                });
-                prop_row(ui, "End Y", |ui| {
-                    if let Some(f) = number(edit_field(ui, ui.scope_id().with(("ey", ids)), len(l.b.y)), &mut bad) {
-                        set = Some(json!({ "handles": ids, "end": [l.b.x, f] }));
-                    }
-                });
-                let dlt = l.b.xy() - l.a.xy();
-                prop_row(ui, "Delta X", |ui| read_only(ui, &len(dlt.x)));
-                prop_row(ui, "Delta Y", |ui| read_only(ui, &len(dlt.y)));
-                // Length and angle keep the start point and move the end point.
-                num(ui, "Length", "length", len(dlt.len()), &mut set, &mut bad, ids);
-                num(ui, "Angle", "angle", real(dlt.angle().to_degrees()), &mut set, &mut bad, ids);
+                let rows = object_rows::Rows { ids, len: &len, group: &group };
+                if let Some(p) = object_rows::line(ui, l, &rows, &mut bad) {
+                    set = Some(p);
+                }
             }
             EntityKind::Circle(c) => {
-                num(ui, "Center X", "cx", len(c.center.x), &mut set, &mut bad, ids);
-                num(ui, "Center Y", "cy", len(c.center.y), &mut set, &mut bad, ids);
-                num(ui, "Radius", "radius", len(c.radius), &mut set, &mut bad, ids);
-                num(ui, "Diameter", "diameter", len(c.radius * 2.0), &mut set, &mut bad, ids);
-                num(ui, "Circumference", "circumference", len(c.radius * std::f64::consts::TAU), &mut set, &mut bad, ids);
-                num(ui, "Area", "area", real(c.radius * c.radius * std::f64::consts::PI), &mut set, &mut bad, ids);
-                if let Some(v) = &mut set
-                    && let Some(o) = v.as_object_mut()
-                {
-                    if let Some(x) = o.remove("cx") {
-                        o.insert("center".into(), json!([x, c.center.y]));
-                    }
-                    if let Some(y) = o.remove("cy") {
-                        o.insert("center".into(), json!([c.center.x, y]));
-                    }
+                let rows = object_rows::Rows { ids, len: &len, group: &group };
+                if let Some(p) = object_rows::circle(ui, c, e.common.extrusion, &rows, &mut bad) {
+                    set = Some(p);
                 }
             }
             EntityKind::Arc(a) => {
-                num(ui, "Radius", "radius", len(a.radius), &mut set, &mut bad, ids);
-                num(ui, "Start angle", "startAngle", real(a.start.to_degrees()), &mut set, &mut bad, ids);
-                num(ui, "End angle", "endAngle", real(a.end.to_degrees()), &mut set, &mut bad, ids);
+                let rows = object_rows::Rows { ids, len: &len, group: &group };
+                if let Some(p) = object_rows::arc(ui, a, e.common.extrusion, &rows, &mut bad) {
+                    set = Some(p);
+                }
             }
+            EntityKind::Ellipse(el) => object_rows::ellipse(ui, el, &object_rows::Rows { ids, len: &len, group: &group }),
+            EntityKind::Point(pt) => {
+                if let Some(p) = object_rows::point(ui, pt.p, &object_rows::Rows { ids, len: &len, group: &group }, &mut bad) {
+                    set = Some(p);
+                }
+            }
+            EntityKind::XLine(l) | EntityKind::Ray(l) => object_rows::ray(ui, l, &object_rows::Rows { ids, len: &len, group: &group }),
             // A multileader's leader and text, grouped as drafters know them (#1081).
             EntityKind::MLeader(ml) => {
                 let rows = mleader_props::Rows { ids, len: &len, group: &group };

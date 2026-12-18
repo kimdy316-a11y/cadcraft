@@ -72,7 +72,8 @@ fn the_leader_shows_while_its_text_is_typed_and_esc_asks_to_keep_it() {
     h.run_steps(3);
     assert!(h.query_by_label("Do you want to save your text changes?").is_some(), "Esc asks");
     assert!(h.state().session.running.is_some(), "the leader waits for the answer");
-    h.get_by_label("Yes").click();
+    // The question's Yes (the palette's cells can show Yes too).
+    h.query_all_by_label("Yes").last().unwrap().click();
     h.run_steps(3);
     assert!(h.state().session.running.is_none());
     let ls = leaders(&h);
@@ -93,7 +94,7 @@ fn no_drops_the_leader_and_cancel_goes_back_to_the_text() {
     assert!(h.state().session.running.is_some(), "back at the text");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    h.get_by_label("No").click();
+    h.query_all_by_label("No").last().unwrap().click();
     h.run_steps(3);
     assert!(h.state().session.running.is_none());
     assert!(leaders(&h).is_empty(), "No places nothing");

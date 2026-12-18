@@ -2,7 +2,8 @@
 //! (Current Vertex and its point and widths, Global width, Elevation, Area, Length) and Misc
 //! (Closed, Linetype generation).
 
-use cadcraft_doc::{Drawing, Handle, Hatch, Insert, LwPolyline};
+use cadcraft_doc::{Arc, Circle, Drawing, Ellipse, Handle, Hatch, Insert, LwPolyline, RayLine};
+use cadcraft_geom::Vec3;
 use serde_json::{Value, json};
 
 use super::{edit_field, number, pick_menu, prop_row, read_only};
@@ -261,4 +262,141 @@ pub(super) fn hatch(ui: &mut egui::Ui, d: &Drawing, h: &Hatch, r: &Rows<'_>, bad
     prop_row(ui, "Area", |ui| read_only(ui, &format!("{area:.4}")));
     prop_row(ui, "Cumulative Area", |ui| read_only(ui, &format!("{area:.4}")));
     out
+}
+
+/// An editable length row: `shown` in the drawing's units, `make` the parameters of a typed value.
+fn length(ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, r: &Rows<'_>, label: &str, key: &str, shown: f64, make: &dyn Fn(f64) -> Value) {
+    let ids = r.ids;
+    prop_row(ui, label, |ui| {
+        if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", key, ids)), (r.len)(shown)), bad) {
+            *out = Some(make(f));
+        }
+    });
+}
+
+/// An editable angle row in degrees.
+fn degrees(ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, r: &Rows<'_>, label: &str, key: &str, radians: f64) {
+    let ids = r.ids;
+    prop_row(ui, label, |ui| {
+        let shown = cadcraft_engine::units::format_angle(radians, 0, 4);
+        if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", key, ids)), shown), bad) {
+            *out = Some(json!({ "handles": ids, key: f }));
+        }
+    });
+}
+
+/// The Normal X, Y and Z rows: the object's extrusion direction.
+fn normal(ui: &mut egui::Ui, n: Vec3) {
+    for (label, v) in [("Normal X", n.x), ("Normal Y", n.y), ("Normal Z", n.z)] {
+        prop_row(ui, label, |ui| read_only(ui, &format!("{v:.4}")));
+    }
+}
+
+/// One line's Geometry rows: Start X, Y, Z, End X, Y, Z, Delta X, Y, Z, Length and Angle.
+pub(super) fn line(ui: &mut egui::Ui, l: &cadcraft_doc::Line, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
+    let ids = r.ids;
+    let mut out = None;
+    let (a, b) = (l.a, l.b);
+    length(ui, &mut out, bad, r, "Start X", "sx", a.x, &|f| json!({ "handles": ids, "start": [f, a.y] }));
+    length(ui, &mut out, bad, r, "Start Y", "sy", a.y, &|f| json!({ "handles": ids, "start": [a.x, f] }));
+    prop_row(ui, "Start Z", |ui| read_only(ui, &(r.len)(a.z)));
+    length(ui, &mut out, bad, r, "End X", "ex", b.x, &|f| json!({ "handles": ids, "end": [f, b.y] }));
+    length(ui, &mut out, bad, r, "End Y", "ey", b.y, &|f| json!({ "handles": ids, "end": [b.x, f] }));
+    prop_row(ui, "End Z", |ui| read_only(ui, &(r.len)(b.z)));
+    let d = b - a;
+    for (label, v) in [("Delta X", d.x), ("Delta Y", d.y), ("Delta Z", d.z)] {
+        prop_row(ui, label, |ui| read_only(ui, &(r.len)(v)));
+    }
+    // Length and angle keep the start point and move the end point.
+    length(ui, &mut out, bad, r, "Length", "length", d.xy().len(), &|f| json!({ "handles": ids, "length": f }));
+    degrees(ui, &mut out, bad, r, "Angle", "angle", d.xy().angle());
+    out
+}
+
+/// One circle's Geometry rows: Center X, Y, Z, Radius, Diameter, Circumference, Area, Normal.
+pub(super) fn circle(ui: &mut egui::Ui, c: &Circle, n: Vec3, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
+    let ids = r.ids;
+    let mut out = None;
+    let ctr = c.center;
+    length(ui, &mut out, bad, r, "Center X", "cx", ctr.x, &|f| json!({ "handles": ids, "center": [f, ctr.y] }));
+    length(ui, &mut out, bad, r, "Center Y", "cy", ctr.y, &|f| json!({ "handles": ids, "center": [ctr.x, f] }));
+    prop_row(ui, "Center Z", |ui| read_only(ui, &(r.len)(ctr.z)));
+    length(ui, &mut out, bad, r, "Radius", "radius", c.radius, &|f| json!({ "handles": ids, "radius": f }));
+    length(ui, &mut out, bad, r, "Diameter", "diameter", c.radius * 2.0, &|f| json!({ "handles": ids, "diameter": f }));
+    length(ui, &mut out, bad, r, "Circumference", "circumference", c.radius * std::f64::consts::TAU, &|f| json!({ "handles": ids, "circumference": f }));
+    prop_row(ui, "Area", |ui| {
+        let shown = format!("{:.4}", c.radius * c.radius * std::f64::consts::PI);
+        if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", "area", ids)), shown), bad) {
+            out = Some(json!({ "handles": ids, "area": f }));
+        }
+    });
+    normal(ui, n);
+    out
+}
+
+/// One arc's Geometry rows: Center X, Y, Z, Radius, Start angle, End angle, Total angle, Arc
+/// length, Area (between the arc and its chord) and Normal.
+pub(super) fn arc(ui: &mut egui::Ui, a: &Arc, n: Vec3, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
+    let ids = r.ids;
+    let mut out = None;
+    let ctr = a.center;
+    length(ui, &mut out, bad, r, "Center X", "cx", ctr.x, &|f| json!({ "handles": ids, "center": [f, ctr.y] }));
+    length(ui, &mut out, bad, r, "Center Y", "cy", ctr.y, &|f| json!({ "handles": ids, "center": [ctr.x, f] }));
+    prop_row(ui, "Center Z", |ui| read_only(ui, &(r.len)(ctr.z)));
+    length(ui, &mut out, bad, r, "Radius", "radius", a.radius, &|f| json!({ "handles": ids, "radius": f }));
+    degrees(ui, &mut out, bad, r, "Start angle", "startAngle", a.start);
+    degrees(ui, &mut out, bad, r, "End angle", "endAngle", a.end);
+    let total = (a.end - a.start).rem_euclid(std::f64::consts::TAU);
+    prop_row(ui, "Total angle", |ui| read_only(ui, &cadcraft_engine::units::format_angle(total, 0, 4)));
+    prop_row(ui, "Arc length", |ui| read_only(ui, &(r.len)(a.radius * total)));
+    let area = a.radius * a.radius / 2.0 * (total - total.sin());
+    prop_row(ui, "Area", |ui| read_only(ui, &format!("{area:.4}")));
+    normal(ui, n);
+    out
+}
+
+/// One ellipse's Geometry rows: Center X, Y, Z, Major radius, Minor radius, Radius ratio, Start
+/// angle, End angle and Area.
+pub(super) fn ellipse(ui: &mut egui::Ui, e: &Ellipse, r: &Rows<'_>) {
+    for (label, v) in [("Center X", e.center.x), ("Center Y", e.center.y), ("Center Z", e.center.z)] {
+        prop_row(ui, label, |ui| read_only(ui, &(r.len)(v)));
+    }
+    let major = e.major.xy().len();
+    prop_row(ui, "Major radius", |ui| read_only(ui, &(r.len)(major)));
+    prop_row(ui, "Minor radius", |ui| read_only(ui, &(r.len)(major * e.ratio)));
+    prop_row(ui, "Radius ratio", |ui| read_only(ui, &format!("{:.4}", e.ratio)));
+    prop_row(ui, "Start angle", |ui| read_only(ui, &cadcraft_engine::units::format_angle(e.start, 0, 4)));
+    prop_row(ui, "End angle", |ui| read_only(ui, &cadcraft_engine::units::format_angle(e.end, 0, 4)));
+    let sweep = (e.end - e.start).rem_euclid(std::f64::consts::TAU);
+    let whole = sweep < 1e-9 || (sweep - std::f64::consts::TAU).abs() < 1e-9;
+    let area = if whole { std::f64::consts::PI * major * major * e.ratio } else { 0.5 * major * major * e.ratio * sweep };
+    prop_row(ui, "Area", |ui| read_only(ui, &format!("{area:.4}")));
+}
+
+/// One point's Geometry rows: Position X, Y and Z.
+pub(super) fn point(ui: &mut egui::Ui, p: Vec3, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
+    let ids = r.ids;
+    let mut out = None;
+    length(ui, &mut out, bad, r, "Position X", "px", p.x, &|f| json!({ "handles": ids, "position": [f, p.y] }));
+    length(ui, &mut out, bad, r, "Position Y", "py", p.y, &|f| json!({ "handles": ids, "position": [p.x, f] }));
+    prop_row(ui, "Position Z", |ui| read_only(ui, &(r.len)(p.z)));
+    out
+}
+
+/// A construction line's or ray's Geometry rows: Basepoint, Second point and Direction vector.
+pub(super) fn ray(ui: &mut egui::Ui, l: &RayLine, r: &Rows<'_>) {
+    let second = l.base + l.dir;
+    for (label, v) in [
+        ("Basepoint X", l.base.x),
+        ("Basepoint Y", l.base.y),
+        ("Basepoint Z", l.base.z),
+        ("Second point X", second.x),
+        ("Second point Y", second.y),
+        ("Second point Z", second.z),
+    ] {
+        prop_row(ui, label, |ui| read_only(ui, &(r.len)(v)));
+    }
+    for (label, v) in [("Direction vector X", l.dir.x), ("Direction vector Y", l.dir.y), ("Direction vector Z", l.dir.z)] {
+        prop_row(ui, label, |ui| read_only(ui, &format!("{v:.4}")));
+    }
 }
