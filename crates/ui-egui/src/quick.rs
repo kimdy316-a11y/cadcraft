@@ -74,16 +74,21 @@ fn pretty(k: &str) -> String {
     if matches!(k, "const_width" | "constWidth") {
         return "Global width".into();
     }
-    let k = &k.replace('_', " ");
+    let chars: Vec<char> = k.replace('_', " ").chars().collect();
     let mut out = String::new();
-    for (i, c) in k.chars().enumerate() {
+    for (i, c) in chars.iter().enumerate() {
         if i == 0 {
             out.extend(c.to_uppercase());
         } else if c.is_uppercase() {
+            // "startWidth" → "Start width", but "centerX" → "Center X" (a lone capital stays).
             out.push(' ');
-            out.extend(c.to_lowercase());
+            if chars.get(i + 1).is_some_and(|n| n.is_lowercase()) {
+                out.extend(c.to_lowercase());
+            } else {
+                out.push(*c);
+            }
         } else {
-            out.push(c);
+            out.push(*c);
         }
     }
     out

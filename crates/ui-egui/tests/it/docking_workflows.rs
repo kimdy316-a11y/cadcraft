@@ -324,14 +324,13 @@ fn window_menu_reopens_closed_and_new_palettes_in_their_dock_groups() {
     let layout = h.state().ui.docking.layout();
     assert_eq!(dock_panels(layout, DockEdge::Start), [[[Panel::ToolSets]]]);
     assert_eq!(columns(layout, DockEdge::Start)[0].width, Some(TOOL_SETS_WIDTH));
-    // After Reset nothing has a recorded place: External References opens below Properties.
+    // External References opens floating the first time, as AutoCAD's palette does; the right
+    // dock keeps Layers and Properties.
     h.state_mut().run("ui.dock.reset", json!({})).unwrap();
     h.state_mut().run("xref", serde_json::Value::Null).unwrap();
     h.run_steps(3);
-    assert_eq!(
-        dock_panels(h.state().ui.docking.layout(), DockEdge::End),
-        [vec![vec![Panel::Layers], vec![Panel::Properties], vec![Panel::ExternalRefs]]]
-    );
+    assert_eq!(dock_panels(h.state().ui.docking.layout(), DockEdge::End), [vec![vec![Panel::Layers], vec![Panel::Properties]]]);
+    assert!(h.state().ui.docking.layout().contains(&Panel::ExternalRefs));
     // Tool Sets with no recorded place and no left dock makes one at its width (the default
     // layout records none).
     h.state_mut().ui.docking = cadcraft_ui_egui::docking::default_workspace();

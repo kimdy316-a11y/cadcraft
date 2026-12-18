@@ -87,14 +87,15 @@ fn autosave_save_version_and_right_click_in_options() {
     let ctx = egui::Context::default();
     cadcraft_ui_egui::framework::install_headless(&ctx);
     a.run("options", json!({"QNEWTEMPLATE": "Forgiarini.dwt"})).unwrap();
-    a.ui.dialog = Some("options:files".into());
+    // CADCraft's own preferences are in CADCraft Settings; Options is laid out as AutoCAD's.
+    a.ui.dialog = Some("settings:files".into());
     frame(&mut a, &ctx, Vec::new(), 0.0);
     let text = frame(&mut a, &ctx, Vec::new(), 0.1);
     for l in ["Default save version", "2010", "Automatic save every", "\n25\n", "Automatic save file location", "Default template", "Forgiarini.dwt"]
     {
         assert!(text.contains(l), "{l} missing:\n{text}");
     }
-    a.ui.dialog = Some("options:preferences".into());
+    a.ui.dialog = Some("settings:preferences".into());
     frame(&mut a, &ctx, Vec::new(), 0.2);
     assert!(frame(&mut a, &ctx, Vec::new(), 0.3).contains("Time-sensitive right-click"));
 
@@ -158,7 +159,7 @@ fn interface_scale_in_options() {
 
     // The Display tab shows it.
     a.run("options", json!({"interfaceScale": 1.25})).unwrap();
-    a.ui.dialog = Some("options:display".into());
+    a.ui.dialog = Some("settings:display".into());
     frame(&mut a, &ctx, Vec::new(), 0.4);
     let text = frame(&mut a, &ctx, Vec::new(), 0.5);
     assert!(text.contains("Interface scale") && text.contains("125 %"), "{text}");
