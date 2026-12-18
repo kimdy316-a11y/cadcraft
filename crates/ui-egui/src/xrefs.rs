@@ -260,87 +260,15 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     st.selected.retain(|n| all.iter().any(|r| &r.name == n));
     let missing = all.iter().filter(|r| r.missing()).count();
     let mut shown: Vec<&Row> = all.iter().filter(|r| !st.missing_only || r.missing()).collect();
-    shown.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    shown.sort_by_key(|r| r.name.to_lowercase());
     if st.descending {
         shown.reverse();
     }
-    let mut act: Option<Act> = None;
     ui.add_space(4.0);
-    // The toolbar.
-    ui.horizontal(|ui| {
-        ui.add_space(6.0);
-        ui.spacing_mut().item_spacing.x = 0.0;
-        if tool(ui, "Attach DWG...", true, paint_attach).clicked() {
-            act = Some(Act::Attach);
-        }
-        let attach = [("Attach DWG...", true), ("Attach Image...", true), ("Attach DWF...", false), ("Attach DGN...", false), ("Attach PDF...", true)];
-        match arrow_menu(ui, "Attach", &attach) {
-            Some("Attach DWG...") => act = Some(Act::Attach),
-            Some("Attach Image...") => act = Some(Act::Start("imageattach")),
-            Some("Attach PDF...") => act = Some(Act::Start("pdfimport")),
-            _ => {}
-        }
-        ui.add_space(6.0);
-        if tool(ui, "Reload All References", !all.is_empty(), paint_reload).clicked() {
-            act = Some(Act::Run("-xref", json!({ "option": "reload", "names": "*" })));
-        }
-        if arrow_menu(ui, "Refresh/Reload All References", &[("Refresh", false), ("Reload All References", !all.is_empty())]) == Some("Reload All References") {
-            act = Some(Act::Run("-xref", json!({ "option": "reload", "names": "*" })));
-        }
-        ui.add_space(6.0);
-        let any = !st.selected.is_empty();
-        tool(ui, "Change Path", any, paint_path);
-        if let Some(c) = arrow_menu(ui, "Change Path", &[("Make Absolute", any), ("Make Relative", any), ("Remove Path", any), ("Select New Path...", any), ("Find and Replace...", false)]) {
-            act = path_act(app, &all, &st.selected, c);
-        }
-        ui.add_space(6.0);
-        tool(ui, "Help", false, paint_help);
-    });
-    ui.add_space(4.0);
-    // The Missing switch on its own row at the right: only the references not found.
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(8.0);
-            let (r, resp) = ui.allocate_exact_size(egui::vec2(30.0, 16.0), egui::Sense::click());
-            ui.painter().rect_filled(r, 8.0, if st.missing_only { t.accent } else { t.control });
-            ui.painter().rect_stroke(r, 8.0, egui::Stroke::new(1.0, t.text_dim), egui::StrokeKind::Inside);
-            let knob = if st.missing_only { r.right() - 8.0 } else { r.left() + 8.0 };
-            ui.painter().circle_filled(egui::pos2(knob, r.center().y), 5.5, t.text);
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.missing_only, crate::tl!("Missing")));
-            if resp.clicked() {
-                st.missing_only = !st.missing_only;
-            }
-            ui.add_space(6.0);
-            ui.label(crate::tf!("Missing ({n})", n = missing));
-        });
-    });
+    let mut act = toolbar(app, ui, &all, &mut st, missing);
     ui.add_space(4.0);
     // The File References pane.
-    let header = |ui: &mut egui::Ui, title: &str| {
-        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
-        ui.painter().rect_filled(r, 0.0, t.chrome_dark);
-        ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(title), egui::FontId::proportional(14.0), t.text);
-        r
-    };
-    let hr = header(ui, "File References");
-    let list_btn = egui::Rect::from_center_size(egui::pos2(hr.right() - 40.0, hr.center().y), egui::vec2(18.0, 18.0));
-    let tree_btn = egui::Rect::from_center_size(egui::pos2(hr.right() - 16.0, hr.center().y), egui::vec2(18.0, 18.0));
-    for (r, name, tree) in [(list_btn, "List View", false), (tree_btn, "Tree View", true)] {
-        let b = ui.interact(r, ui.scope_id().with(name), egui::Sense::click());
-        let on = st.tree == tree;
-        if on {
-            ui.painter().rect_filled(r, 2.0, t.control_hover);
-        }
-        for k in 0..3 {
-            let y = r.top() + 5.0 + k as f32 * 4.0;
-            let x0 = if tree && k > 0 { r.left() + 7.0 } else { r.left() + 3.0 };
-            ui.painter().line_segment([egui::pos2(x0, y), egui::pos2(r.right() - 3.0, y)], egui::Stroke::new(1.2, t.text));
-        }
-        b.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, crate::i18n::t(name)));
-        if b.clicked() {
-            st.tree = tree;
-        }
-    }
+    file_references_header(ui, &mut st);
     let cols: [(&str, f32); 6] = [("Reference Name", 0.24), ("Status", 0.15), ("Size", 0.12), ("Type", 0.13), ("Date", 0.16), ("Saved Path", 0.20)];
     let w = ui.available_width();
     let x_of = |i: usize, left: f32| left + cols[..i].iter().map(|(_, f)| f * w).sum::<f32>();
@@ -472,7 +400,7 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     if !st.hide_details {
         let (div, _) = ui.allocate_exact_size(egui::vec2(w, 8.0), egui::Sense::hover());
         ui.painter().text(div.center(), egui::Align2::CENTER_CENTER, "·····", egui::FontId::proportional(10.0), t.text_dim);
-        let dr = header(ui, "Details");
+        let dr = pane_header(ui, "Details");
         let detail_btn = egui::Rect::from_center_size(egui::pos2(dr.right() - 52.0, dr.center().y), egui::vec2(18.0, 18.0));
         let preview_btn = egui::Rect::from_center_size(egui::pos2(dr.right() - 30.0, dr.center().y), egui::vec2(18.0, 18.0));
         for (r, name, preview) in [(detail_btn, "Details", false), (preview_btn, "Preview", true)] {
@@ -498,6 +426,11 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     }
     ctx.data_mut(|d| d.insert_temp(state_id(), st));
+    do_act(app, &ctx, &all, act);
+}
+
+/// Carry out what the palette asked for.
+fn do_act(app: &mut CadApp, ctx: &egui::Context, all: &[Row], act: Option<Act>) {
     match act {
         Some(Act::Start(id)) => app.start(id),
         Some(Act::Run(id, p)) => {
@@ -506,11 +439,11 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         }
         Some(Act::Attach) => crate::xref_attach::begin(app),
-        Some(Act::Bind(names)) => crate::xref_attach::bind_dialog(&ctx, names),
+        Some(Act::Bind(names)) => crate::xref_attach::bind_dialog(ctx, names),
         Some(Act::PathType(kind)) => {
             let selected = ctx.data(|d| d.get_temp::<State>(state_id())).unwrap_or_default().selected;
             for name in selected {
-                if let Some(Act::Run(id, p)) = path_act(app, &all, &[name], kind)
+                if let Some(Act::Run(id, p)) = path_act(app, all, &[name], kind)
                     && let Err(e) = app.run(id, p)
                 {
                     app.set_status(e);
@@ -545,6 +478,95 @@ fn relink(app: &mut CadApp, name: String) {
 /// The selected rows.
 fn app_rows<'a>(all: &'a [Row], selected: &[String]) -> Vec<&'a Row> {
     all.iter().filter(|r| selected.contains(&r.name)).collect()
+}
+
+
+/// A pane's title bar (File References, Details).
+fn pane_header(ui: &mut egui::Ui, title: &str) -> egui::Rect {
+    let t = crate::theme::Tokens::get();
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
+    ui.painter().rect_filled(r, 0.0, t.chrome_dark);
+    ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(title), egui::FontId::proportional(14.0), t.text);
+    r
+}
+
+/// The File References title with its List and Tree view buttons.
+fn file_references_header(ui: &mut egui::Ui, st: &mut State) {
+    let t = crate::theme::Tokens::get();
+    let hr = pane_header(ui, "File References");
+    let list_btn = egui::Rect::from_center_size(egui::pos2(hr.right() - 40.0, hr.center().y), egui::vec2(18.0, 18.0));
+    let tree_btn = egui::Rect::from_center_size(egui::pos2(hr.right() - 16.0, hr.center().y), egui::vec2(18.0, 18.0));
+    for (r, name, tree) in [(list_btn, "List View", false), (tree_btn, "Tree View", true)] {
+        let b = ui.interact(r, ui.scope_id().with(name), egui::Sense::click());
+        let on = st.tree == tree;
+        if on {
+            ui.painter().rect_filled(r, 2.0, t.control_hover);
+        }
+        for k in 0..3 {
+            let y = r.top() + 5.0 + k as f32 * 4.0;
+            let x0 = if tree && k > 0 { r.left() + 7.0 } else { r.left() + 3.0 };
+            ui.painter().line_segment([egui::pos2(x0, y), egui::pos2(r.right() - 3.0, y)], egui::Stroke::new(1.2, t.text));
+        }
+        b.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, crate::i18n::t(name)));
+        if b.clicked() {
+            st.tree = tree;
+        }
+    }
+}
+
+/// The toolbar (Attach, Refresh/Reload, Change Path, Help) and the Missing switch under it.
+fn toolbar(app: &CadApp, ui: &mut egui::Ui, all: &[Row], st: &mut State, missing: usize) -> Option<Act> {
+    let t = crate::theme::Tokens::get();
+    let mut act: Option<Act> = None;
+    // The toolbar.
+    ui.horizontal(|ui| {
+        ui.add_space(6.0);
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if tool(ui, "Attach DWG...", true, paint_attach).clicked() {
+            act = Some(Act::Attach);
+        }
+        let attach = [("Attach DWG...", true), ("Attach Image...", true), ("Attach DWF...", false), ("Attach DGN...", false), ("Attach PDF...", true)];
+        match arrow_menu(ui, "Attach", &attach) {
+            Some("Attach DWG...") => act = Some(Act::Attach),
+            Some("Attach Image...") => act = Some(Act::Start("imageattach")),
+            Some("Attach PDF...") => act = Some(Act::Start("pdfimport")),
+            _ => {}
+        }
+        ui.add_space(6.0);
+        if tool(ui, "Reload All References", !all.is_empty(), paint_reload).clicked() {
+            act = Some(Act::Run("-xref", json!({ "option": "reload", "names": "*" })));
+        }
+        if arrow_menu(ui, "Refresh/Reload All References", &[("Refresh", false), ("Reload All References", !all.is_empty())]) == Some("Reload All References") {
+            act = Some(Act::Run("-xref", json!({ "option": "reload", "names": "*" })));
+        }
+        ui.add_space(6.0);
+        let any = !st.selected.is_empty();
+        tool(ui, "Change Path", any, paint_path);
+        if let Some(c) = arrow_menu(ui, "Change Path", &[("Make Absolute", any), ("Make Relative", any), ("Remove Path", any), ("Select New Path...", any), ("Find and Replace...", false)]) {
+            act = path_act(app, all, &st.selected, c);
+        }
+        ui.add_space(6.0);
+        tool(ui, "Help", false, paint_help);
+    });
+    ui.add_space(4.0);
+    // The Missing switch on its own row at the right: only the references not found.
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(8.0);
+            let (r, resp) = ui.allocate_exact_size(egui::vec2(30.0, 16.0), egui::Sense::click());
+            ui.painter().rect_filled(r, 8.0, if st.missing_only { t.accent } else { t.control });
+            ui.painter().rect_stroke(r, 8.0, egui::Stroke::new(1.0, t.text_dim), egui::StrokeKind::Inside);
+            let knob = if st.missing_only { r.right() - 8.0 } else { r.left() + 8.0 };
+            ui.painter().circle_filled(egui::pos2(knob, r.center().y), 5.5, t.text);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.missing_only, crate::tl!("Missing")));
+            if resp.clicked() {
+                st.missing_only = !st.missing_only;
+            }
+            ui.add_space(6.0);
+            ui.label(crate::tf!("Missing ({n})", n = missing));
+        });
+    });
+    act
 }
 
 /// A Change Path choice for the selected references: the `-xref path` call that does it.

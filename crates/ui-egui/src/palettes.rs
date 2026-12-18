@@ -1012,6 +1012,166 @@ fn plot_style_table_row(
     manager
 }
 
+
+/// The no-selection Color row's menu (CECOLOR): the colour chosen, as an ACI number.
+fn current_color_menu(ui: &mut egui::Ui, h: &cadcraft_doc::Header) -> Option<i64> {
+    let mut out = None;
+    ui.menu_button(format!("■ {}", crate::i18n::t(&Color::from_aci(h.i64("CECOLOR", 256) as i16).name())), |ui| {
+        for (n, c) in [("ByLayer", 256), ("ByBlock", 0), ("Red", 1), ("Yellow", 2), ("Green", 3), ("Cyan", 4), ("Blue", 5), ("Magenta", 6), ("White", 7)] {
+            if ui.button(crate::i18n::t(n)).clicked() {
+                out = Some(c);
+                ui.close();
+            }
+        }
+    });
+    out
+}
+
+/// The no-selection Lineweight row's menu (CELWEIGHT): the LWEIGHT value chosen.
+fn current_lineweight_menu(ui: &mut egui::Ui, h: &cadcraft_doc::Header) -> Option<Value> {
+    let mut out = None;
+    ui.menu_button(crate::i18n::t(&cadcraft_doc::Lineweight::from_dxf(h.i64("CELWEIGHT", -1) as i16).name()), |ui| {
+        for n in ["ByLayer", "ByBlock", "Default"] {
+            if ui.button(crate::i18n::t(n)).clicked() {
+                out = Some(json!(n));
+                ui.close();
+            }
+        }
+        for v in cadcraft_doc::Lineweight::STANDARD {
+            if ui.button(format!("{:.2} mm", f64::from(v) / 100.0)).clicked() {
+                out = Some(json!(f64::from(v) / 100.0));
+                ui.close();
+            }
+        }
+    });
+    out
+}
+
+
+/// With nothing selected: the current properties for new objects (General, Plot style, View,
+/// Misc), each row running the command that sets it.
+fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
+    let Ok(d) = app.session.doc() else { return };
+    let h = &d.header;
+    let (lu, lp) = (h.i64("LUNITS", 2), h.i64("LUPREC", 4));
+    let len = |v: f64| cadcraft_engine::units::format_distance(v, lu, lp);
+    let mut bad: Option<String> = None;
+    // Current properties for new objects; each row runs the command that sets it.
+    let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
+    let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
+    let mut action: Option<(&str, Value)> = None;
+    let mut act = |c: &'static str, p: Value| action = Some((c, p));
+    // In the Block Editor, the edited block's name and description come first.
+    let edited = app.session.state().ok().and_then(|st| {
+        let be = st.block_edit.as_ref().filter(|be| !be.current)?;
+        let b = d.block(&be.name).or_else(|| be.host.doc.block(&be.name));
+        Some((be.name.clone(), b.map(|b| b.description.clone()).unwrap_or_default()))
+    });
+    if let Some((name, description)) = edited {
+        prop_row(ui, "Name", |ui| {
+            value_box(ui, &name, false, false).on_hover_text(crate::tl!("Read-only"));
+        });
+        prop_row(ui, "Description", |ui| {
+            if let Some(text) = edit_field(ui, ui.scope_id().with("block_description"), description) {
+                act("blocks.description", json!({ "description": text }));
+            }
+        });
+    }
+    grid::group(ui, "General");
+    prop_row(ui, "Color", |ui| {
+        if let Some(c) = current_color_menu(ui, h) {
+            act("color", json!({ "color": c }));
+        }
+    });
+    prop_row(ui, "Layer", |ui| {
+        if let Some(l) = pick_menu(ui, &h.str("CLAYER", "0"), layers) {
+            act("layer.current", json!({ "name": l }));
+        }
+    });
+    prop_row(ui, "Linetype", |ui| {
+        let items = ["ByLayer", "ByBlock"]
+            .map(String::from)
+            .into_iter()
+            .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())));
+        if let Some(l) = pick_menu(ui, &h.str("CELTYPE", "ByLayer"), items) {
+            act("linetype", json!({ "current": l }));
+        }
+    });
+    prop_row(ui, "Linetype scale", |ui| {
+        if let Some(f) = number(edit_field(ui, ui.scope_id().with("cur_celtscale"), format!("{:.4}", h.f64("CELTSCALE", 1.0))), &mut bad) {
+            act("setvar", json!({ "name": "CELTSCALE", "value": f }));
+        }
+    });
+    prop_row(ui, "Lineweight", |ui| {
+        if let Some(v) = current_lineweight_menu(ui, h) {
+            act("lweight", json!({ "lineweight": v }));
+        }
+    });
+    prop_row(ui, "Transparency", |ui| unavailable(ui, "ByLayer"));
+    prop_row(ui, "Thickness", |ui| {
+        if let Some(f) = number(edit_field(ui, ui.scope_id().with("cur_thickness"), len(h.f64("THICKNESS", 0.0))), &mut bad) {
+            act("setvar", json!({ "name": "THICKNESS", "value": f }));
+        }
+    });
+    grid::group(ui, "Plot style");
+    // The current layout's (or Model's) plot style table; named tables give the current plot style.
+    let space = app.session.layout_space();
+    let (sheet, current) = space
+        .layout()
+        .and_then(|n| d.layout(n).map(|l| (n.to_string(), l.page.plot_style_table.clone())))
+        .unwrap_or_else(|| ("Model".to_string(), d.model_page.as_ref().map(|m| m.plot_style_table.clone()).unwrap_or_default()));
+    let table = cadcraft_doc::plot_style_table(d, &current);
+    match table.as_ref().filter(|t| !t.is_color_dependent()) {
+        Some(t) => prop_row(ui, "Plot style", |ui| {
+            let items = ["ByLayer", "ByBlock"].map(String::from).into_iter().chain(t.styles.iter().map(|s| s.name.clone()));
+            if let Some(n) = pick_menu(ui, &h.str("CPLOTSTYLE", "ByLayer"), items) {
+                act("plotstyle", json!({ "name": n }));
+            }
+        }),
+        None => prop_row(ui, "Plot style", |ui| read_only(ui, "ByColor")),
+    }
+    // New... and Edit... open the Plot Style Manager (after this palette's own command).
+    let manager = plot_style_table_row(ui, d, &sheet, &current, &mut act);
+    prop_row(ui, "Plot table attached to", |ui| read_only(ui, &sheet));
+    let kind = match &table {
+        Some(t) if t.is_color_dependent() => "Color-dependent",
+        Some(_) => "Named",
+        None => "Not available",
+    };
+    prop_row(ui, "Plot table type", |ui| read_only(ui, kind));
+    // The current view, as AutoCAD lists it with nothing selected.
+    grid::group(ui, "View");
+    let view = app.session.state().map(|st| st.view()).unwrap_or_default();
+    let aspect = app.canvas.xf.map_or(1.0, |x| f64::from(x.rect.width()) / f64::from(x.rect.height().max(1.0)));
+    for (label, v) in [("Center X", view.center.x), ("Center Y", view.center.y), ("Center Z", 0.0), ("Height", view.height), ("Width", view.height * aspect)] {
+        prop_row(ui, label, |ui| read_only(ui, &format!("{v:.4}")));
+    }
+    grid::group(ui, "Misc");
+    prop_row(ui, "Annotation scale", |ui| read_only(ui, &h.str("CANNOSCALE", "1:1")));
+    let icon = h.i64("UCSICON", 3);
+    let yes_no = |b: bool| if b { "Yes" } else { "No" };
+    prop_row(ui, "UCS icon On", |ui| {
+        if let Some(v) = pick_menu(ui, yes_no(icon & 1 != 0), ["Yes", "No"].map(String::from)) {
+            act("setvar", json!({ "name": "UCSICON", "value": if v == "Yes" { icon | 1 } else { icon & !1 } }));
+        }
+    });
+    prop_row(ui, "UCS icon at origin", |ui| {
+        if let Some(v) = pick_menu(ui, yes_no(icon & 2 != 0), ["Yes", "No"].map(String::from)) {
+            act("setvar", json!({ "name": "UCSICON", "value": if v == "Yes" { icon | 2 } else { icon & !2 } }));
+        }
+    });
+    prop_row(ui, "UCS per viewport", |ui| read_only(ui, yes_no(h.i64("UCSVP", 0) != 0)));
+    prop_row(ui, "UCS Name", |ui| read_only(ui, &h.str("UCSNAME", "")));
+    if let Some((c, p)) = action {
+        let _ = app.run(c, p);
+    }
+    if let Some((table, new_for)) = manager {
+        let back = crate::plotstyles::return_dialog(app.ui.dialog.as_deref()).map(str::to_string);
+        crate::plotstyles::open_from(app, ui.ctx(), table.as_deref(), new_for, back.as_deref());
+    }
+    report_bad(app, bad);
+}
+
 /// Properties palette: the selection's common properties, or the current defaults when nothing is selected; formats lengths per drawing units and dispatches setter commands.
 pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     properties_header(app, ui);
@@ -1032,146 +1192,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let lenx = |v: f64| exact(len(v), v);
     let mut bad: Option<String> = None;
     if sel.is_empty() {
-        // Current properties for new objects; each row runs the command that sets it.
-        let layers: Vec<String> = d.layers.iter().map(|l| l.name.clone()).collect();
-        let linetypes: Vec<String> = d.linetypes.iter().map(|l| l.name.clone()).collect();
-        let mut action: Option<(&str, Value)> = None;
-        let mut act = |c: &'static str, p: Value| action = Some((c, p));
-        // In the Block Editor, the edited block's name and description come first.
-        let edited = app.session.state().ok().and_then(|st| {
-            let be = st.block_edit.as_ref().filter(|be| !be.current)?;
-            let b = d.block(&be.name).or_else(|| be.host.doc.block(&be.name));
-            Some((be.name.clone(), b.map(|b| b.description.clone()).unwrap_or_default()))
-        });
-        if let Some((name, description)) = edited {
-            prop_row(ui, "Name", |ui| {
-                value_box(ui, &name, false, false).on_hover_text(crate::tl!("Read-only"));
-            });
-            prop_row(ui, "Description", |ui| {
-                if let Some(text) = edit_field(ui, ui.scope_id().with("block_description"), description) {
-                    act("blocks.description", json!({ "description": text }));
-                }
-            });
-        }
-        grid::group(ui, "General");
-        prop_row(ui, "Color", |ui| {
-            ui.menu_button(format!("■ {}", crate::i18n::t(&Color::from_aci(h.i64("CECOLOR", 256) as i16).name())), |ui| {
-                for (n, c) in [
-                    ("ByLayer", 256),
-                    ("ByBlock", 0),
-                    ("Red", 1),
-                    ("Yellow", 2),
-                    ("Green", 3),
-                    ("Cyan", 4),
-                    ("Blue", 5),
-                    ("Magenta", 6),
-                    ("White", 7),
-                ] {
-                    if ui.button(crate::i18n::t(n)).clicked() {
-                        act("color", json!({ "color": c }));
-                        ui.close();
-                    }
-                }
-            });
-        });
-        prop_row(ui, "Layer", |ui| {
-            if let Some(l) = pick_menu(ui, &h.str("CLAYER", "0"), layers) {
-                act("layer.current", json!({ "name": l }));
-            }
-        });
-        prop_row(ui, "Linetype", |ui| {
-            let items = ["ByLayer", "ByBlock"]
-                .map(String::from)
-                .into_iter()
-                .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())));
-            if let Some(l) = pick_menu(ui, &h.str("CELTYPE", "ByLayer"), items) {
-                act("linetype", json!({ "current": l }));
-            }
-        });
-        prop_row(ui, "Linetype scale", |ui| {
-            if let Some(f) = number(edit_field(ui, ui.scope_id().with("cur_celtscale"), format!("{:.4}", h.f64("CELTSCALE", 1.0))), &mut bad) {
-                act("setvar", json!({ "name": "CELTSCALE", "value": f }));
-            }
-        });
-        prop_row(ui, "Lineweight", |ui| {
-            ui.menu_button(crate::i18n::t(&cadcraft_doc::Lineweight::from_dxf(h.i64("CELWEIGHT", -1) as i16).name()), |ui| {
-                for n in ["ByLayer", "ByBlock", "Default"] {
-                    if ui.button(crate::i18n::t(n)).clicked() {
-                        act("lweight", json!({ "lineweight": n }));
-                        ui.close();
-                    }
-                }
-                for v in cadcraft_doc::Lineweight::STANDARD {
-                    if ui.button(format!("{:.2} mm", f64::from(v) / 100.0)).clicked() {
-                        act("lweight", json!({ "lineweight": f64::from(v) / 100.0 }));
-                        ui.close();
-                    }
-                }
-            });
-        });
-        prop_row(ui, "Transparency", |ui| unavailable(ui, "ByLayer"));
-        prop_row(ui, "Thickness", |ui| {
-            if let Some(f) = number(edit_field(ui, ui.scope_id().with("cur_thickness"), len(h.f64("THICKNESS", 0.0))), &mut bad) {
-                act("setvar", json!({ "name": "THICKNESS", "value": f }));
-            }
-        });
-        grid::group(ui, "Plot style");
-        // The current layout's (or Model's) plot style table; named tables give the current plot style.
-        let space = app.session.layout_space();
-        let (sheet, current) = space
-            .layout()
-            .and_then(|n| d.layout(n).map(|l| (n.to_string(), l.page.plot_style_table.clone())))
-            .unwrap_or_else(|| ("Model".to_string(), d.model_page.as_ref().map(|m| m.plot_style_table.clone()).unwrap_or_default()));
-        let table = cadcraft_doc::plot_style_table(d, &current);
-        match table.as_ref().filter(|t| !t.is_color_dependent()) {
-            Some(t) => prop_row(ui, "Plot style", |ui| {
-                let items = ["ByLayer", "ByBlock"].map(String::from).into_iter().chain(t.styles.iter().map(|s| s.name.clone()));
-                if let Some(n) = pick_menu(ui, &h.str("CPLOTSTYLE", "ByLayer"), items) {
-                    act("plotstyle", json!({ "name": n }));
-                }
-            }),
-            None => prop_row(ui, "Plot style", |ui| read_only(ui, "ByColor")),
-        }
-        // New... and Edit... open the Plot Style Manager (after this palette's own command).
-        let manager = plot_style_table_row(ui, d, &sheet, &current, &mut act);
-        prop_row(ui, "Plot table attached to", |ui| read_only(ui, &sheet));
-        let kind = match &table {
-            Some(t) if t.is_color_dependent() => "Color-dependent",
-            Some(_) => "Named",
-            None => "Not available",
-        };
-        prop_row(ui, "Plot table type", |ui| read_only(ui, kind));
-        // The current view, as AutoCAD lists it with nothing selected.
-        grid::group(ui, "View");
-        let view = app.session.state().map(|st| st.view()).unwrap_or_default();
-        let aspect = app.canvas.xf.map_or(1.0, |x| f64::from(x.rect.width()) / f64::from(x.rect.height().max(1.0)));
-        for (label, v) in [("Center X", view.center.x), ("Center Y", view.center.y), ("Center Z", 0.0), ("Height", view.height), ("Width", view.height * aspect)] {
-            prop_row(ui, label, |ui| read_only(ui, &format!("{v:.4}")));
-        }
-        grid::group(ui, "Misc");
-        prop_row(ui, "Annotation scale", |ui| read_only(ui, &h.str("CANNOSCALE", "1:1")));
-        let icon = h.i64("UCSICON", 3);
-        let yes_no = |b: bool| if b { "Yes" } else { "No" };
-        prop_row(ui, "UCS icon On", |ui| {
-            if let Some(v) = pick_menu(ui, yes_no(icon & 1 != 0), ["Yes", "No"].map(String::from)) {
-                act("setvar", json!({ "name": "UCSICON", "value": if v == "Yes" { icon | 1 } else { icon & !1 } }));
-            }
-        });
-        prop_row(ui, "UCS icon at origin", |ui| {
-            if let Some(v) = pick_menu(ui, yes_no(icon & 2 != 0), ["Yes", "No"].map(String::from)) {
-                act("setvar", json!({ "name": "UCSICON", "value": if v == "Yes" { icon | 2 } else { icon & !2 } }));
-            }
-        });
-        prop_row(ui, "UCS per viewport", |ui| read_only(ui, yes_no(h.i64("UCSVP", 0) != 0)));
-        prop_row(ui, "UCS Name", |ui| read_only(ui, &h.str("UCSNAME", "")));
-        if let Some((c, p)) = action {
-            let _ = app.run(c, p);
-        }
-        if let Some((table, new_for)) = manager {
-            let back = crate::plotstyles::return_dialog(app.ui.dialog.as_deref()).map(str::to_string);
-            crate::plotstyles::open_from(app, ui.ctx(), table.as_deref(), new_for, back.as_deref());
-        }
-        report_bad(app, bad);
+        no_selection(app, ui);
         return;
     }
     // Selected objects: common + geometry for a single object.

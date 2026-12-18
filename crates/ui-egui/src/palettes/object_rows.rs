@@ -265,7 +265,7 @@ pub(super) fn hatch(ui: &mut egui::Ui, d: &Drawing, h: &Hatch, r: &Rows<'_>, bad
 }
 
 /// An editable length row: `shown` in the drawing's units, `make` the parameters of a typed value.
-fn length(ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, r: &Rows<'_>, label: &str, key: &str, shown: f64, make: &dyn Fn(f64) -> Value) {
+fn length(ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, r: &Rows<'_>, (label, key): (&str, &str), shown: f64, make: &dyn Fn(f64) -> Value) {
     let ids = r.ids;
     prop_row(ui, label, |ui| {
         if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", key, ids)), (r.len)(shown)), bad) {
@@ -297,18 +297,18 @@ pub(super) fn line(ui: &mut egui::Ui, l: &cadcraft_doc::Line, r: &Rows<'_>, bad:
     let ids = r.ids;
     let mut out = None;
     let (a, b) = (l.a, l.b);
-    length(ui, &mut out, bad, r, "Start X", "sx", a.x, &|f| json!({ "handles": ids, "start": [f, a.y] }));
-    length(ui, &mut out, bad, r, "Start Y", "sy", a.y, &|f| json!({ "handles": ids, "start": [a.x, f] }));
+    length(ui, &mut out, bad, r, ("Start X", "sx"), a.x, &|f| json!({ "handles": ids, "start": [f, a.y] }));
+    length(ui, &mut out, bad, r, ("Start Y", "sy"), a.y, &|f| json!({ "handles": ids, "start": [a.x, f] }));
     prop_row(ui, "Start Z", |ui| read_only(ui, &(r.len)(a.z)));
-    length(ui, &mut out, bad, r, "End X", "ex", b.x, &|f| json!({ "handles": ids, "end": [f, b.y] }));
-    length(ui, &mut out, bad, r, "End Y", "ey", b.y, &|f| json!({ "handles": ids, "end": [b.x, f] }));
+    length(ui, &mut out, bad, r, ("End X", "ex"), b.x, &|f| json!({ "handles": ids, "end": [f, b.y] }));
+    length(ui, &mut out, bad, r, ("End Y", "ey"), b.y, &|f| json!({ "handles": ids, "end": [b.x, f] }));
     prop_row(ui, "End Z", |ui| read_only(ui, &(r.len)(b.z)));
     let d = b - a;
     for (label, v) in [("Delta X", d.x), ("Delta Y", d.y), ("Delta Z", d.z)] {
         prop_row(ui, label, |ui| read_only(ui, &(r.len)(v)));
     }
     // Length and angle keep the start point and move the end point.
-    length(ui, &mut out, bad, r, "Length", "length", d.xy().len(), &|f| json!({ "handles": ids, "length": f }));
+    length(ui, &mut out, bad, r, ("Length", "length"), d.xy().len(), &|f| json!({ "handles": ids, "length": f }));
     degrees(ui, &mut out, bad, r, "Angle", "angle", d.xy().angle());
     out
 }
@@ -318,12 +318,12 @@ pub(super) fn circle(ui: &mut egui::Ui, c: &Circle, n: Vec3, r: &Rows<'_>, bad: 
     let ids = r.ids;
     let mut out = None;
     let ctr = c.center;
-    length(ui, &mut out, bad, r, "Center X", "cx", ctr.x, &|f| json!({ "handles": ids, "center": [f, ctr.y] }));
-    length(ui, &mut out, bad, r, "Center Y", "cy", ctr.y, &|f| json!({ "handles": ids, "center": [ctr.x, f] }));
+    length(ui, &mut out, bad, r, ("Center X", "cx"), ctr.x, &|f| json!({ "handles": ids, "center": [f, ctr.y] }));
+    length(ui, &mut out, bad, r, ("Center Y", "cy"), ctr.y, &|f| json!({ "handles": ids, "center": [ctr.x, f] }));
     prop_row(ui, "Center Z", |ui| read_only(ui, &(r.len)(ctr.z)));
-    length(ui, &mut out, bad, r, "Radius", "radius", c.radius, &|f| json!({ "handles": ids, "radius": f }));
-    length(ui, &mut out, bad, r, "Diameter", "diameter", c.radius * 2.0, &|f| json!({ "handles": ids, "diameter": f }));
-    length(ui, &mut out, bad, r, "Circumference", "circumference", c.radius * std::f64::consts::TAU, &|f| json!({ "handles": ids, "circumference": f }));
+    length(ui, &mut out, bad, r, ("Radius", "radius"), c.radius, &|f| json!({ "handles": ids, "radius": f }));
+    length(ui, &mut out, bad, r, ("Diameter", "diameter"), c.radius * 2.0, &|f| json!({ "handles": ids, "diameter": f }));
+    length(ui, &mut out, bad, r, ("Circumference", "circumference"), c.radius * std::f64::consts::TAU, &|f| json!({ "handles": ids, "circumference": f }));
     prop_row(ui, "Area", |ui| {
         let shown = format!("{:.4}", c.radius * c.radius * std::f64::consts::PI);
         if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", "area", ids)), shown), bad) {
@@ -340,10 +340,10 @@ pub(super) fn arc(ui: &mut egui::Ui, a: &Arc, n: Vec3, r: &Rows<'_>, bad: &mut O
     let ids = r.ids;
     let mut out = None;
     let ctr = a.center;
-    length(ui, &mut out, bad, r, "Center X", "cx", ctr.x, &|f| json!({ "handles": ids, "center": [f, ctr.y] }));
-    length(ui, &mut out, bad, r, "Center Y", "cy", ctr.y, &|f| json!({ "handles": ids, "center": [ctr.x, f] }));
+    length(ui, &mut out, bad, r, ("Center X", "cx"), ctr.x, &|f| json!({ "handles": ids, "center": [f, ctr.y] }));
+    length(ui, &mut out, bad, r, ("Center Y", "cy"), ctr.y, &|f| json!({ "handles": ids, "center": [ctr.x, f] }));
     prop_row(ui, "Center Z", |ui| read_only(ui, &(r.len)(ctr.z)));
-    length(ui, &mut out, bad, r, "Radius", "radius", a.radius, &|f| json!({ "handles": ids, "radius": f }));
+    length(ui, &mut out, bad, r, ("Radius", "radius"), a.radius, &|f| json!({ "handles": ids, "radius": f }));
     degrees(ui, &mut out, bad, r, "Start angle", "startAngle", a.start);
     degrees(ui, &mut out, bad, r, "End angle", "endAngle", a.end);
     let total = (a.end - a.start).rem_euclid(std::f64::consts::TAU);
@@ -377,8 +377,8 @@ pub(super) fn ellipse(ui: &mut egui::Ui, e: &Ellipse, r: &Rows<'_>) {
 pub(super) fn point(ui: &mut egui::Ui, p: Vec3, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
     let ids = r.ids;
     let mut out = None;
-    length(ui, &mut out, bad, r, "Position X", "px", p.x, &|f| json!({ "handles": ids, "position": [f, p.y] }));
-    length(ui, &mut out, bad, r, "Position Y", "py", p.y, &|f| json!({ "handles": ids, "position": [p.x, f] }));
+    length(ui, &mut out, bad, r, ("Position X", "px"), p.x, &|f| json!({ "handles": ids, "position": [f, p.y] }));
+    length(ui, &mut out, bad, r, ("Position Y", "py"), p.y, &|f| json!({ "handles": ids, "position": [p.x, f] }));
     prop_row(ui, "Position Z", |ui| read_only(ui, &(r.len)(p.z)));
     out
 }
