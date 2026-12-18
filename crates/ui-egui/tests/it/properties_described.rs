@@ -195,3 +195,55 @@ fn pictures_of_the_rows() {
         h.render().unwrap().save(directory.join(name)).unwrap();
     }
 }
+
+/// A dimension's arrowheads, lineweights and linetypes are picked from lists that show them:
+/// Arrow 1 lists the arrowheads by their shapes and the pick changes that end only; the
+/// dimension and extension lines read On or Off as drafters know them.
+#[test]
+fn a_dimension_picks_its_arrowheads_from_pictures_and_shows_lines_on_or_off() {
+    let render = std::env::var_os("CADCRAFT_PROPERTIES_SHOTS").map(std::path::PathBuf::from);
+    let mut h = harness(
+        |app| {
+            app.run("dimlinear", json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 3] })).unwrap();
+        },
+        render.is_some(),
+    );
+    let labels: Vec<&str> = {
+        let doc = h.state().session.doc().unwrap();
+        let handles: Vec<_> = doc.model.iter().map(|e| e.handle).collect();
+        let desc = cadcraft_engine::properties::describe(doc, &handles, None);
+        desc.groups.iter().filter(|g| g.name == "Lines & Arrows").flat_map(|g| g.rows.iter().map(|r| r.label)).collect()
+    };
+    assert_eq!(
+        &labels[..8],
+        &["Arrow 1", "Arrow 2", "Arrow size", "Dim line lineweight", "Ext line lineweight", "Dim line 1", "Dim line 2", "Dim line color"],
+        "AutoCAD's order"
+    );
+    if let Some(d) = &render {
+        std::fs::create_dir_all(d).unwrap();
+        h.render().unwrap().save(d.join("dimension-rows.png")).unwrap();
+    }
+    // Arrow 1 and Arrow 2 both show the closed filled arrowhead; open Arrow 1's list.
+    h.query_all_by_label("Closed filled").next().unwrap().click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Architectural tick").is_some(), "the arrowheads are listed");
+    assert!(h.query_by_label("Datum triangle filled").is_some());
+    if let Some(d) = &render {
+        std::fs::create_dir_all(d).unwrap();
+        h.render().unwrap().save(d.join("dimension-arrow-list.png")).unwrap();
+    }
+    h.get_by_label("Architectural tick").click();
+    h.run_steps(4);
+    let d = &dims(h.state())[0];
+    let st = serde_json::to_value(d).unwrap();
+    assert_eq!(st.pointer("/overrides/arrowBlock1").and_then(|v| v.as_str()), Some("_ARCHTICK"), "{st}");
+    assert!(st.pointer("/overrides/arrowBlock2").is_none(), "{st}");
+    // Turning Dim line 1 Off hides it.
+    let before: Vec<egui::Rect> = h.query_all_by_label("Off").map(|n| n.rect()).collect();
+    h.query_all_by_label("On").next().unwrap().click();
+    h.run_steps(3);
+    h.query_all_by_label("Off").find(|n| !before.contains(&n.rect())).unwrap().click();
+    h.run_steps(4);
+    let st = serde_json::to_value(&dims(h.state())[0]).unwrap();
+    assert_eq!(st.pointer("/overrides/suppressDim1"), Some(&json!(true)), "{st}");
+}

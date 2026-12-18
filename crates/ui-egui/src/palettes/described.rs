@@ -11,6 +11,7 @@ use cadcraft_engine::units::AngleSettings;
 use egui::{Sense, pos2, vec2};
 use serde_json::{Value, json};
 
+use super::visual_rows::{self, Sample};
 use super::{edit_field, number, value_box};
 use crate::CadApp;
 use crate::theme::Tokens;
@@ -105,6 +106,51 @@ struct Rows<'a> {
     text_style: Option<&'a str>,
 }
 
+/// How a Yes/No row reads as drafters know it: the dimension and extension lines shown On or Off
+/// (the stored value hides them), a fixed extension length On or Off. The label and whether On
+/// is the stored false.
+fn on_off(key: &str) -> Option<(&'static str, bool)> {
+    Some(match key {
+        "suppressDim1" => ("Dim line 1", true),
+        "suppressDim2" => ("Dim line 2", true),
+        "suppressExt1" => ("Ext line 1", true),
+        "suppressExt2" => ("Ext line 2", true),
+        "fixedExt" => ("Ext line fixed", false),
+        _ => return None,
+    })
+}
+
+/// The samples a row's drop-down shows, if any: arrowheads by shape, lineweights by weight,
+/// linetypes by pattern.
+fn sample_of(row: &Row) -> Option<Sample> {
+    match row.kind {
+        Kind::Linetype => Some(Sample::Linetype),
+        Kind::Choice if matches!(row.key, "arrowBlock1" | "arrowBlock2" | "arrowBlock" | "leaderArrowBlock") => Some(Sample::Arrow),
+        Kind::Choice if row.key.ends_with("ineweight") => Some(Sample::Lineweight),
+        _ => None,
+    }
+}
+
+/// A linetype's dash lengths in the drawing (Continuous and ByBlock: none).
+fn pattern(d: &Drawing, name: &str) -> Option<Vec<f64>> {
+    d.linetype(name).map(|l| l.pattern.iter().map(|e| e.length).collect())
+}
+
+/// A sampled drop-down for `row`; the value picked.
+fn sampled(ui: &mut egui::Ui, d: &Drawing, row: &Row, sample: Sample, shown: &str, id: egui::Id) -> Option<Value> {
+    if sample == Sample::Linetype {
+        let names = std::iter::once("ByBlock".to_string())
+            .chain(d.linetypes.iter().map(|l| l.name.clone()).filter(|n| !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock")));
+        let items: Vec<(Value, String, Option<Vec<f64>>)> =
+            names.map(|n| (json!(n), if n == "ByBlock" { crate::i18n::t("ByBlock").to_string() } else { n.clone() }, pattern(d, &n))).collect();
+        let cur = pattern(d, row.value.as_str().unwrap_or(""));
+        return visual_rows::choice(ui, id, sample, (&row.value, shown), &items, cur.as_deref());
+    }
+    let items: Vec<(Value, String, Option<Vec<f64>>)> =
+        row.options.iter().map(|o| (o.value.clone(), crate::i18n::t(&o.label).to_string(), None)).collect();
+    visual_rows::choice(ui, id, sample, (&row.value, shown), &items, None)
+}
+
 fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Option<Edit>, bad: &mut Option<String>) {
     let Rows { d, ids, angles, text_style } = *rows;
     let t = Tokens::get();
@@ -114,7 +160,8 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
         // The label: in the accent color where a dimension overrides its style, with a menu
         // that goes back to the style's value.
         let color = if row.overridden { t.accent } else { t.text_dim };
-        let mut job = egui::text::LayoutJob::simple(crate::i18n::t(row.label).to_string(), crate::theme::body(), color, 106.0);
+        let label = on_off(key).map_or(row.label, |(l, _)| l);
+        let mut job = egui::text::LayoutJob::simple(crate::i18n::t(label).to_string(), crate::theme::body(), color, 106.0);
         job.halign = egui::Align::RIGHT;
         let galley = ui.painter().layout_job(job);
         let sense = if row.overridden { Sense::click() } else { Sense::hover() };
@@ -135,6 +182,10 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
             return;
         }
         let id = ui.scope_id().with(("described", key, ids));
+        if let Some(sample) = sample_of(row) {
+            picked = sampled(ui, d, row, sample, &shown, id);
+            return;
+        }
         match row.kind {
             Kind::Text | Kind::Contents => picked = edit_field(ui, id, shown).map(Value::String),
             Kind::Number | Kind::Distance => picked = number(edit_field(ui, id, shown), bad).map(|v| json!(v)),
@@ -155,64 +206,43 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
                 }
             }
             Kind::Bool => {
-                ui.menu_button(shown, |ui| {
-                    for (v, label) in [(true, "Yes"), (false, "No")] {
-                        if ui.button(crate::i18n::t(label)).clicked() {
-                            picked = Some(json!(v));
-                            ui.close();
-                        }
+                // Yes/No, or On/Off where the row names a line that is shown or not.
+                let items: Vec<(Value, String, Option<Vec<f64>>)> = match on_off(key) {
+                    Some((_, inverted)) => {
+                        vec![(json!(!inverted), crate::i18n::t("On").to_string(), None), (json!(inverted), crate::i18n::t("Off").to_string(), None)]
                     }
-                });
+                    None => vec![(json!(true), crate::i18n::t("Yes").to_string(), None), (json!(false), crate::i18n::t("No").to_string(), None)],
+                };
+                let face = if row.varies {
+                    shown.clone()
+                } else {
+                    items.iter().find(|(v, ..)| *v == row.value).map_or(shown.clone(), |(_, l, _)| l.clone())
+                };
+                picked = visual_rows::choice(ui, id, Sample::Plain, (&row.value, &face), &items, None);
             }
             Kind::Choice | Kind::TextStyle | Kind::DimStyle => {
                 // Choice labels are ours to translate; style names are the drawing's.
                 let translate = row.kind == Kind::Choice;
-                ui.menu_button(shown, |ui| {
-                    for o in &row.options {
-                        let label = if translate { crate::i18n::t(&o.label).to_string() } else { o.label.clone() };
-                        if ui.button(label).clicked() {
-                            picked = Some(o.value.clone());
-                            ui.close();
-                        }
-                    }
-                });
+                let items: Vec<(Value, String, Option<Vec<f64>>)> = row
+                    .options
+                    .iter()
+                    .map(|o| (o.value.clone(), if translate { crate::i18n::t(&o.label).to_string() } else { o.label.clone() }, None))
+                    .collect();
+                picked = visual_rows::choice(ui, id, Sample::Plain, (&row.value, &shown), &items, None);
             }
             Kind::Color => {
-                ui.menu_button(format!("■ {shown}"), |ui| {
-                    for (n, c) in [
-                        ("ByBlock", 0),
-                        ("ByLayer", 256),
-                        ("Red", 1),
-                        ("Yellow", 2),
-                        ("Green", 3),
-                        ("Cyan", 4),
-                        ("Blue", 5),
-                        ("Magenta", 6),
-                        ("White", 7),
-                    ] {
-                        if ui.button(crate::i18n::t(n)).clicked() {
-                            // The row shows a color by name: picking the one it has is no edit.
-                            if row.varies || row.value != json!(n) {
-                                picked = Some(json!(c));
-                            }
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            Kind::Linetype => {
-                let names = std::iter::once("ByBlock".to_string()).chain(
-                    d.linetypes.iter().map(|l| l.name.clone()).filter(|n| !n.eq_ignore_ascii_case("ByLayer") && !n.eq_ignore_ascii_case("ByBlock")),
-                );
-                ui.menu_button(shown, |ui| {
-                    for n in names {
-                        let label = if n == "ByBlock" { crate::i18n::t("ByBlock").to_string() } else { n.clone() };
-                        if ui.button(label).clicked() {
-                            picked = Some(json!(n));
-                            ui.close();
-                        }
-                    }
-                });
+                // A swatch and the colour's name; the list is the standard colours and the full
+                // colour picker.
+                let cur = cadcraft_color::Color::parse(&row.display).unwrap_or(cadcraft_color::Color::ByBlock);
+                let w = ui.available_width() - 10.0;
+                if let Some(c) = crate::layers::color_button(ui, id, cur, true, w) {
+                    picked = Some(match c {
+                        cadcraft_color::Color::ByBlock => json!(0),
+                        cadcraft_color::Color::ByLayer => json!(256),
+                        cadcraft_color::Color::Index(i) => json!(i),
+                        other => serde_json::to_value(other).unwrap_or(Value::Null),
+                    });
+                }
             }
             // General's own kinds (layer, lineweight, transparency) aren't in the typed groups.
             _ => {

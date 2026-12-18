@@ -12,14 +12,15 @@ use crate::theme::Tokens;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod elements;
-mod mleader_props;
-mod viewport_props;
 #[cfg(test)]
 mod layer_menu_tests;
+mod mleader_props;
 /// The hatch pattern picker.
 pub mod patterns;
 /// The QuickCalc palette.
 pub mod quickcalc;
+mod viewport_props;
+mod visual_rows;
 
 type Tool = (Icon, &'static str, &'static str);
 
