@@ -102,6 +102,7 @@ pub mod mask_dialog;
 pub mod ribbon_rows;
 pub mod ribbon_tabs;
 pub mod xref_attach;
+pub mod win32;
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -133,6 +134,9 @@ pub struct UiState {
     /// existed turns it on, and the desktop app shows it on a first start.
     #[serde(default = "homebar::shown_by_default")]
     pub show_home_bar: bool,
+    /// Options dialog settings CADCraft keeps but doesn't act on yet, by AutoCAD's variable name
+    /// (`"TOOLTIPS": true`), so the dialog shows what the user chose.
+    pub autocad_options: std::collections::BTreeMap<String, serde_json::Value>,
     /// The External References palette has opened (floating) once: later it opens where it was.
     #[serde(default)]
     pub xref_floated: bool,
@@ -268,6 +272,7 @@ impl Default for UiState {
             ribbon_tab: 0,
             xref_attach: None,
             xref_floated: false,
+            autocad_options: std::collections::BTreeMap::new(),
             autocad_chrome: false,
             dsettings_tab: None,
             show_authoring: false,

@@ -206,7 +206,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                         }
                     })
                     .response
-                    .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, crate::tl!("Path type")));
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tl!("Path type")));
                 });
                 group(ui, "Rotation", 220.0, |ui| {
                     ui.checkbox(&mut dlg.rotation_on_screen, crate::tl!("Specify On-screen"));

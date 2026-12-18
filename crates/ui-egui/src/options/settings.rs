@@ -1,8 +1,9 @@
-//! The Options dialog. It reads the engine's settings and the interface state, and changes them
+//! CADCraft Settings: the preferences CADCraft has that AutoCAD's Options dialog doesn't (interface
+//! language and scale, animations, units of new drawings, AI agents, updates, profile). It reads the engine's settings and the interface state, and changes them
 //! only through the OPTIONS JSON form (`app.run("options", …)`), so the dialog, scripts and the
 //! control channel share one path. Changes apply at once.
 //!
-//! The open tab is part of the dialog name (`"options:selection"`), so `ui.set` can show any tab.
+//! The open tab is part of the dialog name (`"settings:agents"`), so `ui.set` can show any tab.
 
 use egui::{Color32, RichText, Sense, Stroke, vec2};
 use serde_json::{Map, Value, json};
@@ -25,15 +26,15 @@ pub(super) const TABS: [(&str, &str); 7] = [
 const WIDTH: f32 = 580.0;
 const MIN_TAB_HEIGHT: f32 = 200.0;
 
-/// Show the Options dialog (`name` is `"options"` or `"options:<tab>"`).
+/// Show CADCraft Settings (`name` is `"settings"` or `"settings:<tab>"`).
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool) {
-    let tab = name.strip_prefix("options:").and_then(|t| TABS.iter().find(|(id, _)| *id == t)).map_or("display", |(id, _)| *id);
+    let tab = name.strip_prefix("settings:").and_then(|t| TABS.iter().find(|(id, _)| *id == t)).map_or("display", |(id, _)| *id);
     let mut changes = Map::new();
     let mut next_tab = None;
     let mut start = None;
     let mut close = false;
     let center = ctx.content_rect().center();
-    egui::Window::new(crate::tl!("Options"))
+    egui::Window::new(crate::tl!("CADCraft Settings"))
         .id(egui::Id::unique("cc_options"))
         .open(open)
         .resizable(false)
@@ -77,7 +78,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
         *open = false;
     }
     if let Some(t) = next_tab {
-        app.ui.dialog = Some(format!("options:{t}"));
+        app.ui.dialog = Some(format!("settings:{t}"));
     }
     if !changes.is_empty() {
         let _ = app.run("options", Value::Object(changes));
@@ -712,7 +713,7 @@ const RIGHT_CLICK: &str = "cc_options_right_click";
 /// Right-Click Customization (Options ▸ User Preferences): the time-sensitive right-click and its
 /// duration, and what a right-click does in Default, Edit and Command modes. Changes apply at
 /// once, as on the Options tabs.
-fn right_click_window(o: &super::UiOptions, ctx: &egui::Context, open: &mut bool, changes: &mut Map<String, Value>) {
+pub(super) fn right_click_window(o: &super::UiOptions, ctx: &egui::Context, open: &mut bool, changes: &mut Map<String, Value>) {
     use super::{CommandClick, IdleClick};
     let mut close = false;
     egui::Window::new(crate::tl!("Right-Click Customization"))

@@ -35,9 +35,14 @@
 //! restarts: the host saves [`CadApp::profile_json`] under [`PROFILE_KEY`] next to the interface
 //! prefs and restores it with [`CadApp::load_profile`].
 
-mod dialog;
+mod acad;
+mod acad_sub;
+mod acad_tabs;
+mod acad_tabs2;
+mod settings;
 
-pub use dialog::dialog;
+pub use acad::dialog;
+pub use settings::dialog as settings_dialog;
 
 use egui::Color32;
 use serde_json::{Map, Value, json};
@@ -213,6 +218,10 @@ fn color_json(c: Option<Color32>) -> Value {
 /// Open the dialog for a typed or menu-invoked OPTIONS; run the JSON form for a call with
 /// parameters. `None` if `id` isn't OPTIONS.
 pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if id == "ui.settings" {
+        app.ui.dialog = Some("settings".into());
+        return Some(Ok(Value::Null));
+    }
     if !matches!(id, "options" | "op" | "preferences") {
         return None;
     }

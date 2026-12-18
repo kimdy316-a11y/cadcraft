@@ -56,6 +56,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "wblock" => crate::wblock::dialog(app, ctx, &mut open),
         o if o == "stylesmanager" || o.starts_with("stylesmanager:") => crate::plotstyles::dialog(app, ctx, o, &mut open),
         o if o == "options" || o.starts_with("options:") => crate::options::dialog(app, ctx, o, &mut open),
+        o if o == "settings" || o.starts_with("settings:") => crate::options::settings_dialog(app, ctx, o, &mut open),
         o if o.starts_with("textedit:") => crate::textdlg::dialog(app, ctx, o, &mut open),
         other => crate::managers::dialog(app, ctx, other, &mut open),
     }
