@@ -278,6 +278,7 @@ mod view_twist;
 mod viewport_clip;
 mod viewport_frozen_block_parts;
 mod viewport_frozen_selection;
+mod viewport_on_defpoints;
 mod viewport_set_sheet;
 mod viewport_ucs_copy;
 mod vplayer_prompts;

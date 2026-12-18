@@ -51,6 +51,9 @@ pub(super) fn rows(ui: &mut egui::Ui, v: &Viewport, r: &Rows<'_>, bad: &mut Opti
     });
     let scale = crate::vpscale::scale_of(v);
     let standard = crate::vpscale::standard(scale, r.metric).unwrap_or("Custom");
+    // The annotation scale shown through the viewport: its scale as a ratio (AutoCAD's 1:1 default).
+    let annotation = if standard == "Custom" { "1:1" } else { standard };
+    prop_row(ui, "Annotation scale", |ui| read_only(ui, annotation));
     prop_row(ui, "Standard scale", |ui| {
         let names = crate::vpscale::scales(r.metric).into_iter().map(|(n, _)| n.to_string());
         if !v.locked
@@ -72,5 +75,7 @@ pub(super) fn rows(ui: &mut egui::Ui, v: &Viewport, r: &Rows<'_>, bad: &mut Opti
     });
     prop_row(ui, "UCS per viewport", |ui| read_only(ui, yes_no(v.ucs_per_viewport)));
     prop_row(ui, "Layer property overrides", |ui| read_only(ui, yes_no(!v.layer_colors.is_empty() || !v.frozen_layers.is_empty())));
+    prop_row(ui, "Shade plot", |ui| read_only(ui, "As Displayed"));
+    prop_row(ui, "Linked to Sheet View", |ui| read_only(ui, "No"));
     out
 }

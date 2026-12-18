@@ -99,7 +99,7 @@ pub(crate) fn row(ui: &mut egui::Ui, label: &str, label_color: Color32, sense: S
     };
     ui.painter().galley(pos2(lr.left() + 9.0, lr.center().y - galley.size().y / 2.0), galley, label_color);
     label_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), label));
-    let vr = Rect::from_min_max(pos2(x + 1.0, r.top() + 1.0), pos2(r.right() - 1.0, r.bottom() - 2.0));
+    let vr = Rect::from_min_max(pos2(x + 1.0, r.top() + 2.0), pos2(r.right() - 1.0, r.bottom() - 1.0));
     let label_id = label_resp.id;
     ui.scope_builder(egui::UiBuilder::new().max_rect(vr).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         flat(ui);

@@ -620,7 +620,7 @@ fn edit_field(ui: &mut egui::Ui, id: egui::Id, value: String) -> Option<String> 
     let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.clone());
     let w = ui.available_width();
     let te = id.with("te");
-    let resp = ui.add_sized([w, 20.0], egui::TextEdit::singleline(&mut buf).id(te).font(crate::theme::body()));
+    let resp = ui.add_sized([w, grid::ROW_H - 3.0], egui::TextEdit::singleline(&mut buf).id(te).font(egui::FontId::proportional(13.5)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(4, 0)));
     let mut out = None;
     // Keyboard focus from memory: `Response::has_focus` is false while the window itself is
     // unfocused, which dropped the typed text every frame.
@@ -659,14 +659,14 @@ fn attr_field(ui: &mut egui::Ui, id: egui::Id, a: &cadcraft_engine::AttributeRow
         // the drawing's value, inert for this frame, and editing resumes on the next one.
         let mut buf = a.value.clone();
         let w = ui.available_width() - 10.0;
-        ui.add_sized([w, 20.0], egui::TextEdit::singleline(&mut buf).id(te).font(crate::theme::body()).interactive(false));
+        ui.add_sized([w, grid::ROW_H - 3.0], egui::TextEdit::singleline(&mut buf).id(te).font(egui::FontId::proportional(13.5)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(4, 0)).interactive(false));
         return None;
     }
     let pending = ui.data(|d| d.get_temp::<PendingAttr>(id));
     let mut buf = pending.map_or_else(|| a.value.clone(), |p| p.text);
     let w = ui.available_width() - 10.0;
     let te = id.with("te");
-    let resp = ui.add_sized([w, 20.0], egui::TextEdit::singleline(&mut buf).id(te).font(crate::theme::body()));
+    let resp = ui.add_sized([w, grid::ROW_H - 3.0], egui::TextEdit::singleline(&mut buf).id(te).font(egui::FontId::proportional(13.5)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(4, 0)));
     // Keyboard focus from memory, as in `edit_field`.
     if ui.memory(|m| m.has_focus(te)) {
         ui.data_mut(|d| d.insert_temp(id, PendingAttr { row: a.clone(), text: buf.clone() }));
@@ -713,8 +713,16 @@ fn discard_removed_attr_fields(ui: &mut egui::Ui, count_id: egui::Id, field_id: 
 /// The Geometry group's title over one object's rows; a multileader's rows come in its own
 /// groups (Misc, Leaders, Text) instead.
 fn geometry_group(ui: &mut egui::Ui, group: &dyn Fn(&mut egui::Ui, &str), kind: &EntityKind) {
-    if !matches!(kind, EntityKind::MLeader(_)) {
-        group(ui, "Geometry");
+    // A block reference's material comes first, in its own group, as AutoCAD lists it.
+    if matches!(kind, EntityKind::Insert(_)) {
+        group(ui, "3D Visualization");
+        prop_row(ui, "Material", |ui| read_only(ui, "ByLayer"));
+    }
+    match kind {
+        EntityKind::MLeader(_) => {}
+        // A hatch's pattern comes first; its Geometry group follows it.
+        EntityKind::Hatch(_) => group(ui, "Pattern"),
+        _ => group(ui, "Geometry"),
     }
 }
 
@@ -1419,16 +1427,10 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
             }
             EntityKind::Hatch(hh) => {
-                prop_row(ui, "Pattern", |ui| {
-                    ui.menu_button(hh.pattern.clone(), |ui| {
-                        if let Some(name) = patterns::menu(ui, &hh.pattern, d) {
-                            set = Some(json!({ "handles": ids, "pattern": name }));
-                            ui.close();
-                        }
-                    });
-                });
-                num(ui, "Scale", "scale", real(hh.scale), &mut set, &mut bad, ids);
-                num(ui, "Angle", "angle", real(hh.angle.to_degrees()), &mut set, &mut bad, ids);
+                let rows = object_rows::Rows { ids, len: &len, group: &group };
+                if let Some(p) = object_rows::hatch(ui, d, hh, &rows, &mut bad) {
+                    set = Some(p);
+                }
             }
             EntityKind::Viewport(v) => {
                 let metric = cadcraft_render::paper::paper_unit_mm(d) == 1.0;
@@ -1440,12 +1442,12 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 // block's (`*U12`), and its custom properties below.
                 let custom = custom_properties(ui, app, e.handle);
                 let name = custom.as_ref().map_or_else(|| i.block.clone(), |(n, _)| n.clone());
-                prop_row(ui, "Name", |ui| read_only(ui, &name));
-                prop_row(ui, "Position X", |ui| read_only(ui, &len(i.insert.x)));
-                prop_row(ui, "Position Y", |ui| read_only(ui, &len(i.insert.y)));
-                prop_row(ui, "Position Z", |ui| read_only(ui, &len(i.insert.z)));
-                num(ui, "Rotation", "rotation", real(angles.shown(i.rotation).to_degrees()), &mut set, &mut bad, ids);
-                num(ui, "Scale", "scale", real(i.scale.x), &mut set, &mut bad, ids);
+                let rows = object_rows::Rows { ids, len: &len, group: &group };
+                // In degrees as AUPREC rounds them; read back as a number of degrees.
+                let rotation = cadcraft_engine::units::format_angle(angles.shown(i.rotation), 0, h.i64("AUPREC", 0));
+                if let Some(p) = object_rows::insert(ui, d, i, &name, &rotation, &rows, &mut bad) {
+                    set = Some(p);
+                }
                 if let Some((_, props)) = custom.filter(|(_, p)| !p.is_empty()) {
                     group(ui, "Custom");
                     for p in &props {
