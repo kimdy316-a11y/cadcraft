@@ -129,23 +129,32 @@ pub struct Tokens {
     pub crosshair: Color32,
     /// The sheet of paper on a layout tab.
     pub paper: Color32,
+    /// The window's title bar (with the Quick Access Toolbar).
+    pub title: Color32,
+    /// The dark strips: the ribbon tab row, the file tabs and the status bar.
+    pub strip: Color32,
+    /// Palette title and group bars (Properties ▸ General…).
+    pub group_bar: Color32,
+    /// The command line's input box and its text (AutoCAD's dark theme has a light box).
+    pub cmd_input: Color32,
+    pub cmd_text: Color32,
 }
 
 impl Tokens {
     pub const DARK: Tokens = Tokens {
         chrome: Color32::from_rgb(0x3b, 0x44, 0x53),
-        chrome_dark: Color32::from_rgb(0x31, 0x38, 0x44),
-        panel: Color32::from_rgb(0x3c, 0x44, 0x52),
-        tab_active: Color32::from_rgb(0x4e, 0x5a, 0x6e),
-        control: Color32::from_rgb(0x50, 0x5a, 0x6d),
+        chrome_dark: Color32::from_rgb(0x2e, 0x34, 0x40),
+        panel: Color32::from_rgb(0x3b, 0x44, 0x53),
+        tab_active: Color32::from_rgb(0x3b, 0x44, 0x53),
+        control: Color32::from_rgb(0x4e, 0x5a, 0x6e),
         control_hover: Color32::from_rgb(0x5c, 0x67, 0x7c),
         border: Color32::from_rgb(0x23, 0x29, 0x30),
-        canvas: Color32::from_rgb(0x22, 0x28, 0x2f),
-        grid_minor: Color32::from_rgb(0x29, 0x30, 0x3a),
-        grid_major: Color32::from_rgb(0x31, 0x39, 0x45),
+        canvas: Color32::from_rgb(0x21, 0x28, 0x30),
+        grid_minor: Color32::from_rgb(0x24, 0x2b, 0x34),
+        grid_major: Color32::from_rgb(0x2a, 0x31, 0x3c),
         axis_x: Color32::from_rgb(0x56, 0x28, 0x29),
         axis_y: Color32::from_rgb(0x28, 0x4a, 0x2e),
-        text: Color32::from_rgb(0xd7, 0xdb, 0xe0),
+        text: Color32::from_rgb(0xf5, 0xf5, 0xf5),
         text_dim: Color32::from_rgb(0xa3, 0xaa, 0xb4),
         text_faint: Color32::from_rgb(0x87, 0x8d, 0x96),
         icon: Color32::from_rgb(0xcf, 0xd4, 0xdb),
@@ -179,6 +188,11 @@ impl Tokens {
         warn: Color32::from_rgb(0xff, 0xd0, 0x80),
         crosshair: Color32::from_rgb(0xe8, 0xe8, 0xe8),
         paper: Color32::WHITE,
+        title: Color32::from_rgb(0x45, 0x4f, 0x61),
+        strip: Color32::from_rgb(0x22, 0x29, 0x33),
+        group_bar: Color32::from_rgb(0x2e, 0x34, 0x40),
+        cmd_input: Color32::from_rgb(0xbc, 0xbe, 0xc0),
+        cmd_text: Color32::from_rgb(0x1e, 0x1e, 0x1e),
     };
 
     /// Light grey chrome with dark text. The drawing-area colours (canvas, grid, axes, selection,
@@ -209,8 +223,27 @@ impl Tokens {
         list_bg: Color32::from_rgb(0xfb, 0xfc, 0xfd),
         list_row: Color32::from_rgb(0xe3, 0xe8, 0xef),
         warn: Color32::from_rgb(0x8a, 0x53, 0x00),
+        title: Color32::from_rgb(0xd5, 0xd9, 0xdf),
+        strip: Color32::from_rgb(0xd5, 0xd9, 0xdf),
+        group_bar: Color32::from_rgb(0xd5, 0xd9, 0xdf),
+        cmd_input: Color32::from_rgb(0xff, 0xff, 0xff),
+        cmd_text: Color32::from_rgb(0x1d, 0x23, 0x2b),
         ..Tokens::DARK
     };
+
+    /// The colours inside the command line's input box: its fill, and text drawn dark enough to
+    /// read on it.
+    pub fn command_bar(self) -> Tokens {
+        Tokens {
+            cmd_bg: self.cmd_input,
+            text: self.cmd_text,
+            text_dim: self.cmd_text.gamma_multiply(0.75),
+            text_faint: Color32::from_rgb(0x55, 0x5a, 0x62),
+            cmd_keyword: Color32::from_rgb(0x0b, 0x4f, 0xa8),
+            cmd_keyword_hover: Color32::from_rgb(0xd4, 0xe4, 0xf7),
+            ..self
+        }
+    }
 
     /// The palette of `theme`.
     pub fn of(theme: Theme) -> Tokens {

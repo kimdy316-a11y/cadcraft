@@ -259,8 +259,20 @@ impl Pen<'_> {
 /// Paint `icon` into `rect` (square), with `dim` for disabled.
 pub fn paint(p: &Painter, rect: Rect, icon: Icon, dim: bool) {
     let t = Tokens::get();
+    paint_in(p, rect, icon, dim, [t.icon, t.icon_accent, t.icon_point]);
+}
+
+/// Paint `icon` on a light surface (the light menus and dialogs): dark lines with the accents of
+/// [`Tokens::LIGHT`].
+pub fn paint_on_light(p: &Painter, rect: Rect, icon: Icon, dim: bool) {
+    let t = Tokens::LIGHT;
+    paint_in(p, rect, icon, dim, [t.icon, t.icon_accent, t.icon_point]);
+}
+
+/// Paint `icon` with `[base, accent, point]` colours.
+fn paint_in(p: &Painter, rect: Rect, icon: Icon, dim: bool, colors: [Color32; 3]) {
     let alpha = |c: Color32| if dim { c.gamma_multiply(0.4) } else { c };
-    let pen = Pen { p, r: rect, w: (rect.width() / 16.0).clamp(1.0, 1.6), base: alpha(t.icon), acc: alpha(t.icon_accent), pt: alpha(t.icon_point) };
+    let pen = Pen { p, r: rect, w: (rect.width() / 16.0).clamp(1.0, 1.6), base: alpha(colors[0]), acc: alpha(colors[1]), pt: alpha(colors[2]) };
     let (b, a) = (pen.base, pen.acc);
     paint_file_view(&pen, icon, b, a, dim);
     paint_document_tools(&pen, icon, b, a, dim);

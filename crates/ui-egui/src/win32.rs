@@ -310,7 +310,7 @@ impl Dlg<'_> {
         let fill = if resp.hovered() && enabled { Color32::from_rgb(0xE5, 0xF1, 0xFB) } else { BUTTON };
         self.painter().rect_filled(rect, 4.0, fill);
         self.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, EDGE), StrokeKind::Inside);
-        crate::icons::paint(self.painter(), rect.shrink(4.0), icon, !enabled);
+        crate::icons::paint_on_light(self.painter(), rect.shrink(4.0), icon, !enabled);
         let resp = resp.on_hover_text(name);
         enabled && resp.clicked()
     }

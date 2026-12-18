@@ -65,7 +65,7 @@ pub fn contextual(app: &CadApp) -> (Option<Contextual>, bool) {
 pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     let (forced, layout) = contextual(app);
-    egui::Panel::top("cc_ribbon_tabs").exact_size(TABS_H).frame(egui::Frame::NONE.fill(t.chrome_dark)).show(ui, |ui| {
+    egui::Panel::top("cc_ribbon_tabs").exact_size(TABS_H).frame(egui::Frame::NONE.fill(t.strip)).show(ui, |ui| {
         let r = ui.max_rect();
         let mut x = r.left() + 10.0;
         let font = FontId::proportional(13.5);

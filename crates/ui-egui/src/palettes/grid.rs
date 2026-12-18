@@ -43,7 +43,7 @@ pub(crate) fn group(ui: &mut egui::Ui, title: &str) {
         ui.ctx().data_mut(|d| d.insert_temp(key, folded));
     }
     let bar = Rect::from_min_max(pos2(r.left(), r.top() + 1.0), r.max);
-    ui.painter().rect_filled(bar, 0.0, t.chrome_dark);
+    ui.painter().rect_filled(bar, 0.0, t.group_bar);
     let name = crate::i18n::t(title);
     ui.painter().text(pos2(bar.left() + 10.0, bar.center().y), Align2::LEFT_CENTER, name, FontId::proportional(14.0), t.text);
     let c = pos2(bar.right() - 18.0, bar.center().y);

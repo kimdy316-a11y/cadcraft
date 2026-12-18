@@ -240,7 +240,7 @@ fn entry(ui: &mut egui::Ui, e: &Entry, clicked: &mut Option<String>) {
             let r = ui.add_enabled(*enabled, b);
             if let Some(ic) = icon(id) {
                 let rect = egui::Rect::from_center_size(egui::pos2(r.rect.left() + 13.0, r.rect.center().y), egui::vec2(16.0, 16.0));
-                crate::icons::paint(ui.painter(), rect, ic, !*enabled);
+                crate::icons::paint_on_light(ui.painter(), rect, ic, !*enabled);
             }
             if r.clicked() {
                 *clicked = Some(id.clone());
