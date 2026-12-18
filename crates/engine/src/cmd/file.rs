@@ -489,6 +489,13 @@ fn run_new(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let metric = s.settings.measureinit;
     let i = s.new_drawing(bool_or(p, "metric", metric));
+    // A drawing started without a template has the common linetypes loaded, ready to pick.
+    if let Some(st) = s.docs.get_mut(i) {
+        let more = cadcraft_doc::library::preloaded_linetypes_for(&st.doc);
+        std::sync::Arc::make_mut(&mut st.doc).linetypes.extend(more);
+        // Part of the new drawing, not a change to it: nothing to save yet.
+        st.saved = st.doc.clone();
+    }
     Ok(json!({ "index": i, "title": s.docs.get(i).map(|d| d.title.clone()) }))
 }
 

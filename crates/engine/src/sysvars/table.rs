@@ -56,8 +56,16 @@ const HEADER: &[(&str, Kind, Def)] = &[
     ("DONUTOD", Kind::Real { min: 0.0, strict: true }, Def::Real(1.0)),
     ("EDGEMODE", Kind::Choice(&[0, 1]), Def::Int(0)),
     ("HPANG", Kind::Angle, Def::Real(0.0)),
-    // 1: HATCH and GRADIENT typed or from a menu open the Hatch and Gradient dialog; 0: the command line.
-    ("HPDLGMODE", Kind::Choice(&[0, 1]), Def::Int(1)),
+    // 1: HATCH and GRADIENT typed or from a menu open the Hatch and Gradient dialog; 0: the command line;
+    // 2: the Hatch Creation bar with the command line when the Home bar is shown, else the dialog.
+    ("HPDLGMODE", Kind::Choice(&[0, 1, 2]), Def::Int(2)),
+    // Whether new hatches follow their boundaries.
+    ("HPASSOC", Kind::Choice(&[0, 1]), Def::Int(1)),
+    // A new hatch's colour ("." or empty: the current colour) and a pattern's background fill.
+    ("HPCOLOR", Kind::Name, Def::Str("")),
+    ("HPBACKGROUNDCOLOR", Kind::Name, Def::Str("")),
+    // Whether HATCH makes one hatch per boundary.
+    ("HPSEPARATE", Kind::Choice(&[0, 1]), Def::Int(0)),
     ("HPNAME", Kind::Pattern, Def::Str("ANSI31")),
     ("HPSCALE", Kind::Real { min: 0.0, strict: true }, Def::Real(1.0)),
     ("INSNAME", Kind::Name, Def::Str("")),
@@ -80,7 +88,6 @@ const HEADER: &[(&str, Kind, Def)] = &[
     ("SPLINESEGS", Kind::Int(-32768, 32767), Def::Int(8)),
     ("SPLKNOTS", Kind::Choice(&[0, 1, 2]), Def::Int(0)),
     ("TEXTFILL", Kind::Choice(&[0, 1]), Def::Int(1)),
-    ("TRIMEXTENDMODE", Kind::Choice(&[0, 1]), Def::Int(1)),
     ("TRIMMODE", Kind::Choice(&[0, 1]), Def::Int(1)),
     ("UCSAXISANG", Kind::Choice(&[5, 10, 15, 18, 22, 30, 45, 90, 180]), Def::Int(90)),
     // 1: the UCS icon is shown; 2: at the UCS origin when that is on screen.

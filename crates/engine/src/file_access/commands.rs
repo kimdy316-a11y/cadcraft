@@ -185,6 +185,7 @@ pub const NO_FILES: &[&str] = &[
     "circle.ttr",
     "circle.ttt",
     "ellipse.axis",
+    "ellipse.center",
     "ellipse.arc",
     "divide",
     "measure",

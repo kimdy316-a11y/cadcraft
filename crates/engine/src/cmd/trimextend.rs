@@ -25,9 +25,11 @@ const MAX_FENCE: usize = 10_000;
 /// fence itself still trims everything it crosses.
 pub const PREVIEW_MAX_PICKS: usize = 64;
 
-/// TRIMEXTENDMODE: 1 (default) Quick, 0 Standard.
-fn quick_mode(s: &Session) -> bool {
-    s.doc().map(|d| d.header.i64("TRIMEXTENDMODE", 1) != 0).unwrap_or(true)
+/// TRIMEXTENDMODE: 1 Quick, 0 Standard (TR, Enter, Enter: every object an edge, then the
+/// picks trim). A profile setting; a drawing that stores its own value keeps it.
+pub(crate) fn quick_mode(s: &Session) -> bool {
+    let stored = s.try_doc().and_then(|d| d.header.get("TRIMEXTENDMODE").is_some().then(|| d.header.i64("TRIMEXTENDMODE", 1) != 0));
+    stored.unwrap_or(s.settings.trimextendmode)
 }
 /// EDGEMODE: 1 extends cutting and boundary edges virtually (Standard mode).
 fn edge_mode(s: &Session) -> bool {
@@ -471,7 +473,12 @@ impl TrimM {
                     w if w.starts_with('s') => false,
                     _ => return Err(invalid()),
                 };
-                s.doc_mut()?.header.set_i64("TRIMEXTENDMODE", i64::from(quick));
+                // The profile setting, kept across restarts; the drawing keeps no copy that would
+                // override it.
+                s.settings.trimextendmode = quick;
+                if s.doc()?.header.get("TRIMEXTENDMODE").is_some() {
+                    s.doc_mut()?.header.vars.remove("TRIMEXTENDMODE");
+                }
                 if quick {
                     self.edges = None;
                     self.stage = Stage::Pick;

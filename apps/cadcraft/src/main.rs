@@ -803,6 +803,9 @@ fn main() -> eframe::Result {
                 app.set_status(error);
             }
             app.system_languages = vars.locale.map(|s| vec![s]).unwrap_or_else(|| sys_locale::get_locales().collect());
+            // TRIM and EXTEND start in Standard mode here (TR, Enter, Enter: every object an edge,
+            // then the picks trim); a saved profile's TRIMEXTENDMODE wins.
+            app.session.settings.trimextendmode = false;
             // The user profile (Options): drafting settings, selection sizes, drawing-area colours.
             if let Some(profile) = cc.storage.and_then(|s| s.get_string(cadcraft_ui_egui::options::PROFILE_KEY)) {
                 app.load_profile(&profile);

@@ -358,6 +358,10 @@ struct HatchSettings {
     origin: Vec2,
     origin_mode: OriginMode,
     style: u8,
+    /// HPCOLOR: the hatch's own colour (none: the current colour).
+    color: Option<Color>,
+    /// HPBACKGROUNDCOLOR: a pattern's background fill.
+    background: Option<Color>,
 }
 
 impl HatchSettings {
@@ -400,6 +404,8 @@ impl HatchSettings {
             style: str_param(p, "style")
                 .and_then(island_style)
                 .unwrap_or_else(|| s.try_doc().map_or(0, |d| d.header.i64("HPISLANDDETECTION", 0).clamp(0, 2) as u8)),
+            color: None,
+            background: None,
         }
     }
     fn hatch(&self, mut loops: Vec<HatchLoop>) -> EntityKind {
@@ -419,7 +425,7 @@ impl HatchSettings {
             style: self.style,
             elevation: 0.0,
             gradient: self.gradient.clone(),
-            background: None,
+            background: if solid { None } else { self.background },
             // A user-defined hatch's families come from its angle, spacing and double flag, not
             // from a pattern definition; any other hatch takes the loaded pattern's, if any.
             pattern_lines: if user_defined { cadcraft_doc::library::user_defined_lines(self.double) } else { self.lines.clone() },
@@ -532,6 +538,9 @@ fn add_hatches(s: &mut Session, st: &HatchSettings, groups: Vec<Vec<HatchLoop>>)
     let mut out = Vec::new();
     for loops in groups.into_iter().filter(|g| !g.is_empty()) {
         let h = s.add_entity(st.hatch(loops))?;
+        if let Some(c) = st.color {
+            s.doc_mut()?.modify_entity(h, |e| e.common.color = c)?;
+        }
         // Hatches go under other objects (HPDRAWORDER = behind boundary).
         let space = s.space();
         if let Some(store) = s.doc_mut()?.space_mut(&space) {
@@ -686,8 +695,36 @@ impl HatchM {
         s.last_used.hatch_select = selecting;
     }
     fn finish(&mut self, s: &mut Session) -> Result<Step> {
-        add_hatches(s, &self.settings, std::mem::take(&mut self.loops))?;
+        let settings = self.live(s);
+        add_hatches(s, &settings, std::mem::take(&mut self.loops))?;
         Ok(Step::Done)
+    }
+    /// The settings as they are now: the pattern, scale, angle and associativity follow their
+    /// system variables, which the Hatch Creation bar sets while boundaries are picked.
+    fn live(&self, s: &Session) -> HatchSettings {
+        let mut st = self.settings.clone();
+        let Ok(d) = s.doc() else { return st };
+        let h = &d.header;
+        st.associative = h.i64("HPASSOC", 1) != 0;
+        st.color = hatch_color(h.str("HPCOLOR", "").as_str());
+        st.background = hatch_color(h.str("HPBACKGROUNDCOLOR", "").as_str());
+        if self.gradient || cadcraft_doc::library::is_user_pattern(&st.pattern) {
+            return st;
+        }
+        let name = h.str("HPNAME", &st.pattern).to_ascii_uppercase();
+        if name != st.pattern && pattern_exists(&name) {
+            st.lines = drawing_lines(d, &name).unwrap_or_else(|| patfile::lines_for(&name));
+            st.pattern = name;
+        }
+        let scale = h.f64("HPSCALE", st.scale);
+        if scale.is_finite() && scale > 0.0 {
+            st.scale = scale;
+        }
+        let angle = h.f64("HPANG", st.angle);
+        if angle.is_finite() {
+            st.angle = angle;
+        }
+        st
     }
     fn set_origin(&mut self, s: &mut Session, origin: Option<Vec2>, mode: OriginMode) -> Result<()> {
         let h = &mut s.doc_mut()?.header;
@@ -960,12 +997,19 @@ impl Interactive for HatchM {
             _ => Ok(Step::Continue),
         }
     }
-    fn preview(&self, _s: &Session, _c: Vec2) -> Vec<EntityKind> {
+    fn preview(&self, s: &Session, _c: Vec2) -> Vec<EntityKind> {
         if self.loops.is_empty() {
             return Vec::new();
         }
-        vec![self.settings.hatch(self.loops.iter().flatten().cloned().collect())]
+        vec![self.live(s).hatch(self.loops.iter().flatten().cloned().collect())]
     }
+}
+
+/// HPCOLOR or HPBACKGROUNDCOLOR's colour: none when empty (the current colour, or no
+/// background) or not a colour.
+fn hatch_color(t: &str) -> Option<Color> {
+    let t = t.trim();
+    if t.is_empty() || t == "." { None } else { Color::parse(t) }
 }
 
 struct BoundaryM {

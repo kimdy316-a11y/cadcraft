@@ -38,6 +38,9 @@ pub struct BarData {
     /// What ByLayer stands for on the layer shown: its colour, linetype and lineweight.
     by_layer: (Color, String, Lineweight),
     linetypes: Vec<String>,
+    /// Each loaded linetype's dash pattern (lengths in drawing units: dashes positive, gaps
+    /// negative, dots 0), by lower-case name, for its sample in the list.
+    patterns: std::collections::HashMap<String, Vec<f64>>,
     /// Objects are selected at the Command prompt: a choice changes them.
     selected: bool,
 }
@@ -61,7 +64,10 @@ pub fn read(app: &CadApp) -> BarData {
     layers.sort_by_key(|l| crate::layers::natural_lower(&l.0));
     let sel = if app.session.running.is_none() { app.session.selection() } else { Vec::new() };
     let objects: Vec<_> = sel.iter().take(READ_AT_MOST).filter_map(|s| d.entity(*s)).collect();
-    let mut data = BarData { layers, linetypes: d.linetypes.iter().map(|l| l.name.clone()).collect(), selected: !objects.is_empty(), ..BarData::default() };
+    // Lengths in inches: a metric drawing's linetypes are in millimetres.
+    let k = if h.i64("MEASUREMENT", 0) == 1 { 1.0 / 25.4 } else { 1.0 };
+    let patterns = d.linetypes.iter().map(|l| (l.name.to_lowercase(), l.pattern.iter().map(|e| e.length * k).collect())).collect();
+    let mut data = BarData { layers, linetypes: d.linetypes.iter().map(|l| l.name.clone()).collect(), patterns, selected: !objects.is_empty(), ..BarData::default() };
     if objects.is_empty() {
         data.layer = Some(h.str("CLAYER", "0"));
         data.color = Some(Color::from_aci(h.i64("CECOLOR", 256) as i16));
@@ -140,13 +146,32 @@ fn weight_sample(p: &Painter, r: Rect, w: Option<Lineweight>, label: &str) {
 }
 
 /// A small line drawn as linetype `name` looks (dashed unless it is continuous), and its name.
-fn linetype_sample(p: &Painter, r: Rect, resolved: &str, label: &str) {
+fn linetype_sample(p: &Painter, r: Rect, resolved: &str, label: &str, pattern: Option<&[f64]>) {
     let t = Tokens::get();
     let y = r.center().y;
     let (x0, x1) = (r.left() + 2.0, r.left() + 40.0);
     let continuous = resolved.is_empty() || resolved.eq_ignore_ascii_case("Continuous") || resolved.eq_ignore_ascii_case("ByBlock");
+    let period: f64 = pattern.map_or(0.0, |d| d.iter().map(|x| x.abs()).sum());
     if continuous {
         p.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1.0, t.text));
+    } else if let Some(dashes) = pattern.filter(|_| period > 1e-9) {
+        // The linetype's own pattern at one size for all (24 px an inch), so fine dashes look
+        // fine and coarse ones coarse; a pattern too long or too short for the sample is
+        // brought to one repeat or a few pixels.
+        let px = (24.0f64.clamp(4.0 / period, 38.0 / period)) as f32;
+        let mut x = x0;
+        'draw: loop {
+            for &d in dashes {
+                let len = (d.abs() as f32 * px).max(if d == 0.0 { 1.2 } else { 0.0 });
+                if d >= 0.0 {
+                    p.line_segment([pos2(x, y), pos2((x + len).min(x1), y)], Stroke::new(1.0, t.text));
+                }
+                x += if d < 0.0 { len.max(1.5) } else { len };
+                if x >= x1 {
+                    break 'draw;
+                }
+            }
+        }
     } else {
         // Dots for a dotted linetype, dashes and dots for a centre line, dashes otherwise.
         let lower = resolved.to_ascii_lowercase();
@@ -344,6 +369,7 @@ fn linetype_combo(ui: &mut egui::Ui, data: &BarData, r: Rect, out: &mut Vec<Chan
     let resolve = |n: &str| if n.eq_ignore_ascii_case("ByLayer") { by_layer.clone() } else { n.to_string() };
     let shown = data.linetype.as_deref().map_or_else(|| VARIES.to_string(), |n| crate::i18n::t(n).to_string());
     let face = data.linetype.clone();
+    let patterns = data.patterns.clone();
     combo(
         ui,
         r,
@@ -351,20 +377,21 @@ fn linetype_combo(ui: &mut egui::Ui, data: &BarData, r: Rect, out: &mut Vec<Chan
         &shown,
         |p, f| {
             if let Some(n) = &face {
-                linetype_sample(p, f, &resolve(n), &shown);
+                linetype_sample(p, f, &resolve(n), &shown, patterns.get(&resolve(n).to_lowercase()).map(Vec::as_slice));
             }
         },
         |ui| {
-            let names = ["ByLayer".to_string(), "ByBlock".to_string()]
-                .into_iter()
-                .chain(data.linetypes.iter().filter(|l| !l.eq_ignore_ascii_case("ByLayer") && !l.eq_ignore_ascii_case("ByBlock")).cloned());
+            // ByLayer and ByBlock, then the loaded linetypes by name.
+            let mut loaded: Vec<String> = data.linetypes.iter().filter(|l| !l.eq_ignore_ascii_case("ByLayer") && !l.eq_ignore_ascii_case("ByBlock")).cloned().collect();
+            loaded.sort_by_key(|n| n.to_lowercase());
+            let names: Vec<String> = ["ByLayer".to_string(), "ByBlock".to_string()].into_iter().chain(loaded).collect();
             for n in names {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(180.0), 22.0), Sense::click());
                 if resp.hovered() {
                     ui.painter().rect_filled(rect, 2.0, t.control_hover);
                 }
                 let label = crate::i18n::t(&n).to_string();
-                linetype_sample(ui.painter(), rect.shrink2(vec2(4.0, 0.0)), &resolve(&n), &label);
+                linetype_sample(ui.painter(), rect.shrink2(vec2(4.0, 0.0)), &resolve(&n), &label, data.patterns.get(&resolve(&n).to_lowercase()).map(Vec::as_slice));
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
                 if resp.clicked() {
                     out.push(Change::Linetype(n.clone()));

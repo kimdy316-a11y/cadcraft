@@ -3,7 +3,7 @@ use super::{
     point_req, v3,
 };
 
-pub(super) fn run_ellipse(s: &mut Session, p: &Value) -> Result<Value> {
+pub(crate) fn run_ellipse(s: &mut Session, p: &Value) -> Result<Value> {
     if p.get("isocircle").is_some() {
         return crate::cmd::settings::iso::run_isocircle(s, p);
     }

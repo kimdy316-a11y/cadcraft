@@ -49,6 +49,10 @@ fn with_edges(more: &[Seg]) -> Vec<Seg> {
 }
 
 fn header(s: &Session, name: &str) -> i64 {
+    // TRIMEXTENDMODE is a profile setting, not kept in the drawing.
+    if name == "TRIMEXTENDMODE" {
+        return cadcraft_engine::sysvars::get(s, name).and_then(|v| v.as_i64()).unwrap_or(-1);
+    }
     s.doc().unwrap().header.i64(name, -1)
 }
 
@@ -83,7 +87,7 @@ fn cutting_edges_option_in_quick_mode() {
     let mut s = ladder();
     s.script("TRIM T 10,4\n\n5,2\n\n").unwrap();
     assert!(s.running.is_none(), "{}", s.prompt_text());
-    assert_eq!(header(&s, "TRIMEXTENDMODE"), -1, "cuTting edges leaves the mode alone");
+    assert_eq!(header(&s, "TRIMEXTENDMODE"), 1, "cuTting edges leaves the mode alone (Quick)");
     assert_eq!(lines(&s), with_edges(&[((-5.0, 0.0), (15.0, 0.0)), ((10.0, 2.0), (15.0, 2.0))]));
 }
 
@@ -235,4 +239,29 @@ fn json_forms_take_fence_crossing_edge_mode_and_mode() {
     let r = s.execute("extend", &json!({ "fence": [[3, -1], [3, 1]] })).unwrap();
     assert_eq!(r["extended"], 1);
     assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), ((10.0, -5.0), (10.0, 5.0))]);
+}
+
+/// TR, Enter, Enter: every object is a cutting edge and the next pick trims, as drafters type it
+/// (Standard mode, the desktop app's start-up setting). EX, Enter, Enter extends the same way.
+#[test]
+fn tr_and_ex_with_two_enters_trim_and_extend_at_once() {
+    let mut s = session(&["0,0 10,0", "5,-5 5,5"]);
+    s.execute("setvar", &json!({ "name": "TRIMEXTENDMODE", "value": 0 })).unwrap();
+    s.cmdline("tr").unwrap();
+    assert!(s.log.iter().any(|l| l.contains("Mode=Standard")), "{:?}", s.log);
+    assert!(s.prompt_text().contains("<select all>"), "{}", s.prompt_text());
+    s.cmdline("").unwrap();
+    assert!(s.prompt_text().contains("Select object to trim"), "{}", s.prompt_text());
+    s.cmdline("8,0").unwrap();
+    assert!(lines(&s).contains(&((0.0, 0.0), (5.0, 0.0))), "trimmed at the edge: {:?}", lines(&s));
+    s.cmdline("").unwrap();
+    assert!(s.running.is_none());
+
+    let mut s = session(&["0,0 4,0", "6,-5 6,5"]);
+    s.execute("setvar", &json!({ "name": "TRIMEXTENDMODE", "value": 0 })).unwrap();
+    s.cmdline("ex").unwrap();
+    s.cmdline("").unwrap();
+    assert!(s.prompt_text().contains("Select object to extend"), "{}", s.prompt_text());
+    s.cmdline("3.5,0").unwrap();
+    assert!(lines(&s).contains(&((0.0, 0.0), (6.0, 0.0))), "extended to the boundary: {:?}", lines(&s));
 }

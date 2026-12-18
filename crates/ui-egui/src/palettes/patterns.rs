@@ -155,6 +155,12 @@ fn gallery(ui: &mut egui::Ui, current: &str, filter: &str, side: Option<f32>, de
     chosen
 }
 
+/// The swatches at side `side`, `current` marked; returns the pattern clicked (the Hatch
+/// Creation bar's gallery).
+pub fn sized_grid(ui: &mut egui::Ui, current: &str, choices: &[PatternChoice], side: f32) -> Option<String> {
+    gallery(ui, current, "", Some(side), false, choices)
+}
+
 /// The Properties palette's pattern menu: the swatch grid, scrolling; returns the pattern
 /// clicked.
 pub fn menu(ui: &mut egui::Ui, current: &str, d: &cadcraft_doc::Drawing) -> Option<String> {

@@ -370,7 +370,12 @@ pub fn merge_picks(st: &mut HatchDlgState, picks: HatchPicks) {
 
 /// Whether typed or menu HATCH and GRADIENT open the dialog (HPDLGMODE, default 1).
 pub fn dialog_on(app: &CadApp) -> bool {
-    app.session.doc().is_ok_and(|d| d.header.i64("HPDLGMODE", 1) != 0)
+    // 2 (the default): the Hatch Creation bar while the Home bar is shown, else the dialog.
+    match app.session.doc().map_or(1, |d| d.header.i64("HPDLGMODE", 2)) {
+        0 => false,
+        2 => !app.ui.show_home_bar,
+        _ => true,
+    }
 }
 
 /// Create mode (HATCH, GRADIENT): the dialog from the drawing's hatch settings.

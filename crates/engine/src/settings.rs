@@ -28,6 +28,9 @@ pub struct Settings {
     /// MEASUREINIT: the units of a new drawing made without a template (NEW, QNEW and the first
     /// drawing at startup): `false` (0, the default) imperial, `true` (1) metric.
     pub measureinit: bool,
+    /// TRIMEXTENDMODE: TRIM and EXTEND start in Quick mode (1, the factory default) or Standard
+    /// mode (0: edges first, Enter for all). A profile setting: it is kept across restarts.
+    pub trimextendmode: bool,
     /// QNEWTEMPLATE: the template file NEW and QNEW start from when no template is named
     /// ("" = none, a blank drawing). A profile setting: it is kept across restarts.
     pub qnewtemplate: String,
@@ -178,6 +181,7 @@ impl Default for Settings {
             gridmajor: 5,
             zoomfactor: 60,
             measureinit: false,
+            trimextendmode: true,
             qnewtemplate: String::new(),
             view_layer_snapshot: true,
             layer_state_mask: cadcraft_doc::LayerState::ALL,

@@ -38,6 +38,10 @@ pub enum Icon {
     Rectangle,
     Polygon,
     Ellipse,
+    /// An ellipse drawn from its centre.
+    EllipseCenter,
+    /// An elliptical arc.
+    EllipseArc,
     Spline,
     Point,
     XLine,
@@ -547,6 +551,23 @@ fn paint_draw_tools(pen: &Pen<'_>, icon: Icon, b: Color32, a: Color32, dim: bool
             pen.poly(&pts, true, a);
             pen.dot(3.0, 12.0);
             pen.dot(21.0, 12.0);
+        }
+        EllipseCenter => {
+            let pts: Vec<(f32, f32)> = (0..36)
+                .map(|i| (12.0 + 9.0 * (i as f32 * 10.0f32).to_radians().cos(), 12.0 + 5.0 * (i as f32 * 10.0f32).to_radians().sin()))
+                .collect();
+            pen.poly(&pts, true, a);
+            pen.l(12.0, 12.0, 21.0, 12.0);
+            pen.dot(12.0, 12.0);
+            pen.dot(21.0, 12.0);
+        }
+        EllipseArc => {
+            let pts: Vec<(f32, f32)> = (0..=24)
+                .map(|i| (12.0 + 9.0 * (180.0 + i as f32 * 7.5f32).to_radians().cos(), 14.0 + 6.0 * (180.0 + i as f32 * 7.5f32).to_radians().sin()))
+                .collect();
+            pen.poly(&pts, false, a);
+            pen.dot(3.0, 14.0);
+            pen.dot(21.0, 14.0);
         }
         Spline => {
             let pts: Vec<(f32, f32)> =

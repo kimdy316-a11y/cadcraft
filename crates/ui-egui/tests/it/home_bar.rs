@@ -154,3 +154,98 @@ fn ctrl_h_toggles_group_selection() {
     h.state_mut().session.idle_click(cadcraft_engine::geom::Vec2::new(5.0, 50.0), false).unwrap();
     assert_eq!(h.state().session.selection().len(), 2, "the whole group");
 }
+
+
+/// A drawing started from scratch lists the common architectural linetypes (fine and coarse
+/// dashes, hidden, centre, grid lines) in the Home bar's linetype list, by name.
+#[test]
+fn a_new_drawing_lists_the_architectural_linetypes() {
+    let mut app = app();
+    app.run("new", json!({ "metric": false, "template": "." })).unwrap();
+    let directory = std::env::var_os("CADCRAFT_HOME_SHOTS").map(std::path::PathBuf::from);
+    let mut h = harness(app, directory.is_some());
+    h.get_by_label("Linetype: ByLayer").click();
+    h.run_steps(3);
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("home-linetypes-new-drawing.png")).unwrap();
+    }
+    for name in ["CENTER", "Dash 1_16", "Dash 1_8", "HIDDEN"] {
+        assert!(h.query_by_label(name).is_some(), "{name} listed");
+    }
+    // By name: CENTER comes before Dash 1_16, which comes before HIDDEN.
+    let top = |n: &str| h.get_by_label(n).rect().top();
+    assert!(top("CENTER") < top("Dash 1_16") && top("Dash 1_16") < top("HIDDEN"));
+    h.get_by_label("Dash 1_16").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.doc().unwrap().header.str("CELTYPE", "ByLayer"), "Dash 1_16");
+}
+
+
+/// The Draw panel's rectangle and ellipse buttons are split: the arrow lists Polygon beside
+/// Rectangle, and the ellipse ways (centre, axis end, arc); the one picked runs and stays on
+/// the button.
+#[test]
+fn draw_split_buttons_pick_polygon_and_ellipse_ways() {
+    let directory = std::env::var_os("CADCRAFT_HOME_SHOTS").map(std::path::PathBuf::from);
+    let mut h = harness(app(), directory.is_some());
+    h.get_by_label("Rectangle options").click();
+    h.run_steps(3);
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("home-split-rectangle.png")).unwrap();
+    }
+    h.get_by_label("Polygon").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.running.as_ref().map(|r| r.id.as_str()), Some("polygon"));
+    assert!(h.state().session.prompt_text().contains("number of sides"), "{}", h.state().session.prompt_text());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // The button now draws polygons.
+    assert!(h.query_by_label("Polygon options").is_some(), "the button shows Polygon");
+    h.get_by_label("Center options").click();
+    h.run_steps(3);
+    for way in ["Center", "Axis, End", "Elliptical Arc"] {
+        assert!(h.query_all_by_label(way).count() > 0, "{way} listed");
+    }
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("home-split-ellipse.png")).unwrap();
+    }
+    h.get_all_by_label("Center").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    h.run_steps(3);
+    assert!(h.state().session.prompt_text().contains("center of ellipse"), "{}", h.state().session.prompt_text());
+}
+
+/// HATCH with the Home bar shown: the bar becomes the Hatch Creation bar (no dialog over the
+/// drawing); a swatch picks the pattern, the scale changes it, an internal point picks the
+/// boundary and Close Hatch Creation makes the hatch and brings the Home bar back.
+#[test]
+fn hatch_shows_the_hatch_creation_bar_instead_of_a_dialog() {
+    let directory = std::env::var_os("CADCRAFT_HOME_SHOTS").map(std::path::PathBuf::from);
+    let mut app = app();
+    app.run("rectang", json!({ "p1": [0, 0], "p2": [8, 6] })).unwrap();
+    app.start("hatch");
+    let mut h = harness(app, directory.is_some());
+    assert!(h.query_by_label("Close Hatch Creation").is_some(), "the Hatch Creation bar");
+    assert!(h.query_by_label("Hatch and Gradient").is_none(), "no dialog");
+    assert!(h.query_by_label("Line").is_none(), "the Home bar's place");
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("hatch-creation-bar-0.png")).unwrap();
+    }
+    // The gallery scrolls to the pattern.
+    h.get_by_label("AR-SAND").scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label("AR-SAND").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.doc().unwrap().header.str("HPNAME", ""), "AR-SAND");
+    h.state_mut().session.input(cadcraft_engine::Input::Point(cadcraft_engine::geom::Vec2::new(4.0, 3.0))).unwrap();
+    h.run_steps(3);
+    if let Some(directory) = &directory {
+        h.render().unwrap().save(directory.join("hatch-creation-bar.png")).unwrap();
+    }
+    h.get_by_label("Close Hatch Creation").click();
+    h.run_steps(3);
+    let d = h.state().session.doc().unwrap();
+    let hatch = d.model.iter().find_map(|e| if let cadcraft_engine::doc::EntityKind::Hatch(x) = &e.kind { Some(x.clone()) } else { None });
+    assert_eq!(hatch.map(|x| x.pattern), Some("AR-SAND".to_string()));
+    assert!(h.state().session.running.is_none());
+    assert!(h.query_by_label("Line").is_some(), "the Home bar is back");
+}

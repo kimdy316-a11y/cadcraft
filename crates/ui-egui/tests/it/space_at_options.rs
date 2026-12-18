@@ -32,6 +32,10 @@ fn type_keys(h: &mut Harness<'static, CadApp>, text: &str) {
 }
 
 fn header(h: &Harness<'static, CadApp>, name: &str) -> i64 {
+    // TRIMEXTENDMODE is a profile setting, not kept in the drawing.
+    if name == "TRIMEXTENDMODE" {
+        return cadcraft_engine::sysvars::get(&h.state().session, name).and_then(|v| v.as_i64()).unwrap_or(-1);
+    }
     h.state().session.doc().unwrap().header.i64(name, -1)
 }
 

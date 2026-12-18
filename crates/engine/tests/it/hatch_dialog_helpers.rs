@@ -240,10 +240,13 @@ fn hatchpick_json_form_validates_like_the_prompts() {
 }
 
 #[test]
-fn hpdlgmode_defaults_to_1_and_takes_0_or_1() {
+fn hpdlgmode_defaults_to_2_and_takes_0_1_or_2() {
+    // 2: the Hatch Creation bar while the Home bar is shown, else the dialog.
     let mut s = Session::new();
-    assert_eq!(cadcraft_engine::sysvars::get(&s, "HPDLGMODE"), Some(json!(1)));
+    assert_eq!(cadcraft_engine::sysvars::get(&s, "HPDLGMODE"), Some(json!(2)));
     s.execute("setvar", &json!({ "name": "HPDLGMODE", "value": 0 })).unwrap();
     assert_eq!(cadcraft_engine::sysvars::get(&s, "HPDLGMODE"), Some(json!(0)));
-    assert!(s.execute("setvar", &json!({ "name": "HPDLGMODE", "value": 2 })).is_err());
+    s.execute("setvar", &json!({ "name": "HPDLGMODE", "value": 1 })).unwrap();
+    assert_eq!(cadcraft_engine::sysvars::get(&s, "HPDLGMODE"), Some(json!(1)));
+    assert!(s.execute("setvar", &json!({ "name": "HPDLGMODE", "value": 3 })).is_err());
 }

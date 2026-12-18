@@ -19,6 +19,9 @@ pub enum Item {
     Small(&'static [Cmd]),
     /// A column of up to three icon-only buttons.
     Icons(&'static [Cmd]),
+    /// A column of up to three icon-only split buttons: each row's arrow lists its commands, the
+    /// one picked last shows and runs from the button.
+    Splits(&'static [&'static [Cmd]]),
     /// The current layer drop-down over two rows of layer buttons.
     LayerStack,
     /// The colour, lineweight and linetype drop-downs.
@@ -30,7 +33,7 @@ pub struct Panel {
     pub items: &'static [Item],
 }
 
-use Item::{Icons, LayerStack, Large, PropsStack, Small};
+use Item::{Icons, LayerStack, Large, PropsStack, Small, Splits};
 
 pub const PANELS: &[Panel] = &[
     Panel {
@@ -40,7 +43,11 @@ pub const PANELS: &[Panel] = &[
             Large((Icon::Polyline, "pline", "Polyline")),
             Large((Icon::Circle, "circle", "Circle")),
             Large((Icon::Arc, "arc", "Arc")),
-            Icons(&[(Icon::Rectangle, "rectang", "Rectangle"), (Icon::Ellipse, "ellipse", "Ellipse"), (Icon::Hatch, "hatch", "Hatch")]),
+            Splits(&[
+                &[(Icon::Rectangle, "rectang", "Rectangle"), (Icon::Polygon, "polygon", "Polygon")],
+                &[(Icon::EllipseCenter, "ellipse.center", "Center"), (Icon::Ellipse, "ellipse.axis", "Axis, End"), (Icon::EllipseArc, "ellipse.arc", "Elliptical Arc")],
+                &[(Icon::Hatch, "hatch", "Hatch")],
+            ]),
         ],
     },
     Panel {
@@ -158,6 +165,7 @@ enum Shown {
     Large(Cmd),
     Small(Vec<Cmd>),
     Icons(Vec<Cmd>),
+    Splits(Vec<&'static [Cmd]>),
     LayerStack,
     PropsStack,
     /// The folded panel's button: its first command's icon over the panel's name.
@@ -171,6 +179,7 @@ fn panel_icon(p: &Panel) -> Icon {
         .find_map(|i| match i {
             Large(c) => Some(c.0),
             Small(cmds) | Icons(cmds) => cmds.first().map(|c| c.0),
+            Splits(rows) => rows.first().and_then(|r| r.first()).map(|c| c.0),
             LayerStack | PropsStack => None,
         })
         .unwrap_or(Icon::Properties)
@@ -203,6 +212,7 @@ fn shown(p: &Panel, fit: Fit) -> Vec<Shown> {
             Small(cmds) if fit >= Fit::Compact => Shown::Icons(cmds.to_vec()),
             Small(cmds) => Shown::Small(cmds.to_vec()),
             Icons(cmds) => Shown::Icons(cmds.to_vec()),
+            Splits(rows) => Shown::Splits(rows.to_vec()),
             LayerStack => Shown::LayerStack,
             PropsStack => Shown::PropsStack,
         });
@@ -216,6 +226,7 @@ fn shown_width(ui: &egui::Ui, item: &Shown, name: &str) -> f32 {
         Shown::Large(c) => large_width(ui, c.2),
         Shown::Small(cmds) => small_width(ui, &cmds.iter().map(|c| c.2).collect::<Vec<_>>()),
         Shown::Icons(_) => ICON_BTN + 2.0,
+        Shown::Splits(_) => ICON_BTN + SPLIT_ARROW_W + 2.0,
         Shown::LayerStack => crate::homebar_props::LAYER_W.max(4.0 * (ICON_BTN + 2.0) + 4.0 + small_width(ui, &["Make Current", "Match Layer"])),
         Shown::PropsStack => crate::homebar_props::PROPS_W,
         Shown::Folded(_) => large_width(ui, name) + 8.0,
@@ -280,6 +291,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // A Test Block window: AutoCAD's Test Block tab, Close Test Block.
     if let Some(block) = app.session.state().ok().and_then(|st| st.test_block.clone()) {
         egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| test_bar(app, ui, &block));
+        return;
+    }
+    // HATCH running: the Hatch Creation bar holds the bar's place until it ends.
+    if crate::hatchbar::active(app) {
+        crate::hatchbar::show(app, ui, HEIGHT);
         return;
     }
     let mut clicked: Option<&'static str> = None;
@@ -388,6 +404,7 @@ fn panel(
             Shown::Large(c) => large(ui, *c, col),
             Shown::Small(cmds) => column(ui, cmds, col, true),
             Shown::Icons(cmds) => column(ui, cmds, col, false),
+            Shown::Splits(rows) => split_column(ui, rows, col),
             Shown::LayerStack => {
                 let mut hit = None;
                 crate::homebar_props::layer_stack(ui, data, col, changes, &mut hit);
@@ -486,6 +503,64 @@ fn column(ui: &mut egui::Ui, cmds: &[Cmd], col: Rect, labels: bool) -> Option<&'
         if hit {
             clicked = Some(cmd.1);
         }
+    }
+    clicked
+}
+
+/// The width of a split button's arrow part.
+const SPLIT_ARROW_W: f32 = 13.0;
+
+/// A column of split buttons in `col`: each row's button runs the command last picked from its
+/// list (the first at the start), its arrow opens the list. The command to start, if any.
+fn split_column(ui: &mut egui::Ui, rows: &[&'static [Cmd]], col: Rect) -> Option<&'static str> {
+    let t = Tokens::get();
+    let mut clicked = None;
+    let gap = ((col.height() - ROW_H * 3.0) / 2.0).max(0.0);
+    for (i, row) in rows.iter().enumerate() {
+        let Some(first) = row.first() else { continue };
+        let memory = egui::Id::unique(("home_split", first.1));
+        let chosen = ui.ctx().data(|d| d.get_temp::<usize>(memory)).unwrap_or(0).min(row.len() - 1);
+        let cmd = row[chosen];
+        let y = col.top() + i as f32 * (ROW_H + gap);
+        let main = Rect::from_min_size(pos2(col.left(), y), vec2(ICON_BTN + 2.0, ROW_H));
+        let (_, hit) = button(ui, main, cmd);
+        let icon = Rect::from_center_size(pos2(main.left() + 3.0 + SMALL_ICON / 2.0, main.center().y), vec2(SMALL_ICON, SMALL_ICON));
+        icons::paint(ui.painter(), icon, cmd.0, false);
+        if hit {
+            clicked = Some(cmd.1);
+        }
+        if row.len() < 2 {
+            continue;
+        }
+        // The arrow: the row's commands, each with its icon and name.
+        let arrow = Rect::from_min_size(pos2(main.right(), y), vec2(SPLIT_ARROW_W, ROW_H));
+        let resp = ui.interact(arrow, ui.scope_id().with(("home_split_arrow", first.1)), Sense::click());
+        if resp.hovered() || resp.has_focus() {
+            ui.painter().rect_filled(arrow, 3.0, t.control_hover.gamma_multiply(0.6));
+        }
+        let c = arrow.center();
+        ui.painter().add(egui::Shape::convex_polygon(vec![pos2(c.x - 3.5, c.y - 1.5), pos2(c.x + 3.5, c.y - 1.5), pos2(c.x, c.y + 2.5)], t.text_dim, Stroke::NONE));
+        let name = format!("{} {}", crate::i18n::t(cmd.2), crate::i18n::t("options"));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_min_width(170.0);
+            for (j, alt) in row.iter().enumerate() {
+                let (r, item) = ui.allocate_exact_size(vec2(ui.available_width().max(170.0), 26.0), Sense::click());
+                if item.hovered() || j == chosen {
+                    ui.painter().rect_filled(r, 2.0, if item.hovered() { t.control_hover } else { t.control_hover.gamma_multiply(0.4) });
+                }
+                let ir = Rect::from_center_size(pos2(r.left() + 6.0 + SMALL_ICON / 2.0, r.center().y), vec2(SMALL_ICON, SMALL_ICON));
+                icons::paint(ui.painter(), ir, alt.0, false);
+                let label = crate::i18n::t(alt.2).to_string();
+                ui.painter().text(pos2(ir.right() + 8.0, r.center().y), Align2::LEFT_CENTER, &label, FontId::proportional(SMALL_FONT + 0.5), t.text);
+                item.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+                if item.clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(memory, j));
+                    clicked = Some(alt.1);
+                    ui.close();
+                }
+            }
+        });
     }
     clicked
 }
@@ -678,6 +753,7 @@ mod tests {
                 let cmds: Vec<Cmd> = match item {
                     Large(c) => vec![*c],
                     Small(cs) | Icons(cs) => cs.to_vec(),
+                    Splits(rows) => rows.iter().flat_map(|r| r.iter().copied()).collect(),
                     LayerStack => ["layoff", "layiso", "layfrz", "laylck", "laymcur", "layon", "layulk", "layerp", "laymch"]
                         .into_iter()
                         .map(|id| (Icon::LayerProps, id, id))

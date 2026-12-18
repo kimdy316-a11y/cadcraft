@@ -13,6 +13,7 @@ use crate::{Result, Session, Settings};
 
 /// The profile variables, in the order [`profile`] lists them.
 pub const PROFILE_VARS: &[&str] = &[
+    "TRIMEXTENDMODE",
     "OSMODE",
     "AUTOSNAP",
     "POLARMODE",
@@ -179,6 +180,7 @@ pub fn reset(s: &mut Session) {
     st.selectionareaopacity = d.selectionareaopacity;
     st.pickstyle = d.pickstyle;
     st.measureinit = d.measureinit;
+    st.trimextendmode = d.trimextendmode;
     st.qnewtemplate = d.qnewtemplate;
 }
 

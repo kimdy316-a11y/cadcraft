@@ -1732,6 +1732,7 @@ fn new_draw_commands_survive_garbage_input() {
         "circle.ttr",
         "circle.ttt",
         "ellipse.axis",
+        "ellipse.center",
         "ellipse.arc",
         "divide",
         "measure",

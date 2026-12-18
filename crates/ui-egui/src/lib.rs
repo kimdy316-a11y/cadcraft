@@ -44,6 +44,7 @@ pub mod framework;
 // The Find and Replace window behind the FIND command.
 pub mod arraydlg;
 pub mod finddlg;
+pub mod hatchbar;
 pub mod hatchdlg;
 mod line_editor;
 mod mtext_editor;
@@ -1456,7 +1457,10 @@ impl CadApp {
         #[cfg(not(target_arch = "wasm32"))]
         updates_ui::show(self, ui.ctx());
         dialogs::show(self, ui.ctx());
-        palettes::patterns::prompt_picker(self, ui.ctx());
+        // The Hatch Creation bar has the pattern gallery: no picker window over the drawing then.
+        if !(self.ui.show_home_bar && hatchbar::active(self)) {
+            palettes::patterns::prompt_picker(self, ui.ctx());
+        }
         closing::prompt(self, ui.ctx());
         bclose_dialog::show(self, ui.ctx());
         save_loss::prompt(self, ui.ctx());

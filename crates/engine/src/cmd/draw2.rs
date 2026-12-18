@@ -108,6 +108,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Ellipse", "Axis, End"])
             .params("{p1, p2, distance} | {p1, p2, p3} (axis endpoints, then half the other axis: a distance, or a point that far from the center)")
             .interactive(|_| Ok(super::draw::ellipse_machine(false, false))),
+        CommandSpec::new("ellipse.center", "Center", super::draw::run_ellipse)
+            .params("{center, major: [dx,dy], ratio, start?, end? (degrees)} (as ellipse; started from a button, its prompts begin at the center)")
+            .interactive(|_| Ok(super::draw::ellipse_machine(true, false))),
         CommandSpec::new("ellipse.arc", "Elliptical Arc", run_ellipse_arc)
             .menu(&["Draw", "Ellipse", "Arc"])
             .params("{center, major: [dx,dy], ratio, start, end (degrees)} | {p1, p2, distance, start, end}")
