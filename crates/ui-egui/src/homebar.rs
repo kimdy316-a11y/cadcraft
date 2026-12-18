@@ -339,6 +339,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         egui::Panel::top("cc_home_bar").exact_size(HEIGHT).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| test_bar(app, ui, &block));
         return;
     }
+    // Hatches selected: the Hatch Editor tab holds the bar's place while they are.
+    if crate::hatcheditor::active(app) {
+        crate::hatcheditor::show(app, ui, HEIGHT);
+        return;
+    }
     // Text typed in place: the Text Editor tab holds the bar's place until it closes.
     if crate::mtext_editor::ribbon::active(app) {
         crate::mtext_editor::ribbon::show(app, ui, HEIGHT);

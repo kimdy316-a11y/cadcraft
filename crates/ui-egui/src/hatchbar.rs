@@ -153,7 +153,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, height: f32) {
 }
 
 /// A titled panel: its controls, its name along the bottom, a divider after it.
-fn panel(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn panel(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
     let t = Tokens::get();
     let top = ui.cursor().min;
     let full_h = ui.available_height();
@@ -176,7 +176,7 @@ fn panel(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 /// A tall button (icon over its name), filled while `on`; true when clicked.
-fn big(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> bool {
+pub(crate) fn big(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> bool {
     let t = Tokens::get();
     let text = crate::i18n::t(label);
     let galley = ui.painter().layout(text.to_string(), FontId::proportional(12.0), t.text, 78.0);
@@ -195,7 +195,7 @@ fn big(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> bool {
 }
 
 /// A small button (icon, name beside), filled while `on`; true when clicked.
-fn small(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> bool {
+pub(crate) fn small(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> bool {
     let t = Tokens::get();
     let text = crate::i18n::t(label);
     let tw = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), t.text).size().x;
@@ -214,7 +214,7 @@ fn small(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> bool {
 
 /// The pattern gallery: a row of swatches that scrolls, and an arrow that opens every pattern;
 /// the pattern clicked.
-fn gallery(ui: &mut egui::Ui, current: &str, choices: &[cadcraft_engine::PatternChoice]) -> Option<String> {
+pub(crate) fn gallery(ui: &mut egui::Ui, current: &str, choices: &[cadcraft_engine::PatternChoice]) -> Option<String> {
     let mut chosen = None;
     let rows_h = SWATCH + 16.0 + 4.0;
     ui.vertical(|ui| {
@@ -239,7 +239,7 @@ fn gallery(ui: &mut egui::Ui, current: &str, choices: &[cadcraft_engine::Pattern
 
 /// The colours a hatch or its background can take: `none` (use the current colour, or no
 /// background), ByLayer, ByBlock and the standard colours. The value picked, as SETVAR takes it.
-fn color_combo(ui: &mut egui::Ui, id: &str, cur: &str, none: &str, label: egui::Id) -> Option<String> {
+pub(crate) fn color_combo(ui: &mut egui::Ui, id: &str, cur: &str, none: &str, label: egui::Id) -> Option<String> {
     let colors: Vec<(String, String, Option<Color>)> = std::iter::once((".".to_string(), none.to_string(), None))
         .chain(["ByLayer", "ByBlock", "1", "2", "3", "4", "5", "6", "7", "8", "9"].into_iter().filter_map(|v| {
             let c = Color::parse(v)?;

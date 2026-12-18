@@ -119,3 +119,36 @@ fn a_layout_shows_the_layout_tab() {
         assert!(h.query_all_by_label(b).next().is_some(), "Layout shows {b}");
     }
 }
+
+/// Selecting a hatch brings the blue Hatch Editor tab in the ribbon's place, as AutoCAD does:
+/// a pattern picked there changes the hatch, and Close Hatch Editor deselects it.
+#[test]
+fn a_selected_hatch_brings_the_hatch_editor() {
+    let mut h = harness();
+    {
+        let app = h.state_mut();
+        app.run("rectang", serde_json::json!({ "p1": [0, 0], "p2": [40, 60] })).unwrap();
+        let r = app.run("hatch", serde_json::json!({ "points": [[20, 30]], "pattern": "ANSI31" })).unwrap();
+        let hatch = r["handles"][0].as_str().or(r["handle"].as_str()).unwrap().to_string();
+        app.run("select", serde_json::json!({ "handles": [hatch] })).unwrap();
+    }
+    h.run_steps(4);
+    tab(&h, "Hatch Editor");
+    shot(&mut h, "hatch-editor.png");
+    for b in ["Pick Points", "Select", "Remove", "Recreate", "Set Origin", "Associative", "Close Hatch Editor"] {
+        assert!(h.query_all_by_label(b).next().is_some(), "the Hatch Editor has {b}");
+    }
+    h.query_all_by_label("ANSI37").next().expect("the gallery lists ANSI37").scroll_to_me();
+    h.run_steps(3);
+    h.query_all_by_label("ANSI37").next().unwrap().click();
+    h.run_steps(3);
+    let pattern = h.state().session.doc().unwrap().model.iter().find_map(|e| match &e.kind {
+        cadcraft_engine::doc::EntityKind::Hatch(x) => Some(x.pattern.clone()),
+        _ => None,
+    });
+    assert_eq!(pattern.as_deref(), Some("ANSI37"));
+    h.get_by_label("Close Hatch Editor").click();
+    h.run_steps(3);
+    assert!(h.state().session.selection().is_empty(), "closing deselects the hatch");
+    assert!(h.query_by_label("Hatch Editor").is_none());
+}

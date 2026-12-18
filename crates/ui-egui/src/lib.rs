@@ -97,6 +97,7 @@ mod window_edges;
 pub mod exchange;
 mod file_provider_app;
 pub mod file_providers;
+pub mod hatcheditor;
 pub mod mask_dialog;
 pub mod ribbon_rows;
 pub mod ribbon_tabs;

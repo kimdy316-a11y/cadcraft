@@ -25,6 +25,7 @@ pub const TABS: &[&str] = &["Home", "Insert", "Annotate", "View", "Manage", "Out
 pub enum Contextual {
     TextEditor,
     HatchCreation,
+    HatchEditor,
     BlockEditor,
     Layout,
 }
@@ -34,6 +35,7 @@ impl Contextual {
         match self {
             Self::TextEditor => "Text Editor",
             Self::HatchCreation => "Hatch Creation",
+            Self::HatchEditor => "Hatch Editor",
             Self::BlockEditor => "Block Editor",
             Self::Layout => "Layout",
         }
@@ -47,6 +49,8 @@ pub fn contextual(app: &CadApp) -> (Option<Contextual>, bool) {
         Some(Contextual::TextEditor)
     } else if crate::hatchbar::active(app) {
         Some(Contextual::HatchCreation)
+    } else if crate::hatcheditor::active(app) {
+        Some(Contextual::HatchEditor)
     } else if crate::canvas::blockedit::editing(app).is_some() {
         Some(Contextual::BlockEditor)
     } else {
