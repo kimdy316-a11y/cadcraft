@@ -101,6 +101,7 @@ pub mod hatcheditor;
 pub mod mask_dialog;
 pub mod ribbon_rows;
 pub mod ribbon_tabs;
+pub mod xref_attach;
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -132,6 +133,12 @@ pub struct UiState {
     /// existed turns it on, and the desktop app shows it on a first start.
     #[serde(default = "homebar::shown_by_default")]
     pub show_home_bar: bool,
+    /// The External References palette has opened (floating) once: later it opens where it was.
+    #[serde(default)]
+    pub xref_floated: bool,
+    /// The Attach External Reference dialog while it is open.
+    #[serde(skip)]
+    pub xref_attach: Option<xref_attach::AttachDialog>,
     /// The ribbon tab shown (0 Home, then Insert, Annotate, View, Manage, Output).
     #[serde(default)]
     pub ribbon_tab: u8,
@@ -259,6 +266,8 @@ impl Default for UiState {
             show_toolbar: true,
             show_home_bar: false,
             ribbon_tab: 0,
+            xref_attach: None,
+            xref_floated: false,
             autocad_chrome: false,
             dsettings_tab: None,
             show_authoring: false,
