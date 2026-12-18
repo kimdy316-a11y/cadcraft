@@ -341,7 +341,11 @@ impl Dlg<'_> {
             .align(Align2::LEFT_CENTER);
         let resp = self.ui.add_enabled_ui(enabled, |ui| ui.put(rect.shrink(1.0), edit)).inner;
         let n = plain(name).0;
-        resp.widget_info(|| egui::WidgetInfo::text_edit(enabled, "", text.as_str(), n.as_str()));
+        resp.widget_info(|| {
+            let mut w = egui::WidgetInfo::text_edit(enabled, "", text.as_str(), "");
+            w.label = Some(n.clone());
+            w
+        });
         resp
     }
 

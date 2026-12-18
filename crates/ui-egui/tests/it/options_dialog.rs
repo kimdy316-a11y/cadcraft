@@ -183,13 +183,14 @@ fn every_tab_renders() {
         ("preferences", "Interface language"),
         ("profiles", "Reset to Defaults"),
     ] {
-        a.ui.dialog = Some(format!("options:{tab}"));
+        // The preferences AutoCAD's Options dialog has no place for live in CADCraft Settings.
+        a.ui.dialog = Some(format!("settings:{tab}"));
         let text = render(&mut a, &ctx);
         assert!(text.contains(label), "{tab}: {text}");
         assert!(text.contains("User Preferences"), "the tab row shows");
     }
     // Unknown tabs show the first one.
-    a.ui.dialog = Some("options:nope".into());
+    a.ui.dialog = Some("settings:nope".into());
     assert!(render(&mut a, &ctx).contains("Crosshair size"));
     assert_eq!(options::PROFILE_KEY, "cadcraft.profile");
     let _: Value = serde_json::from_str(&a.profile_json()).unwrap();
@@ -240,31 +241,11 @@ fn selection_highlight_settings_set_save_and_show_in_the_selection_tab() {
     for label in ["Highlight selected objects", "Preview effect", "Dashed"] {
         assert!(!text.contains(label), "{label} offered");
     }
-    // Visual Effect Settings: the preview and selection effects, the selection area and the
-    // preview filter.
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("cc_options_visual_effects"), true));
-    let text = render(&mut a, &ctx);
-    for label in [
-        "Selection Preview Effect",
-        "Dash",
-        "Thicken",
-        "Both",
-        "Selected Objects Effect",
-        "Dashed",
-        "Selection color",
-        "Selection Area Effect",
-        "Indicate selection area",
-        "Window selection color:",
-        "Selection area opacity:",
-        "Selection Preview Filter",
-        "Objects on locked layers",
-        "Hatches",
-    ] {
-        assert!(text.contains(label), "{label} missing from:\n{text}");
-    }
 }
 
-/// Visual Effect Settings: each preview and selection effect choice sets its variable.
+/// Visual Effect Settings (Options ▸ Selection), laid out as AutoCAD LT's: the selection area
+/// and the preview filter set their variables. (LT has no preview or selected-objects effect
+/// choices; PREVIEWEFFECT and SELECTIONEFFECT stay settable by OPTIONS and SETVAR.)
 #[test]
 fn the_visual_effect_choices_set_their_variables() {
     use egui_kittest::Harness;
@@ -281,18 +262,21 @@ fn the_visual_effect_choices_set_their_variables() {
             },
             a,
         );
-    h.ctx.data_mut(|d| d.insert_temp(egui::Id::unique("cc_options_visual_effects"), true));
     h.run_steps(2);
-    for (label, v) in [("Thicken", 1), ("Both", 2), ("Dash", 0)] {
-        h.get_by_label(label).click();
-        h.run_steps(2);
-        assert_eq!(h.state().session.settings.previeweffect, v, "{label}");
-    }
-    for (label, v) in [("Dashed", 0), ("Selection color", 1), ("Dashed", 0)] {
-        h.get_by_label(label).click();
-        h.run_steps(2);
-        assert_eq!(h.state().session.settings.selectioneffect, v, "{label}");
-    }
+    h.get_by_label("Visual Effect Settings...").click();
+    h.run_steps(2);
+    let filter = h.state().session.settings.previewfilter;
+    h.get_by_label("Hatches").click();
+    h.run_steps(2);
+    assert_ne!(h.state().session.settings.previewfilter & 16, filter & 16, "Hatches");
+    let area = h.state().session.settings.selectionarea;
+    h.get_by_label("Indicate selection area").click();
+    h.run_steps(2);
+    assert_ne!(h.state().session.settings.selectionarea, area);
+    // The sub-dialog's OK is drawn after the Options dialog's.
+    h.get_all_by_label("OK").last().unwrap().click();
+    h.run_steps(2);
+    assert_ne!(h.state().session.settings.selectionarea, area, "OK keeps it");
 }
 
 #[test]
@@ -323,7 +307,7 @@ fn the_ai_agents_tab_shows_the_launchers_switch() {
     let ctx = egui::Context::default();
     cadcraft_ui_egui::framework::install_headless(&ctx);
     let mut a = app();
-    a.ui.dialog = Some("options:agents".into());
+    a.ui.dialog = Some("settings:agents".into());
     a.agents = Agents::new(AgentLink::new(None, "CADCraft test"), AgentSwitch::fixed(false, true), None);
     let text = render(&mut a, &ctx);
     assert!(text.contains("ArtCraft Launcher") && !text.contains("Folder agents can save to"), "{text}");

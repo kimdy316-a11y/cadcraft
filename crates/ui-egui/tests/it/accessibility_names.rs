@@ -44,15 +44,11 @@ fn unnamed_text_inputs(h: &Harness<'_, CadApp>) -> Vec<String> {
 fn options_autosave_path_has_a_semantic_label() {
     let mut app = CadApp::new(Session::new(), Services::default());
     menus::activate(&mut app, "options");
-    // The path field lives on Open and Save, not on the default Display tab.
-    app.ui.dialog = Some("options:files".into());
+    // The autosave minutes live on Open and Save, as in AutoCAD; the autosave folder is a value
+    // in the Files tab's tree.
+    app.ui.dialog = Some("options:opensave".into());
     let h = harness(app);
-    let name = "Automatic save file location";
-    let field = h.get_by_role_and_label(Role::TextInput, name);
-    let labelled_by: Vec<_> = field.accesskit_node().labelled_by().map(|node| node.id()).collect();
-    assert_eq!(labelled_by.len(), 1, "the field is labelled by the visible row label");
-    let label = h.get_all_by_role(Role::Label).find(|node| node.accesskit_node().id() == labelled_by[0]).expect("the referenced label node");
-    assert_eq!(label.accesskit_node().value().as_deref(), Some(name));
+    h.get_by_role_and_label(Role::TextInput, "Minutes between saves");
     let unnamed = unnamed_text_inputs(&h);
     assert!(unnamed.is_empty(), "unnamed text inputs in OPTIONS: {unnamed:?}");
 }

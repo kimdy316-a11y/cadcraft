@@ -197,7 +197,7 @@ fn the_customization_window_sets_every_mode() {
     menus::activate(&mut a, "options");
     a.ui.dialog = Some("options:preferences".into());
     let mut h = harness(a);
-    h.get_by_label("Right-Click Customization...").click();
+    h.get_by_label("Right-click Customization...").click();
     h.run_steps(3);
     h.get_by_label("Longer click duration:");
     shot(&mut h, "options-right-click.png");
