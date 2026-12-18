@@ -471,6 +471,8 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
                 Key::Enter => submit(app),
                 // A held Esc's repeats reach no one: the window's cancel comes once per press.
                 // Asked at the key: an Enter before it in the same pass can open a dialog that reads Esc.
+                // The in-place text editor reads its own Esc (it may ask to keep the text).
+                Key::Escape if crate::mtext_editor::open(app) => {}
                 Key::Escape => {
                     let reaches = esc_reaches_open(app, ctx);
                     escape_with(app, reaches);

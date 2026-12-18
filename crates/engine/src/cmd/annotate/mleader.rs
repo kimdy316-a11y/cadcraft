@@ -97,6 +97,8 @@ pub(super) struct MLeaderM {
     block: bool,
     block_name: String,
     block_center: bool,
+    /// While the text is asked for: the text box at the landing, for the in-place editor.
+    edit_box: Option<cadcraft_doc::MText>,
 }
 
 impl MLeaderM {
@@ -119,6 +121,7 @@ impl MLeaderM {
             block: o.block && s.doc().is_ok_and(|d| d.block(&s.last_used.mleader_block).is_some()),
             block_name: s.last_used.mleader_block.clone(),
             block_center: o.block_center,
+            edit_box: None,
         }
     }
     /// Keep the order and Options for the next MLEADER.
@@ -320,6 +323,43 @@ impl Interactive for MLeaderM {
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let step = self.answer(s, i);
+        // The in-place editor opens at the landing once the text is asked for.
+        self.edit_box = if self.wants_text() { self.text_box(s) } else { None };
+        step
+    }
+    fn editing_mtext(&self) -> Option<cadcraft_doc::MText> {
+        self.edit_box.clone()
+    }
+    fn preview(&self, s: &Session, c: Vec2) -> Vec<EntityKind> {
+        // While its text is typed, the placed leader shows where the text will go.
+        if self.opt.is_none() && self.wants_text() && self.leader_done {
+            return mleader_kind(s, &self.leader(None), "", self.landing).into_iter().collect();
+        }
+        if self.opt.is_some() || self.wants_text() || self.leader_done || self.pts.is_empty() {
+            return Vec::new();
+        }
+        let text = self.text.as_deref().unwrap_or("");
+        mleader_kind(s, &self.leader(Some(self.constrained(c))), text, self.landing)
+            .and_then(|k| crate::cmd::mleader_content::apply(s, k, &self.content_spec()).ok())
+            .into_iter()
+            .collect()
+    }
+}
+
+impl MLeaderM {
+    /// The text box the leader's text will have, empty: where the editor opens.
+    fn text_box(&self, s: &Session) -> Option<cadcraft_doc::MText> {
+        let pts = self.leader(None);
+        match mleader_kind(s, &pts, "X", self.landing)? {
+            EntityKind::MLeader(m) => m.text.map(|mut t| {
+                t.contents.clear();
+                t
+            }),
+            _ => None,
+        }
+    }
+    fn answer(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         if let Some(o) = self.opt {
             self.opt = self.option(s, o, i);
             self.remember(s);
@@ -353,15 +393,5 @@ impl Interactive for MLeaderM {
             _ => {}
         }
         if self.leader_done && !self.wants_text() { self.finish(s) } else { Ok(Step::Continue) }
-    }
-    fn preview(&self, s: &Session, c: Vec2) -> Vec<EntityKind> {
-        if self.opt.is_some() || self.wants_text() || self.leader_done || self.pts.is_empty() {
-            return Vec::new();
-        }
-        let text = self.text.as_deref().unwrap_or("");
-        mleader_kind(s, &self.leader(Some(self.constrained(c))), text, self.landing)
-            .and_then(|k| crate::cmd::mleader_content::apply(s, k, &self.content_spec()).ok())
-            .into_iter()
-            .collect()
     }
 }

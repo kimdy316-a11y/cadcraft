@@ -44,6 +44,7 @@ mod lisp_files;
 mod measure_distance_snapping;
 mod menubar_hover;
 mod menubar_toolbar;
+mod mleader_text_entry;
 mod moving_clicks;
 mod mspace_viewport_view;
 mod mtext_double_click;

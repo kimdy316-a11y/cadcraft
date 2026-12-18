@@ -432,7 +432,9 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// A multileader's text: its contents (#1081) and height.
 fn mleader<'c>(m: &mut cadcraft_doc::MLeader, c: &'c Call<'_>, used: &mut Used<'c>) {
+    mleader_leader(m, c, used);
     let Some(t) = &mut m.text else { return };
+    mleader_text(t, c, used);
     if let Some(v) = str_param(c.p, "text") {
         t.contents = v.replace('\n', "\\P");
         used.insert("text");
@@ -440,6 +442,81 @@ fn mleader<'c>(m: &mut cadcraft_doc::MLeader, c: &'c Call<'_>, used: &mut Used<'
     if let Some(x) = c.num("height").filter(|x| *x > 0.0) {
         t.height = x;
         used.insert("height");
+    }
+}
+
+/// A multileader's leader properties: its style, leader type, arrowhead size and landing.
+fn mleader_leader<'c>(m: &mut cadcraft_doc::MLeader, c: &'c Call<'_>, used: &mut Used<'c>) {
+    if let Some(v) = str_param(c.p, "mleaderStyle").filter(|v| !v.trim().is_empty()) {
+        m.style = v.trim().to_string();
+        used.insert("mleaderStyle");
+    }
+    if let Some(v) = str_param(c.p, "leaderType") {
+        // Straight or spline lines; a leader without lines (None) is drawn by MLEADER's own option.
+        match v.to_ascii_lowercase().as_str() {
+            "straight" => m.spline = false,
+            "spline" => m.spline = true,
+            _ => return,
+        }
+        used.insert("leaderType");
+    }
+    if let Some(x) = c.num("arrowSize").filter(|x| *x > 0.0) {
+        m.arrow_size = x;
+        used.insert("arrowSize");
+    }
+    if let Some(x) = c.num("landingDistance").filter(|x| *x >= 0.0) {
+        m.dogleg = x;
+        used.insert("landingDistance");
+    }
+    if let Some(b) = c.p.get("horizontalLanding").and_then(Value::as_bool) {
+        // Off: no landing line; on again: a landing twice the arrowhead long.
+        m.dogleg = match (b, m.dogleg > 0.0) {
+            (false, _) => 0.0,
+            (true, true) => m.dogleg,
+            (true, false) => 2.0 * m.arrow_size,
+        };
+        used.insert("horizontalLanding");
+    }
+}
+
+/// A multileader's text properties beyond its contents and height.
+fn mleader_text<'c>(t: &mut cadcraft_doc::MText, c: &'c Call<'_>, used: &mut Used<'c>) {
+    let p = c.p;
+    if let Some(v) = str_param(p, "textStyle").filter(|v| !v.trim().is_empty()) {
+        t.style = v.trim().to_string();
+        used.insert("textStyle");
+    }
+    if let Some(v) = str_param(p, "justify") {
+        // Left, Center or Right in the same row of the attachment.
+        let row = (t.attach.clamp(1, 9) - 1) / 3;
+        let col = match v.to_ascii_lowercase().as_str() {
+            "left" => 0,
+            "center" => 1,
+            "right" => 2,
+            _ => return,
+        };
+        t.attach = row * 3 + col + 1;
+        used.insert("justify");
+    }
+    if let Some(x) = c.num("textWidth").filter(|x| *x >= 0.0) {
+        t.width = x;
+        used.insert("textWidth");
+    }
+    if let Some(x) = c.num("textRotation") {
+        t.rotation = x.to_radians();
+        used.insert("textRotation");
+    }
+    if let Some(x) = c.num("lineSpaceFactor").filter(|x| (0.25..=4.0).contains(x)) {
+        t.line_spacing = x;
+        used.insert("lineSpaceFactor");
+    }
+    if let Some(v) = str_param(p, "lineSpaceStyle") {
+        t.line_spacing_exact = v.eq_ignore_ascii_case("exactly");
+        used.insert("lineSpaceStyle");
+    }
+    if let Some(b) = p.get("backgroundMask").and_then(Value::as_bool) {
+        t.background = b.then_some(cadcraft_doc::MTextBackground { mask: 3, color: None, scale: 1.5 });
+        used.insert("backgroundMask");
     }
 }
 

@@ -12,6 +12,7 @@ use crate::theme::Tokens;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod elements;
+mod mleader_props;
 mod viewport_props;
 #[cfg(test)]
 mod layer_menu_tests;
@@ -702,6 +703,14 @@ fn discard_removed_attr_fields(ui: &mut egui::Ui, count_id: egui::Id, field_id: 
 
 /// A committed numeric field read as the command line reads numbers (`36`, `3'`, `3'-6 1/2"`,
 /// `6 1/2`). Text it can't read goes to `bad`, to be reported rather than dropped.
+/// The Geometry group's title over one object's rows; a multileader's rows come in its own
+/// groups (Misc, Leaders, Text) instead.
+fn geometry_group(ui: &mut egui::Ui, group: &dyn Fn(&mut egui::Ui, &str), kind: &EntityKind) {
+    if !matches!(kind, EntityKind::MLeader(_)) {
+        group(ui, "Geometry");
+    }
+}
+
 fn number(typed: Option<String>, bad: &mut Option<String>) -> Option<f64> {
     let typed = typed?;
     let v = cadcraft_engine::units::parse_distance(&typed);
@@ -1311,7 +1320,7 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut edit: Option<described::Edit> = None;
     let drawn = desc.as_ref().is_some_and(|desc| described::groups(ui, d, desc, ids, &mut edit, &mut bad));
     if !drawn && sel.len() == 1 {
-        group(ui, "Geometry");
+        geometry_group(ui, &group, &e.kind);
         match &e.kind {
             EntityKind::Line(l) => {
                 prop_row(ui, "Start X", |ui| {
@@ -1364,15 +1373,11 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
                 num(ui, "Start angle", "startAngle", real(a.start.to_degrees()), &mut set, &mut bad, ids);
                 num(ui, "End angle", "endAngle", real(a.end.to_degrees()), &mut set, &mut bad, ids);
             }
-            // A multileader's text (#1081): it had no field, so it couldn't be changed.
+            // A multileader's leader and text, grouped as drafters know them (#1081).
             EntityKind::MLeader(ml) => {
-                if let Some(tx) = &ml.text {
-                    prop_row(ui, "Contents", |ui| {
-                        if let Some(s) = edit_field(ui, ui.scope_id().with(("mltxt", &ids)), tx.contents.clone()) {
-                            set = Some(json!({ "handles": ids, "text": s }));
-                        }
-                    });
-                    num(ui, "Text height", "height", len(tx.height), &mut set, &mut bad, ids);
+                let rows = mleader_props::Rows { ids, len: &len, group: &group };
+                if let Some(p) = mleader_props::rows(ui, d, ml, &rows, &mut bad) {
+                    set = Some(p);
                 }
             }
             EntityKind::LwPolyline(pl) => {

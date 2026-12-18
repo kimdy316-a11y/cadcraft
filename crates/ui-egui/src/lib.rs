@@ -172,6 +172,10 @@ pub struct UiState {
     pub recent_files: Vec<String>,
     /// The last plot's settings (the Plot dialog's "<Previous plot>"), kept across restarts.
     pub previous_plot: Option<Value>,
+    /// The answer Esc in the text editor gives without asking ("Always perform my current
+    /// choice" in its Unsaved Changes question): keep the text (true) or drop it.
+    #[serde(default)]
+    pub mtext_escape: Option<bool>,
     /// Bumped each time PLOT opens its dialog, so it starts again from the page setup (this
     /// window's own count: another window's PLOT leaves this one's dialog as it is).
     pub plot_generation: u32,
@@ -266,6 +270,7 @@ impl Default for UiState {
             recent_files: Vec::new(),
             previous_plot: None,
             plot_generation: 0,
+            mtext_escape: None,
             hatch_patterns: Default::default(),
             last_lisp_dir: None,
             last_pgp_dir: None,

@@ -76,6 +76,8 @@ struct State {
     /// The text box has had keyboard focus: it takes it once when the editor opens, so typing
     /// goes into the text, not to the command line.
     focused: bool,
+    /// Esc was pressed: the Unsaved Changes question is open.
+    asking: bool,
     /// The MTEXT the state was made for (its insertion point and contents when it opened): a
     /// state kept for another one is not reused, so one MTEXT's text never goes to the next.
     target: Option<(cadcraft_engine::geom::Vec3, String)>,
@@ -96,6 +98,11 @@ fn color32(c: MTextColor) -> Color32 {
         MTextColor::Rgb(v) => cadcraft_color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8),
     };
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
+}
+
+/// Whether the editor is open: a command edits an MTEXT in place and asks for its text.
+pub fn open(app: &CadApp) -> bool {
+    app.session.editing_mtext().is_some() && app.session.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point)
 }
 
 /// Show the editor while MTEXT, or TEXTEDIT on an MTEXT, collects its text; clears its state
@@ -122,7 +129,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         }
         // An existing text opens with the caret at its end.
         let caret = (!fmt.is_empty()).then(|| fmt.len());
-        State { fmt, typing: CharFmt::default(), typing_at: 0, top: 70.0, sel: (0, 0), caret, focused: false, target: Some(target.clone()) }
+        State { fmt, typing: CharFmt::default(), typing_at: 0, top: 70.0, sel: (0, 0), caret, focused: false, asking: false, target: Some(target.clone()) }
     });
     let base_h = if mt.height > 0.0 { mt.height } else { 0.2 };
     let px = ((base_h * scale) as f32).clamp(MIN_PX, MAX_PX);
@@ -161,8 +168,22 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     });
     // Esc or Ctrl+Enter while a shortcut is being recorded is the recorder's.
     let recording = crate::keys::recording(ctx);
-    if !recording && crate::framework::escape_pressed(ctx) {
-        done = Done::Cancel;
+    let leader = app.session.running.as_ref().is_some_and(|r| r.id == "mleader");
+    if st.asking {
+        // The question's own answer; Esc there is Cancel (back to the text).
+        done = unsaved_question(app, ctx, &mut st);
+    } else if !recording && crate::framework::escape_pressed(ctx) {
+        // Esc with text typed, or on a leader (which can go without text), asks whether to keep
+        // it, unless the choice was made for always.
+        let worth = leader || !st.fmt.is_empty() && st.fmt.to_contents() != mt.contents;
+        done = match (worth, app.ui.mtext_escape) {
+            (false, _) | (true, Some(false)) => Done::Cancel,
+            (true, Some(true)) => Done::Ok,
+            (true, None) => {
+                st.asking = true;
+                Done::No
+            }
+        };
     } else if !recording && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
         done = Done::Ok;
     }
@@ -180,7 +201,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             let unchanged = textedit && Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
             if !st.fmt.is_empty() && !unchanged {
                 let _ = app.session.input(cadcraft_engine::Input::Text(contents));
-            } else if textedit {
+            } else if textedit || leader {
+                // A leader kept without text: Enter places it with none.
                 let _ = app.session.input(cadcraft_engine::Input::Enter);
             }
             if app.session.running.as_ref().is_some_and(|r| r.id == "mtext") {
@@ -190,6 +212,58 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         Done::Cancel => {
             ctx.data_mut(|d| d.remove::<State>(state_id()));
             app.session.cancel();
+        }
+    }
+}
+
+/// The Unsaved Changes question after Esc: Yes keeps the text (a leader is placed even without
+/// any), No drops it and ends the command, Cancel goes back to the text. "Always perform my
+/// current choice" makes Esc give that answer from then on.
+fn unsaved_question(app: &mut CadApp, ctx: &egui::Context, st: &mut State) -> Done {
+    let always_id = egui::Id::unique("mtext_unsaved_always");
+    let mut always = ctx.data(|d| d.get_temp::<bool>(always_id)).unwrap_or(false);
+    let mut answer = None;
+    egui::Window::new(crate::tl!("Multiline Text - Unsaved Changes"))
+        .id(egui::Id::unique("mtext_unsaved"))
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Tooltip)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, -40.0))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("⚠").size(22.0).color(Tokens::get().warn));
+                ui.label(crate::tl!("Do you want to save your text changes?"));
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut always, crate::tl!("Always perform my current choice"));
+                ui.add_space(16.0);
+                let yes = ui.add(egui::Button::new(crate::tl!("Yes")).min_size(vec2(64.0, 24.0)));
+                yes.request_focus();
+                if yes.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    answer = Some(Some(true));
+                }
+                if ui.add(egui::Button::new(crate::tl!("No")).min_size(vec2(64.0, 24.0))).clicked() {
+                    answer = Some(Some(false));
+                }
+                if ui.add(egui::Button::new(crate::tl!("Cancel")).min_size(vec2(64.0, 24.0))).clicked() || crate::framework::escape_pressed(ui.ctx()) {
+                    answer = Some(None);
+                }
+            });
+        });
+    ctx.data_mut(|d| d.insert_temp(always_id, always));
+    match answer {
+        None => Done::No,
+        Some(None) => {
+            st.asking = false;
+            Done::No
+        }
+        Some(Some(keep)) => {
+            st.asking = false;
+            if always {
+                app.ui.mtext_escape = Some(keep);
+            }
+            if keep { Done::Ok } else { Done::Cancel }
         }
     }
 }
@@ -639,6 +713,7 @@ mod tests {
             sel: (0, 0),
             caret: None,
             focused: false,
+            asking: false,
             target: None,
         };
         let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).with_context_setup(install_diameter_glyph).build_ui_state(
@@ -669,6 +744,7 @@ mod tests {
             sel: (0, 0),
             caret: None,
             focused: false,
+            asking: false,
             target: None,
         };
         let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).build_ui_state(
@@ -697,6 +773,7 @@ mod tests {
             sel: (0, 0),
             caret: None,
             focused: false,
+            asking: false,
             target: None,
         };
         let mut harness = Harness::builder().with_size(vec2(1100.0, 120.0)).build_ui(move |ui| toolbar(ui, &mut state, 2.5));
