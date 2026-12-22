@@ -53,7 +53,7 @@ fn arrow_keys_move_through_the_current_layer_list_and_enter_picks_one() {
         app,
     );
     steps(&mut h, 5);
-    h.get_by_role_and_label(Role::ComboBox, "Many 05").focus();
+    layers_combo(&h, "Many 05").focus();
     steps(&mut h, 2);
     tap(&mut h, Key::Enter);
     assert!(h.query_by_role_and_label(Role::Button, "Many 59").is_some(), "Enter on the combo opens the list");
@@ -66,7 +66,7 @@ fn arrow_keys_move_through_the_current_layer_list_and_enter_picks_one() {
     assert_eq!(focused_layer(&h).as_deref(), Some("Many 59"), "Down walks the layer names to the last one");
     steps(&mut h, 3);
     let last = h.get_by_role_and_label(Role::Button, "Many 59").rect();
-    let combo = h.get_by_role_and_label(Role::ComboBox, "Many 05").rect();
+    let combo = layers_combo(&h, "Many 05").rect();
     assert!(
         last.top() > combo.bottom() && last.bottom() < combo.bottom() + 340.0,
         "the last layer is scrolled into the list: {last:?} below {combo:?}"
@@ -92,7 +92,7 @@ fn each_row_button_names_its_layer() {
         app,
     );
     steps(&mut h, 5);
-    h.get_by_role_and_label(Role::ComboBox, "0").click();
+    layers_combo(&h, "0").click();
     steps(&mut h, 3);
     for action in ["On/Off", "Freeze/Thaw", "Lock/Unlock"] {
         for layer in ["0", "Walls"] {
@@ -100,4 +100,11 @@ fn each_row_button_names_its_layer() {
             assert!(h.query_by_role_and_label(Role::Button, &name).is_some(), "the list has a button named {name:?}");
         }
     }
+}
+
+/// The Layers palette's current-layer combo (the Properties palette's Layer cell shows the same
+/// name further down).
+fn layers_combo<'h>(h: &'h Harness<'static, CadApp>, name: &'h str) -> egui_kittest::Node<'h> {
+    use egui_kittest::kittest::Queryable;
+    h.query_all(egui_kittest::kittest::by().role(Role::ComboBox).label(name)).min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).expect(name)
 }

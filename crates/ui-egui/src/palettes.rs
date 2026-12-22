@@ -12,7 +12,7 @@ use crate::theme::Tokens;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod elements;
-mod grid;
+pub(crate) mod grid;
 #[cfg(test)]
 mod layer_menu_tests;
 mod mleader_props;
@@ -379,6 +379,8 @@ pub(crate) fn layer_row_icon(ui: &mut egui::Ui, icon: Icon, tip: &str, layer: &s
 /// it into view, instead of down a column of row buttons (#3400). From the combo, Down goes to the
 /// current layer. `rows` holds each row's name and whether anything in the row has the focus.
 pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)], names: &[&str], combo_focused: bool, current: Option<usize>) {
+    let pass = ui.ctx().cumulative_pass_nr();
+    ui.ctx().data_mut(|d| d.insert_temp(letters_id(), pass));
     let focused = rows.iter().position(|(_, f)| *f).or(current);
     if let Some(target) = type_ahead(ui.ctx(), egui::Id::unique("layer_list_type_ahead"), names, focused)
         && let Some((label, _)) = rows.get(target)
@@ -412,6 +414,15 @@ pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Respon
         m.request_focus(label.id);
     });
     label.scroll_to_me(None);
+}
+
+fn letters_id() -> egui::Id {
+    egui::Id::unique("layer_list_wants_letters")
+}
+
+/// Whether an open layer list was drawn in this pass or the last: typed letters are its.
+pub(crate) fn list_wants_letters(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<u64>(letters_id())).is_some_and(|p| p + 1 >= ctx.cumulative_pass_nr())
 }
 
 /// Type-ahead in a list, as in a Windows list: letters typed within a second of each other build
@@ -797,19 +808,115 @@ fn report_bad(app: &mut CadApp, bad: Option<String>) {
 fn pick_menu(ui: &mut egui::Ui, current: &str, items: impl IntoIterator<Item = String>) -> Option<String> {
     // Names are the drawing's own; only the ByLayer/ByBlock keywords are translated.
     let shown = |s: &str| if ["ByLayer", "ByBlock"].contains(&s) { crate::i18n::t(s).to_string() } else { s.to_string() };
-    let mut out = None;
-    ui.menu_button(shown(current), |ui| {
-        // A drawing can have more layers or linetypes than fit on the screen (#3400).
-        egui::ScrollArea::vertical().max_height(LAYER_MENU_HEIGHT).show(ui, |ui| {
-            for it in items {
-                if ui.button(shown(&it)).clicked() {
-                    out = Some(it);
-                    ui.close();
-                }
+    let items: Vec<String> = items.into_iter().collect();
+    let labels: Vec<String> = items.iter().map(|s| shown(s)).collect();
+    let at = items.iter().position(|s| s.eq_ignore_ascii_case(current));
+    let key = ui.scope_id();
+    grid::dropdown(ui, key, &labels, at, &shown(current), 0.0, &|_, _, _| {}).map(|i| items[i].clone())
+}
+
+/// The colours a Color cell lists, as AutoCAD's: (name, colour).
+const CELL_COLORS: [(&str, Color); 9] = [
+    ("ByLayer", Color::ByLayer),
+    ("ByBlock", Color::ByBlock),
+    ("Red", Color::Index(1)),
+    ("Yellow", Color::Index(2)),
+    ("Green", Color::Index(3)),
+    ("Cyan", Color::Index(4)),
+    ("Blue", Color::Index(5)),
+    ("Magenta", Color::Index(6)),
+    ("White", Color::Index(7)),
+];
+
+/// A colour's square in a Color cell or its list: white shows half black, half white, as
+/// AutoCAD draws it on a dark palette; Select Color... a colour wheel.
+fn color_square(p: &egui::Painter, r: Rect, c: Option<egui::Color32>) {
+    let s = Rect::from_center_size(pos2(r.left() + 7.0, r.center().y), vec2(12.0, 12.0));
+    match c {
+        Some(c) if c == egui::Color32::WHITE => {
+            p.rect_filled(s, 0.0, egui::Color32::BLACK);
+            let _ = p.add(egui::Shape::convex_polygon(vec![s.left_top(), s.right_top(), s.left_bottom()], egui::Color32::WHITE, egui::Stroke::NONE));
+        }
+        Some(c) => {
+            p.rect_filled(s, 0.0, c);
+        }
+        None => {
+            for (k, col) in [(0.0f32, egui::Color32::RED), (1.0, egui::Color32::YELLOW), (2.0, egui::Color32::GREEN), (3.0, egui::Color32::from_rgb(0, 160, 255)), (4.0, egui::Color32::from_rgb(200, 0, 255))] {
+                let a = k * std::f32::consts::TAU / 5.0;
+                p.circle_filled(s.center() + vec2(a.cos(), a.sin()) * 3.0, 3.2, col);
+            }
+            return;
+        }
+    }
+    p.rect_stroke(s, 0.0, egui::Stroke::new(1.0, egui::Color32::from_gray(150)), egui::StrokeKind::Inside);
+}
+
+/// A Color cell, as AutoCAD's: the colour's square and name; its list has ByLayer, ByBlock, the
+/// seven named colours and Select Color..., which opens the full colour palette. `resolved` is
+/// the colour the objects show. Returns the colour chosen.
+fn color_cell(ui: &mut egui::Ui, key: impl std::hash::Hash + std::fmt::Debug + Copy, current: Color, resolved: egui::Color32, shown: &str) -> Option<Color> {
+    let mut labels: Vec<String> = CELL_COLORS.iter().map(|(n, _)| crate::i18n::t(n).to_string()).collect();
+    labels.push(crate::tl!("Select Color...").to_string());
+    let at = CELL_COLORS.iter().position(|(_, c)| *c == current);
+    let rgb = |c: Color| match c {
+        Color::ByLayer | Color::ByBlock => egui::Color32::BLACK,
+        Color::Index(n) => crate::win32::aci(n),
+        _ => resolved,
+    };
+    let draw = |p: &egui::Painter, r: Rect, i: Option<usize>| match i {
+        // ByLayer and ByBlock show a black square, as in AutoCAD.
+        // White (the default layer colour) shows as a black square on the dark palette, as in
+        // AutoCAD; ByBlock too. ByLayer shows the layer's colour.
+        None => color_square(p, r, Some(if current == Color::ByBlock || resolved == egui::Color32::WHITE { egui::Color32::BLACK } else { resolved })),
+        Some(i) if i < CELL_COLORS.len() => color_square(p, r, Some(rgb(CELL_COLORS[i].1))),
+        Some(_) => color_square(p, r, None),
+    };
+    let win = egui::Id::unique(("select_color_window", key));
+    let mut out = match grid::dropdown(ui, ("color", key), &labels, at, shown, 14.0, &draw) {
+        Some(i) if i < CELL_COLORS.len() => Some(CELL_COLORS[i].1),
+        Some(_) => {
+            ui.data_mut(|d| d.insert_temp(win, true));
+            None
+        }
+        None => None,
+    };
+    if ui.data(|d| d.get_temp::<bool>(win)).is_some() {
+        let mut open = true;
+        egui::Window::new(crate::tl!("Select Color")).id(win.with("w")).open(&mut open).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+            if let Some(c) = crate::layers::color_palette(ui, win.with("palette"), current, true) {
+                out = Some(c);
             }
         });
-    });
+        if !open || out.is_some() {
+            ui.data_mut(|d| d.remove::<bool>(win));
+        }
+    }
     out
+}
+
+/// A Lineweight cell: each weight drawn as a line of that weight before its name.
+fn lineweight_cell(ui: &mut egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, current: i16) -> Option<Value> {
+    let mut values: Vec<i16> = vec![-1, -2, -3];
+    values.extend(cadcraft_doc::Lineweight::STANDARD.iter().map(|v| *v as i16));
+    let name = |v: i16| match v {
+        -1 => crate::i18n::t("ByLayer").to_string(),
+        -2 => crate::i18n::t("ByBlock").to_string(),
+        -3 => crate::i18n::t("Default").to_string(),
+        w => format!("{:.2} mm", f64::from(w) / 100.0),
+    };
+    let labels: Vec<String> = values.iter().map(|v| name(*v)).collect();
+    let at = values.iter().position(|v| *v == current);
+    let t = Tokens::get();
+    let draw = |p: &egui::Painter, r: Rect, i: Option<usize>| {
+        let v = i.map_or(current, |i| values[i]);
+        visual_rows::paint(p, r, visual_rows::Sample::Lineweight, &json!(v), None, t.text);
+    };
+    grid::dropdown(ui, ("lineweight", key), &labels, at, &name(current), 48.0, &draw).map(|i| match values[i] {
+        -1 => json!("ByLayer"),
+        -2 => json!("ByBlock"),
+        -3 => json!("Default"),
+        w => json!(f64::from(w) / 100.0),
+    })
 }
 
 /// A greyed value with no command behind it yet: visibly inert, never a silent dead button.
@@ -1055,39 +1162,7 @@ fn plot_style_table_row(
 }
 
 
-/// The no-selection Color row's menu (CECOLOR): the colour chosen, as an ACI number.
-fn current_color_menu(ui: &mut egui::Ui, h: &cadcraft_doc::Header) -> Option<i64> {
-    let mut out = None;
-    ui.menu_button(format!("■ {}", crate::i18n::t(&Color::from_aci(h.i64("CECOLOR", 256) as i16).name())), |ui| {
-        for (n, c) in [("ByLayer", 256), ("ByBlock", 0), ("Red", 1), ("Yellow", 2), ("Green", 3), ("Cyan", 4), ("Blue", 5), ("Magenta", 6), ("White", 7)] {
-            if ui.button(crate::i18n::t(n)).clicked() {
-                out = Some(c);
-                ui.close();
-            }
-        }
-    });
-    out
-}
 
-/// The no-selection Lineweight row's menu (CELWEIGHT): the LWEIGHT value chosen.
-fn current_lineweight_menu(ui: &mut egui::Ui, h: &cadcraft_doc::Header) -> Option<Value> {
-    let mut out = None;
-    ui.menu_button(crate::i18n::t(&cadcraft_doc::Lineweight::from_dxf(h.i64("CELWEIGHT", -1) as i16).name()), |ui| {
-        for n in ["ByLayer", "ByBlock", "Default"] {
-            if ui.button(crate::i18n::t(n)).clicked() {
-                out = Some(json!(n));
-                ui.close();
-            }
-        }
-        for v in cadcraft_doc::Lineweight::STANDARD {
-            if ui.button(format!("{:.2} mm", f64::from(v) / 100.0)).clicked() {
-                out = Some(json!(f64::from(v) / 100.0));
-                ui.close();
-            }
-        }
-    });
-    out
-}
 
 
 /// With nothing selected: the current properties for new objects (General, Plot style, View,
@@ -1121,8 +1196,17 @@ fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
     }
     grid::group(ui, "General");
     prop_row(ui, "Color", |ui| {
-        if let Some(c) = current_color_menu(ui, h) {
-            act("color", json!({ "color": c }));
+        let cur = Color::from_aci(h.i64("CECOLOR", 256) as i16);
+        let layer_rgb = d.layer(&h.str("CLAYER", "0")).map_or(egui::Color32::WHITE, |l| {
+            let c = l.color.resolve(Color::Index(7), Color::Index(7));
+            egui::Color32::from_rgb(c.0, c.1, c.2)
+        });
+        let resolved = match cur {
+            Color::Index(n) => crate::win32::aci(n),
+            _ => layer_rgb,
+        };
+        if let Some(c) = color_cell(ui, "current", cur, resolved, crate::i18n::t(&cur.name())) {
+            act("color", json!({ "color": c.name() }));
         }
     });
     prop_row(ui, "Layer", |ui| {
@@ -1131,11 +1215,17 @@ fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     });
     prop_row(ui, "Linetype", |ui| {
-        let items = ["ByLayer", "ByBlock"]
+        let shown = |l: &str| if ["ByLayer", "ByBlock"].contains(&l) { crate::i18n::t(l).to_string() } else { l.to_string() };
+        let pattern = |n: &str| d.linetype(n).map(|l| l.pattern.iter().map(|e| e.length).collect::<Vec<f64>>());
+        let items: Vec<(Value, String, Option<Vec<f64>>)> = ["ByLayer", "ByBlock"]
             .map(String::from)
             .into_iter()
-            .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())));
-        if let Some(l) = pick_menu(ui, &h.str("CELTYPE", "ByLayer"), items) {
+            .chain(linetypes.into_iter().filter(|l| !["ByLayer", "ByBlock"].contains(&l.as_str())))
+            .map(|l| (json!(l), shown(&l), pattern(&l)))
+            .collect();
+        let cur = h.str("CELTYPE", "ByLayer");
+        let cur_pattern = pattern(&cur);
+        if let Some(Value::String(l)) = visual_rows::choice(ui, egui::Id::unique("current_linetype"), visual_rows::Sample::Linetype, (&json!(cur), &shown(&cur)), &items, cur_pattern.as_deref()) {
             act("linetype", json!({ "current": l }));
         }
     });
@@ -1145,7 +1235,7 @@ fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     });
     prop_row(ui, "Lineweight", |ui| {
-        if let Some(v) = current_lineweight_menu(ui, h) {
+        if let Some(v) = lineweight_cell(ui, "current", h.i64("CELWEIGHT", -1) as i16) {
             act("lweight", json!({ "lineweight": v }));
         }
     });
@@ -1283,30 +1373,15 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     let group = |ui: &mut egui::Ui, title: &str| grid::group(ui, title);
     group(ui, "General");
     prop_row(ui, "Color", |ui| {
-        let width = (ui.available_width() - 10.0).max(0.0);
-        if let Some(c) = crate::layers::color_button_resolved(
-            ui,
-            egui::Id::unique(("properties_color", ids)),
-            selected_color.unwrap_or(Color::ByLayer),
-            resolved_color,
-            &color,
-            true,
-            width,
-        ) {
+        let resolved = egui::Color32::from_rgb(resolved_color.0, resolved_color.1, resolved_color.2);
+        if let Some(c) = color_cell(ui, "selection", selected_color.unwrap_or(Color::ByLayer), resolved, crate::i18n::t(&color)) {
             set = Some(json!({ "handles": ids, "color": c.name() }));
         }
     });
     prop_row(ui, "Layer", |ui| {
-        ui.menu_button(layer.clone(), |ui| {
-            egui::ScrollArea::vertical().id_salt("properties_layer_menu").max_height(LAYER_MENU_HEIGHT).show(ui, |ui| {
-                for l in &layers {
-                    if ui.button(l).clicked() {
-                        set = Some(json!({ "handles": ids, "layer": l }));
-                        ui.close();
-                    }
-                }
-            });
-        });
+        if let Some(l) = pick_menu(ui, &layer, layers.clone()) {
+            set = Some(json!({ "handles": ids, "layer": l }));
+        }
     });
     // Linetype and Lineweight list their choices with a sample of each line, as AutoCAD does.
     prop_row(ui, "Linetype", |ui| {
@@ -1344,17 +1419,27 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         let mut items: Vec<(Value, String, Option<Vec<f64>>)> =
             [("ByLayer", -1), ("ByBlock", -2), ("Default", -3)].map(|(n, v)| (json!(v), crate::i18n::t(n).to_string(), None)).into_iter().collect();
         items.extend(cadcraft_doc::Lineweight::STANDARD.iter().map(|v| (json!(v), format!("{:.2} mm", f64::from(*v) / 100.0), None)));
-        let current = items.iter().find(|(_, n, _)| *n == crate::i18n::t(&lw) || n.trim_end_matches(" mm") == lw.trim_end_matches(" mm")).map_or(json!(null), |(v, _, _)| v.clone());
-        let id = egui::Id::unique(("properties_lineweight", ids));
-        if let Some(v) = visual_rows::choice(ui, id, visual_rows::Sample::Lineweight, (&current, crate::i18n::t(&lw)), &items, None) {
-            let value = match v.as_i64() {
-                Some(-1) => json!("ByLayer"),
-                Some(-2) => json!("ByBlock"),
-                Some(-3) => json!("Default"),
-                Some(w) => json!(w as f64 / 100.0),
-                None => return,
-            };
-            set = Some(json!({ "handles": ids, "lineweight": value }));
+        let current = items.iter().find(|(_, n, _)| *n == crate::i18n::t(&lw) || n.trim_end_matches(" mm") == lw.trim_end_matches(" mm")).and_then(|(v, _, _)| v.as_i64());
+        match current {
+            Some(w) => {
+                if let Some(v) = lineweight_cell(ui, ("selection", ids), w as i16) {
+                    set = Some(json!({ "handles": ids, "lineweight": v }));
+                }
+            }
+            // Mixed weights (*VARIES*): the list still sets one for all.
+            None => {
+                let id = egui::Id::unique(("properties_lineweight", ids));
+                if let Some(v) = visual_rows::choice(ui, id, visual_rows::Sample::Lineweight, (&json!(null), crate::i18n::t(&lw)), &items, None) {
+                    let value = match v.as_i64() {
+                        Some(-1) => json!("ByLayer"),
+                        Some(-2) => json!("ByBlock"),
+                        Some(-3) => json!("Default"),
+                        Some(w) => json!(w as f64 / 100.0),
+                        None => return,
+                    };
+                    set = Some(json!({ "handles": ids, "lineweight": value }));
+                }
+            }
         }
     });
     prop_row(ui, "Transparency", |ui| {

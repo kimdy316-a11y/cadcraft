@@ -4,7 +4,7 @@
 
 use std::f32::consts::PI;
 
-use egui::{Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use serde_json::Value;
 
 use crate::theme::Tokens;
@@ -163,7 +163,7 @@ fn arrow(p: &Painter, r: Rect, name: &str, c: Color32) {
 }
 
 /// A drop-down whose face and items show their samples: `current` among `items` (value, label);
-/// the value picked.
+/// the value picked. It opens as AutoCAD's cells do ([`super::grid::dropdown`]).
 pub(super) fn choice(
     ui: &mut egui::Ui,
     id: egui::Id,
@@ -173,52 +173,16 @@ pub(super) fn choice(
     current_pattern: Option<&[f64]>,
 ) -> Option<Value> {
     let t = Tokens::get();
-    let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
-    // Flat in its cell, as AutoCAD's values are; the box and its arrow show under the pointer.
-    let hovered = resp.hovered() || resp.has_focus();
-    if hovered {
-        ui.painter().rect_filled(rect, 0.0, t.control);
-    }
     let sample_w = match sample {
         Sample::Arrow => 26.0,
-        Sample::Plain => -4.0,
+        Sample::Plain => 0.0,
         _ => 48.0,
     };
-    let sr = Rect::from_min_size(pos2(rect.left() + 4.0, rect.top() + 2.0), vec2(sample_w, rect.height() - 4.0));
-    paint(ui.painter(), sr, sample, current.0, current_pattern, t.text);
-    ui.painter().text(pos2(sr.right() + 6.0, rect.center().y), egui::Align2::LEFT_CENTER, current.1, crate::theme::body(), t.text);
-    // The drop-down's arrow, as the other value boxes show it.
-    if hovered {
-        let c = pos2(rect.right() - 9.0, rect.center().y);
-        ui.painter().add(Shape::convex_polygon(
-            vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 2.5)],
-            t.text_dim,
-            Stroke::NONE,
-        ));
-    }
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, current.1));
-    let mut out = None;
-    egui::Popup::from_toggle_button_response(&resp).id(id).width(w.max(180.0)).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(
-        |ui| {
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                for (v, label, pattern) in items {
-                    let (r, item) = ui.allocate_exact_size(vec2(ui.available_width().max(180.0), 22.0), Sense::click());
-                    let selected = v == current.0;
-                    if item.hovered() || selected {
-                        ui.painter().rect_filled(r, 2.0, if item.hovered() { t.control_hover } else { t.control_hover.gamma_multiply(0.5) });
-                    }
-                    let sr = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 2.0), vec2(sample_w, r.height() - 4.0));
-                    paint(ui.painter(), sr, sample, v, pattern.as_deref(), t.text);
-                    ui.painter().text(pos2(sr.right() + 6.0, r.center().y), egui::Align2::LEFT_CENTER, label, crate::theme::body(), t.text);
-                    item.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
-                    if item.clicked() {
-                        out = Some(v.clone());
-                        ui.close();
-                    }
-                }
-            });
-        },
-    );
-    out
+    let labels: Vec<String> = items.iter().map(|(_, l, _)| l.clone()).collect();
+    let at = items.iter().position(|(v, _, _)| v == current.0);
+    let draw = |p: &Painter, r: Rect, i: Option<usize>| match i {
+        Some(i) => paint(p, r, sample, &items[i].0, items[i].2.as_deref(), t.text),
+        None => paint(p, r, sample, current.0, current_pattern, t.text),
+    };
+    super::grid::dropdown(ui, id, &labels, at, current.1, sample_w, &draw).map(|i| items[i].0.clone())
 }

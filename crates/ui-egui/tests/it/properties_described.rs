@@ -122,14 +122,19 @@ fn an_mtext_style_is_picked_from_the_drawing_styles() {
         app.run("style", json!({ "name": "Notes", "current": false })).unwrap();
         app.run("mtext", json!({ "at": [0, 0], "text": "One", "height": 2.5 })).unwrap();
     });
-    h.get_by_label("Standard").click();
-    h.run_steps(3);
+    // A Properties cell opens its list on the second click, as AutoCAD's does.
+    for _ in 0..2 {
+        h.get_by_label("Standard").click();
+        h.run_steps(3);
+    }
     h.get_by_label("Notes").click();
     h.run_steps(3);
     assert_eq!(mtext(h.state()).style, "Notes");
     // Justify is a choice too.
-    h.get_by_label("Top left").click();
-    h.run_steps(3);
+    for _ in 0..2 {
+        h.get_by_label("Top left").click();
+        h.run_steps(3);
+    }
     h.get_by_label("Middle center").click();
     h.run_steps(3);
     assert_eq!(mtext(h.state()).attach, 5);
@@ -224,8 +229,11 @@ fn a_dimension_picks_its_arrowheads_from_pictures_and_shows_lines_on_or_off() {
         h.render().unwrap().save(d.join("dimension-rows.png")).unwrap();
     }
     // Arrow 1 and Arrow 2 both show the closed filled arrowhead; open Arrow 1's list.
-    h.query_all_by_label("Closed filled").next().unwrap().click();
-    h.run_steps(3);
+    // A Properties cell opens its list on the second click, as AutoCAD's does.
+    for _ in 0..2 {
+        h.query_all_by_label("Closed filled").next().unwrap().click();
+        h.run_steps(3);
+    }
     assert!(h.query_by_label("Architectural tick").is_some(), "the arrowheads are listed");
     assert!(h.query_by_label("Datum triangle filled").is_some());
     if let Some(d) = &render {
@@ -240,8 +248,10 @@ fn a_dimension_picks_its_arrowheads_from_pictures_and_shows_lines_on_or_off() {
     assert!(st.pointer("/overrides/arrowBlock2").is_none(), "{st}");
     // Turning Dim line 1 Off hides it.
     let before: Vec<egui::Rect> = h.query_all_by_label("Off").map(|n| n.rect()).collect();
-    h.query_all_by_label("On").next().unwrap().click();
-    h.run_steps(3);
+    for _ in 0..2 {
+        h.query_all_by_label("On").next().unwrap().click();
+        h.run_steps(3);
+    }
     h.query_all_by_label("Off").find(|n| !before.contains(&n.rect())).unwrap().click();
     h.run_steps(4);
     let st = serde_json::to_value(&dims(h.state())[0]).unwrap();

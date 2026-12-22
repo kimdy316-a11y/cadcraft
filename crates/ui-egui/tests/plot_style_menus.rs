@@ -134,8 +134,11 @@ fn new_in_the_properties_palette_is_used_by_model() {
     // Nothing selected in Model: the palette shows Model's plot style table.
     let mut h = harness(CadApp::new(Session::new(), Services::default()));
     // The palette's menu is a button showing Model's table, which starts as None.
-    h.get_by_label("None").click();
-    h.run_steps(2);
+    // A Properties cell opens its list on the second click, as AutoCAD's does.
+    for _ in 0..2 {
+        h.get_by_label("None").click();
+        h.run_steps(2);
+    }
     h.get_by_label("New...").click();
     h.run_steps(5);
     assert_eq!(h.state().ui.dialog.as_deref(), Some("stylesmanager"));

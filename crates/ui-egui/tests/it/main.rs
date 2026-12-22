@@ -68,6 +68,7 @@ mod pdf_import_dialog;
 mod pickdrag;
 mod press_first_clicks;
 mod properties_described;
+mod properties_dropdowns;
 mod properties_units;
 mod quickcalc_toggle;
 mod rapid_clicks;

@@ -37,8 +37,11 @@ fn selected_entity_layer_menu_scrolls_to_its_last_layer() {
         app,
     );
     h.run_steps(4);
-    h.get_by_label("Property Layer 00").click();
-    h.run_steps(3);
+    // A Properties cell opens its list on the second click, as AutoCAD's does.
+    for _ in 0..2 {
+        h.get_by_label("Property Layer 00").click();
+        h.run_steps(3);
+    }
     let last = "Property Layer 59";
     h.get_by_label(last).scroll_to_me();
     h.run_steps(4);
@@ -67,7 +70,7 @@ fn many_layers() -> CadApp {
 
 /// Opens the drop-down named `combo` in `section` on a short screen, scrolls its last layer into
 /// view, and checks the layer is painted inside the list's visible area.
-fn last_layer_scrolls_into_view(app: CadApp, section: fn(&mut CadApp, &mut egui::Ui), combo: &str) {
+fn last_layer_scrolls_into_view(app: CadApp, section: fn(&mut CadApp, &mut egui::Ui), combo: &str, clicks: usize) {
     let mut h = Harness::builder().with_size(vec2(400.0, 600.0)).build_ui_state(
         move |ui, app: &mut CadApp| {
             app.logic(&ui.ctx().clone());
@@ -76,8 +79,12 @@ fn last_layer_scrolls_into_view(app: CadApp, section: fn(&mut CadApp, &mut egui:
         app,
     );
     h.run_steps(4);
-    h.get_by_label(combo).click();
-    h.run_steps(3);
+    // A Properties cell opens its list on the second click, as AutoCAD's does; the Layers
+    // palette's combo on the first.
+    for _ in 0..clicks {
+        h.get_by_label(combo).click();
+        h.run_steps(3);
+    }
     let last = "Many 59";
     h.get_by_label(last).scroll_to_me();
     h.run_steps(4);
@@ -94,12 +101,12 @@ fn layers_palette_current_layer_list_scrolls_to_its_last_layer() {
     // #3400: the list under the Layers palette's current layer ran off the bottom of the screen.
     let mut app = many_layers();
     app.ui.show_layer_list = false;
-    last_layer_scrolls_into_view(app, layers_section, "Many 00");
+    last_layer_scrolls_into_view(app, layers_section, "Many 00", 1);
 }
 
 #[test]
 fn properties_current_layer_menu_scrolls_to_its_last_layer() {
     // #3400: with nothing selected, Properties > Layer sets the current layer from the same
     // kind of list.
-    last_layer_scrolls_into_view(many_layers(), properties_section, "Many 00");
+    last_layer_scrolls_into_view(many_layers(), properties_section, "Many 00", 2);
 }
