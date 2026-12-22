@@ -7,7 +7,7 @@
 use std::hash::{Hash, Hasher};
 
 use cadcraft_engine::doc::{DimStyle, Drawing, EntityKind};
-use cadcraft_engine::properties::{DIM_PROPS, DimProp, dim_value};
+use cadcraft_engine::properties::{DIM_PROPS, DimProp, DimPropKind, dim_options, dim_value};
 use egui::{RichText, vec2};
 use serde_json::{Map, Value, json};
 
@@ -466,12 +466,12 @@ fn description(d: &Drawing, selected: &str, current: &str, overrides: &Map<Strin
     parts.join(" + ")
 }
 
-/// `p` of a style's `values` as the dialog shows it: a choice's label (a precision as 0.00, an
-/// arrowhead by name), a color's name, Yes or No.
+/// `p` of a style's `values` as the dialog shows it: a choice's label (a precision formatted for
+/// its unit type, an arrowhead by name), a color's name, Yes or No.
 fn shown(p: &DimProp, values: &Value) -> String {
     let v = dim_value(p, values);
-    if let Some(o) = p.kind.options().into_iter().find(|o| o.value == v) {
-        return crate::i18n::t(&o.label).to_string();
+    if let Some(o) = dim_options(p, values).into_iter().find(|o| o.value == v) {
+        return if p.kind == DimPropKind::Precision { o.label } else { crate::i18n::t(&o.label).to_string() };
     }
     match v {
         Value::String(s) => crate::i18n::t(&s).to_string(),

@@ -144,6 +144,14 @@ fn color32(c: MTextColor) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
+/// A run's screen colour: `default` (the theme's text) when it has no inline colour or is ByLayer.
+fn run_color32(c: Option<MTextColor>, default: Color32) -> Color32 {
+    match c {
+        None | Some(MTextColor::Aci(256)) => default,
+        Some(c) => color32(c),
+    }
+}
+
 /// Whether the editor is open: a command edits an MTEXT in place and asks for its text.
 pub fn open(app: &CadApp) -> bool {
     app.session.editing_mtext().is_some() && app.session.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point)
@@ -501,7 +509,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
                 return;
             }
             let size = f.height.map_or(px, |h| (px * (h / base_h) as f32).clamp(6.0, 120.0));
-            let color = f.color.map_or(default_color, color32);
+            let color = run_color32(f.color, default_color);
             job.append(
                 run,
                 0.0,

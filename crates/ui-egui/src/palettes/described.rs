@@ -1,27 +1,33 @@
-//! The Properties palette rows the engine describes (`properties.describe`): text, mtext and
-//! dimensions, for one object or many of the same type, with *VARIES*, values in the drawing's
+//! The Properties palette rows the engine describes (`properties.describe`): text, mtext,
+//! dimensions and layout viewports, for one object or many of the same type, with *VARIES*, values in the drawing's
 //! units, and dimension variables the dimension overrides.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use cadcraft_engine::doc::{Drawing, Handle};
+use cadcraft_engine::doc::{Drawing, EntityKind, Handle};
 use cadcraft_engine::properties::{Description, Kind, Row, VARIES};
 use cadcraft_engine::units::AngleSettings;
 use egui::Sense;
 use serde_json::{Value, json};
 
 use super::visual_rows::{self, Sample};
-use super::{edit_field, number, value_box};
+use super::{edit_field, number, read_only_value_box, value_box};
 use crate::CadApp;
 use crate::theme::Tokens;
 
 /// What the engine says the palette shows for `sel`, worked out again only when the drawing,
-/// its revision or the selection changes (dimension rows draw each dimension to measure it).
+/// its revision, the selection or, for viewports, their layout's objects change (dimension rows
+/// draw each dimension to measure it).
 pub(super) fn described(ui: &egui::Ui, app: &CadApp, sel: &[Handle]) -> Option<Arc<Description>> {
     let st = app.session.state().ok()?;
     let mut hasher = std::hash::DefaultHasher::new();
-    (st.uid, st.revision, sel).hash(&mut hasher);
+    // Zooming inside an unlocked viewport changes its scale without a new revision, but not
+    // without a new token for the layout's objects. Only a selection of viewports shows a scale
+    // (so its first object is one); any other is not described again for each step of a zoom.
+    let viewport = sel.first().is_some_and(|h| matches!(st.doc.entity(*h).map(|e| &e.kind), Some(EntityKind::Viewport(_))));
+    let objects = st.doc.space(&st.space).filter(|_| viewport).map(cadcraft_engine::doc::EntityStore::content_token);
+    (st.uid, st.revision, sel, objects).hash(&mut hasher);
     let key = hasher.finish();
     let id = egui::Id::unique("properties-describe");
     if let Some((k, d)) = ui.data(|m| m.get_temp::<(u64, Arc<Description>)>(id))
@@ -59,7 +65,7 @@ pub(super) fn groups(ui: &mut egui::Ui, d: &Drawing, desc: &Description, ids: &[
     for g in typed {
         group(ui, g.name);
         for row in &g.rows {
-            // The row's label names its value field and menu for screen readers.
+            // The row's label names its input fields for screen readers.
             ui.name_inputs(crate::i18n::t(row.label).to_string(), |ui| described_row(ui, &rows, row, edit, bad));
         }
     }
@@ -163,7 +169,7 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
         let shown = shown(row);
         if !row.editable {
             let tip = note(row, text_style).unwrap_or_else(|| crate::tl!("Read-only").to_string());
-            value_box(ui, &shown, false, false).on_hover_text(tip);
+            read_only_value_box(ui, &shown, &format!("{label}: {shown}")).on_hover_text(tip);
             return;
         }
         let id = ui.scope_id().with(("described", key, ids));
@@ -173,6 +179,15 @@ fn described_row(ui: &mut egui::Ui, rows: &Rows<'_>, row: &Row, edit: &mut Optio
         }
         match row.kind {
             Kind::Text | Kind::Contents => picked = edit_field(ui, id, shown).map(Value::String),
+            // A scale is typed as a ratio (`1:50`) or a number; text that is neither is reported.
+            Kind::Scale => {
+                if let Some(typed) = edit_field(ui, id, shown) {
+                    match cadcraft_engine::properties::parse_scale(&typed) {
+                        Some(v) => picked = Some(json!(v)),
+                        None => *bad = Some(typed),
+                    }
+                }
+            }
             Kind::Number | Kind::Distance => picked = number(edit_field(ui, id, shown), bad).map(|v| json!(v)),
             Kind::Angle | Kind::Direction => {
                 if let Some(typed) = edit_field(ui, id, shown) {
