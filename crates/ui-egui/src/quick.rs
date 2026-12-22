@@ -353,8 +353,10 @@ fn params(st: &QsState) -> Value {
             o.insert("property".into(), json!(st.property));
             o.insert("operator".into(), json!(st.operator));
             let v = st.value.trim();
-            // Lineweights are compared in hundredths of a millimetre.
-            let v = v.strip_suffix(" mm").and_then(|n| n.parse::<f64>().ok()).map_or_else(|| v.parse::<f64>().map(|f| json!(f)).unwrap_or_else(|_| json!(v)), |mm| json!((mm * 100.0).round()));
+            // Lineweights are compared in hundredths of a millimetre. Anything else goes as shown:
+            // the engine reads a number from it for numeric properties, and a name made of digits
+            // (layer "0") stays that name.
+            let v = v.strip_suffix(" mm").and_then(|n| n.parse::<f64>().ok()).map_or_else(|| json!(v), |mm| json!((mm * 100.0).round()));
             o.insert("value".into(), v);
         }
     }

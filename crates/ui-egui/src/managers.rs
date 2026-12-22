@@ -1538,7 +1538,8 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
         let found = if name == plot_ui::PREVIOUS { previous } else { setups.iter().find(|(n, _)| *n == name).map(|(_, s)| s.clone()) };
         // Settings from another sheet apply too, with a plot area this sheet has.
         if let Some(saved) = found {
-            st = saved.for_target(&st.target.clone(), st.generation);
+            // It stays this drawing's dialog.
+            st = PlotState { uid: st.uid, ..saved.for_target(&st.target.clone(), st.generation) };
             st.setup = name;
         }
     }

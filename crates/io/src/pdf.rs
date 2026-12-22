@@ -1584,7 +1584,7 @@ mod saved_setup_tests {
         };
         let mut fonts = fonts::Fonts::new(true);
         let mut images = std::collections::HashMap::new();
-        match write_page(writer.document_mut(), &page, &Groups::default(), &mut fonts, &mut images, false) {
+        match write_page(writer.document_mut(), &page, &Groups::default(), &mut fonts, &mut images, (false, false)) {
             Err(Failure::Io(IoError::Format(msg))) => assert!(msg.contains("window clip polygon cannot be built"), "{msg}"),
             Err(_) => panic!("expected a format error"),
             Ok(()) => panic!("the unbuildable window clip polygon must fail the page"),

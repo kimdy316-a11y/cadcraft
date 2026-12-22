@@ -2,7 +2,7 @@
 //! each tab's settings in titled sections, the preview at the top right.
 
 use cadcraft_engine::doc::Drawing;
-use cadcraft_engine::properties::{DimProp, DimPropKind, dim_prop, dim_value, join_post, split_post};
+use cadcraft_engine::properties::{DimProp, DimPropKind, dim_options, dim_prop, dim_value, join_post, split_post};
 use egui::{RichText, vec2};
 use serde_json::{Map, Value, json};
 
@@ -94,7 +94,12 @@ impl Ed<'_> {
                 line_combo(ui, id, cur, options)
             }
             _ => {
-                let options = p.kind.options().into_iter().map(|o| (o.value, crate::i18n::t(&o.label).to_string())).collect();
+                // A precision lists samples in the unit format chosen beside it, as AutoCAD's do.
+                let precision = p.kind == DimPropKind::Precision;
+                let options = dim_options(p, &Value::Object(self.values.clone()))
+                    .into_iter()
+                    .map(|o| (o.value, if precision { o.label } else { crate::i18n::t(&o.label).to_string() }))
+                    .collect();
                 let picked = combo(ui, id, cur, options);
                 // An empty per-end name inherits DIMBLK; picked, it is that arrowhead.
                 picked.map(|v| match (p.field, v.as_str()) {

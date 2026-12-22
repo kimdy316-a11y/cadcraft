@@ -205,18 +205,18 @@ fn viewport_scale(app: &CadApp) -> f64 {
 #[test]
 fn a_viewport_scale_is_typed_as_a_ratio() {
     let mut h = palettes(viewport);
-    type_into(&mut h, "1:50", "1:20");
+    type_into(&mut h, "0.02", "1:20");
     assert!((viewport_scale(h.state()) - 0.05).abs() < 1e-12, "{}", viewport_scale(h.state()));
     // The row follows, and a plain number is paper units per model unit.
-    type_into(&mut h, "1:20", "2");
+    type_into(&mut h, "0.05", "2");
     assert!((viewport_scale(h.state()) - 2.0).abs() < 1e-12, "{}", viewport_scale(h.state()));
-    field(&h, "2:1");
+    field(&h, "2");
 }
 
 #[test]
 fn a_viewport_scale_follows_a_zoom_inside_the_viewport() {
     let mut h = palettes(viewport);
-    field(&h, "1:50");
+    field(&h, "0.02");
     // Into the viewport, a wheel step in, and back out: no command that edits the drawing ran,
     // so its revision is the one the row was read at.
     let vp = h.state().session.selection()[0].hex();
@@ -226,7 +226,7 @@ fn a_viewport_scale_follows_a_zoom_inside_the_viewport() {
     h.state_mut().run("pspace", json!({})).unwrap();
     h.state_mut().run("select", json!({ "handles": [vp] })).unwrap();
     h.run_steps(3);
-    field(&h, "1:25");
+    field(&h, "0.04");
 }
 
 #[test]
@@ -234,15 +234,15 @@ fn text_that_is_no_scale_is_reported_and_changes_nothing() {
     let mut h = palettes(viewport);
     // An edit undone waits for Redo, which a command would clear.
     let vp = h.state().session.selection()[0].hex();
-    type_into(&mut h, "1:50", "1:20");
+    type_into(&mut h, "0.02", "1:20");
     h.state_mut().session.undo().unwrap();
     h.state_mut().run("select", json!({ "handles": [vp] })).unwrap();
     h.run_steps(3);
     let before = h.state().session.log.len();
-    type_into(&mut h, "1:50", "1:0");
+    type_into(&mut h, "0.02", "1:0");
     let log: Vec<&String> = h.state().session.log[before..].iter().collect();
-    assert!(log.iter().any(|l| l.contains("1:0")), "{log:?}");
-    field(&h, "1:50");
+    assert!(log.iter().any(|l| l.contains("scale")), "the refusal is reported: {log:?}");
+    field(&h, "0.02");
     assert!(h.state_mut().session.redo().unwrap().is_some());
 }
 
@@ -253,8 +253,11 @@ fn an_angular_dimension_edits_the_angular_precision() {
         app.run("dimangular", json!({ "vertex": [0, 0], "p1": [10, 0], "p2": [0, 10], "at": [5, 5] })).unwrap();
     });
     // Radians: the row shows DIMADEC, and the choice changes the precision the text is drawn with.
-    h.get_by_role_and_label(Role::Button, "Angle precision: 0r").click();
-    h.run_steps(3);
+    // A Properties cell opens its list on the second click, as AutoCAD's does.
+    for _ in 0..2 {
+        h.get_by_label("0r").click();
+        h.run_steps(3);
+    }
     h.get_by_label("0.00r").click();
     h.run_steps(3);
     let d = &dims(h.state())[0];
@@ -269,8 +272,10 @@ fn a_precision_sample_is_taken_by_position_not_by_its_text() {
         app.run("dimstyle", json!({ "name": "Standard", "DIMAUNIT": 1 })).unwrap();
         app.run("dimangular", json!({ "vertex": [0, 0], "p1": [10, 0], "p2": [0, 10], "at": [5, 5] })).unwrap();
     });
-    h.get_by_role_and_label(Role::Button, "Angle precision: 0°").click();
-    h.run_steps(3);
+    for _ in 0..2 {
+        h.get_by_label("0°").click();
+        h.run_steps(3);
+    }
     let samples: Vec<_> = h.get_all_by_label("0°0'0\"").collect();
     assert_eq!(samples.len(), 6, "precisions 3 to 8 share one sample");
     // The second of them is precision 4; matching the label's text would give 3.

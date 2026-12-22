@@ -126,7 +126,7 @@ fn accesskit_root_carries_the_interface_language() {
 fn options_proxy_objects_choice_is_a_named_combo_box_with_its_value() {
     let mut app = CadApp::new(Session::new(), Services::default());
     menus::activate(&mut app, "options");
-    app.ui.dialog = Some("options:files".into());
+    app.ui.dialog = Some("settings:files".into());
     let mut h = harness(app);
     h.run();
     let combo = h.get_by_role_and_label(Role::ComboBox, "Proxy objects of opened drawings");

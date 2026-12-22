@@ -324,35 +324,38 @@ fn precision_dropdowns_follow_unit_format() {
     let mut h = manager(|_| {});
     click(&mut h, "Modify...");
     click(&mut h, "Primary Units");
+    let combo = |label: &'static str| by().label(label).role(egui::accesskit::Role::ComboBox);
     // Decimal default starts at 0.0000.
-    h.get(by().label("Precision").role(egui::accesskit::Role::ComboBox).value("0.0000"));
+    h.get(combo("Precision:").value("0.0000"));
 
-    // Switching Dim units to Architectural immediately switches Precision to feet-inch fractions.
-    h.get(by().label("Dim units").role(egui::accesskit::Role::ComboBox)).click();
+    // Switching the unit format to Architectural immediately switches Precision to feet-inch fractions.
+    h.get(combo("Unit format:")).click();
     h.run_steps(3);
     click(&mut h, "Architectural");
-    h.get(by().label("Precision").role(egui::accesskit::Role::ComboBox).value("0'-0 1/16\"")).click();
+    h.get(combo("Precision:").value("0'-0 1/16\"")).click();
     h.run_steps(3);
     click(&mut h, "0'-0 1/8\"");
 
-    // Switching Angle format updates Angle precision to match.
-    h.get(by().label("Angle format").role(egui::accesskit::Role::ComboBox)).click();
+    // Switching the angle format updates the angular Precision to match.
+    h.get(combo("Units format:")).click();
     h.run_steps(3);
     click(&mut h, "Radians");
-    h.get(by().label("Angle precision").role(egui::accesskit::Role::ComboBox).value("0r")).click();
+    h.get(combo("Precision:").value("0r")).click();
     h.run_steps(3);
     click(&mut h, "0.00r");
 
-    // Tolerance precision follows the primary Dim units format.
+    // Tolerance precision follows the primary unit format.
     click(&mut h, "Tolerances");
-    h.get(by().label("Tolerance precision").role(egui::accesskit::Role::ComboBox).value("0'-0 1/16\""));
+    h.get(combo("Precision:").value("0'-0 1/16\""));
 
-    // Alternate precision follows Alt format.
+    // Alternate precision follows the alternate unit format.
     click(&mut h, "Alternate Units");
-    h.get(by().label("Alt format").role(egui::accesskit::Role::ComboBox)).click();
+    h.get(by().label("Display alternate units").role(egui::accesskit::Role::CheckBox)).click();
+    h.run_steps(3);
+    h.get(combo("Unit format:")).click();
     h.run_steps(3);
     click(&mut h, "Fractional");
-    h.get(by().label("Alt precision").role(egui::accesskit::Role::ComboBox).value("0 1/4"));
+    h.get(combo("Precision:").value("0 1/4"));
 
     click(&mut h, "OK");
     let style = h.state().session.doc().unwrap().dim_style("Standard").unwrap();

@@ -303,7 +303,7 @@ fn the_open_and_save_tab_sets_what_proxy_objects_become_through_the_options_comm
     let mut a = app();
     let ctx = egui::Context::default();
     cadcraft_ui_egui::framework::install_headless(&ctx);
-    a.ui.dialog = Some("options:files".into());
+    a.ui.dialog = Some("settings:files".into());
     let text = render(&mut a, &ctx);
     assert!(text.contains("Proxy objects of opened drawings") && text.contains("Stay as they were read"), "{text}");
     // The choice is the profile variable the OPTIONS JSON form sets, so a script does the same.

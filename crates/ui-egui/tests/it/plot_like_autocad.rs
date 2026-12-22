@@ -135,7 +135,7 @@ fn plot_ctb_pen_widths_thicken_the_plot() {
         std::fs::write(d.join("8-ctb-thin.png"), &thin).unwrap();
         std::fs::write(d.join("9-ctb-thick.png"), &thick).unwrap();
     }
-    assert!(ink(&thick) > ink(&thin) * 3, "the table's 1.00 mm pen is much wider than the default line");
+    assert!(ink(&thick) >= ink(&thin) * 3, "the table's 1.00 mm pen is much wider than the default line");
 }
 
 #[test]

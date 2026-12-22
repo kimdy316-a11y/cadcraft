@@ -33,12 +33,12 @@ fn quick_select_finds_text_on_a_layer_named_with_digits() {
     h.run_steps(3);
     h.get_by_label("Layer").click();
     h.run_steps(2);
-    let value = || by().role(egui::accesskit::Role::TextInput).label("Value:");
-    h.get(value()).focus();
+    // The Value list names the drawing's layers, as AutoCAD's does: layer 0 is picked from it.
+    h.get(by().role(egui::accesskit::Role::ComboBox).label("Value")).click();
     h.run_steps(2);
-    h.get(value()).type_text("0");
+    h.get_all_by_label("0").last().unwrap().click();
     h.run_steps(2);
-    h.get_by_label("  OK  ").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "OK").click();
     h.run_steps(3);
 
     let picked: Vec<String> = h.state().session.selection().iter().map(|h| h.hex()).collect();

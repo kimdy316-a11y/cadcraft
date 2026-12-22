@@ -1702,8 +1702,10 @@ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         });
     };
-    // Text, mtext, dimensions and layout viewports: the rows the engine describes, for one or many of them.
-    let desc = described::described(ui, app, &sel);
+    // Text, mtext and dimensions: the rows the engine describes, for one or many of them. One
+    // layout viewport keeps AutoCAD's own rows (Geometry, then Misc with its scales and lock).
+    let one_viewport = sel.len() == 1 && matches!(e.kind, EntityKind::Viewport(_));
+    let desc = if one_viewport { None } else { described::described(ui, app, &sel) };
     let mut edit: Option<described::Edit> = None;
     let drawn = desc.as_ref().is_some_and(|desc| described::groups(ui, d, desc, ids, &mut edit, &mut bad));
     if !drawn && sel.len() == 1 {
