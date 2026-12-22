@@ -269,7 +269,8 @@ pub fn layer_stack(ui: &mut egui::Ui, data: &BarData, col: Rect, out: &mut Vec<C
                 });
             }
             let current = data.layers.iter().position(|l| data.layer.as_deref().is_some_and(|n| l.0.eq_ignore_ascii_case(n)));
-            crate::palettes::arrow_through_layer_names(ui, &rows, false, current);
+            let names: Vec<&str> = data.layers.iter().map(|l| l.0.as_str()).collect();
+            crate::palettes::arrow_through_layer_names(ui, &rows, &names, false, current);
         },
     );
     // Under it, as AutoCAD lays them out: layer buttons, then Make Current and Match Layer.

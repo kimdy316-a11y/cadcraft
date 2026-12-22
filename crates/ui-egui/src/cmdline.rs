@@ -389,7 +389,9 @@ fn enable_ime(app: &mut CadApp, ctx: &egui::Context) {
 /// Handle keyboard input destined for the command line (with nothing or the drawing focused).
 /// While Tools ▸ Shortcuts records a key, every key is the recorder's, drawn later in the pass.
 pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
-    if crate::framework::widget_has_keyboard(ctx) || crate::keys::recording(ctx) {
+    // An open drop-down or menu has the keyboard too: typing in the Layer list finds a layer, as in
+    // AutoCAD, instead of going to the command line.
+    if crate::framework::widget_has_keyboard(ctx) || crate::keys::recording(ctx) || egui::Popup::is_any_open(ctx) {
         app.cmd.preedit.clear();
         app.cmd.ime_on = false;
         return;

@@ -26,6 +26,50 @@ struct LpmState {
     sort_desc: bool,
     state_name: String,
     state_sel: Option<String>,
+    /// Scroll the selected row into view (after typing or an arrow key moved to it).
+    reveal: bool,
+}
+
+/// The focus id of a layer's Name cell: the list has the keyboard while one of these is focused.
+fn name_id(name: &str) -> egui::Id {
+    egui::Id::unique(("lpm_name", name.to_lowercase()))
+}
+
+/// While the list has the keyboard: letters pick the layer whose name starts with them (as in
+/// AutoCAD's list), the arrows, Home and End move the selection, F2 renames.
+fn list_keys(ctx: &egui::Context, st: &mut LpmState, shown: &[Layer]) {
+    if st.renaming.is_some() || st.describing.is_some() {
+        return;
+    }
+    let focused = ctx.memory(|m| m.focused());
+    let Some(at) = shown.iter().position(|l| focused == Some(name_id(&l.name))) else { return };
+    let names: Vec<&str> = shown.iter().map(|l| l.name.as_str()).collect();
+    let mut to = crate::palettes::type_ahead(ctx, egui::Id::unique("lpm_type_ahead"), &names, Some(at));
+    let (down, up, home, end, f2) = ctx.input(|i| {
+        let k = |key| i.key_pressed(key) && !i.modifiers.any();
+        (k(egui::Key::ArrowDown), k(egui::Key::ArrowUp), k(egui::Key::Home), k(egui::Key::End), k(egui::Key::F2))
+    });
+    if down {
+        to = Some((at + 1).min(shown.len() - 1));
+    } else if up {
+        to = Some(at.saturating_sub(1));
+    } else if home {
+        to = Some(0);
+    } else if end {
+        to = Some(shown.len() - 1);
+    }
+    if f2 && shown[at].name != "0" && !shown[at].name.eq_ignore_ascii_case("Defpoints") {
+        st.renaming = Some((shown[at].name.clone(), shown[at].name.clone()));
+        return;
+    }
+    if let Some(i) = to {
+        st.selected = Some(shown[i].name.clone());
+        st.reveal = true;
+        ctx.memory_mut(|m| {
+            m.move_focus(egui::FocusDirection::None);
+            m.request_focus(name_id(&shown[i].name));
+        });
+    }
 }
 
 fn rgb32(r: Rgb) -> Color32 {
@@ -246,6 +290,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .filter(|l| st.filter == 0 || used.contains(&l.name.to_ascii_lowercase()))
         .filter(|l| q.is_empty() || crate_wild(&q, &l.name.to_lowercase()))
         .collect();
+    list_keys(ctx, &mut st, &shown);
     let title = match &vp {
         Some(_) => "Layer Properties Manager — current viewport",
         None => "Layer Properties Manager",
@@ -679,7 +724,13 @@ fn layer_identity(
             }
         }
         _ => {
-            let (nr, r) = ui.allocate_exact_size(vec2(150.0, 20.0), Sense::click());
+            let (nr, _) = ui.allocate_exact_size(vec2(150.0, 20.0), Sense::hover());
+            let r = ui.interact(nr, name_id(&name), Sense::click());
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &name));
+            if selected && st.reveal {
+                r.scroll_to_me(Some(egui::Align::Center));
+                st.reveal = false;
+            }
             if selected {
                 ui.painter().rect_filled(nr, 2.0, t.accent.gamma_multiply(0.45));
             } else if r.hovered() {
@@ -688,6 +739,9 @@ fn layer_identity(
             ui.painter().text(pos2(nr.left() + 4.0, nr.center().y), egui::Align2::LEFT_CENTER, &name, crate::theme::body(), t.text);
             if r.clicked() {
                 st.selected = Some(name.clone());
+                // The list takes the keyboard, so typing finds a layer instead of reaching the
+                // command line.
+                r.request_focus();
             }
             if r.double_clicked() && name != "0" && !name.eq_ignore_ascii_case("Defpoints") {
                 st.renaming = Some((name.clone(), name.clone()));

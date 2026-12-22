@@ -378,7 +378,15 @@ pub(crate) fn layer_row_icon(ui: &mut egui::Ui, icon: Icon, tip: &str, layer: &s
 /// Up and Down in the current layer list move the focus from layer name to layer name, scrolling
 /// it into view, instead of down a column of row buttons (#3400). From the combo, Down goes to the
 /// current layer. `rows` holds each row's name and whether anything in the row has the focus.
-pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)], combo_focused: bool, current: Option<usize>) {
+pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)], names: &[&str], combo_focused: bool, current: Option<usize>) {
+    let focused = rows.iter().position(|(_, f)| *f).or(current);
+    if let Some(target) = type_ahead(ui.ctx(), egui::Id::unique("layer_list_type_ahead"), names, focused)
+        && let Some((label, _)) = rows.get(target)
+    {
+        ui.memory_mut(|m| m.request_focus(label.id));
+        label.scroll_to_me(Some(egui::Align::Center));
+        return;
+    }
     let step = ui.input(|i| {
         let plain = |k| i.key_pressed(k) && !i.modifiers.any();
         if plain(egui::Key::ArrowDown) {
@@ -404,6 +412,39 @@ pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Respon
         m.request_focus(label.id);
     });
     label.scroll_to_me(None);
+}
+
+/// Type-ahead in a list, as in a Windows list: letters typed within a second of each other build
+/// a prefix and pick the first name starting with it; the same letter again moves to the next name
+/// starting with it. `from` is the item picked now. Returns the item to pick.
+pub(crate) fn type_ahead(ctx: &egui::Context, id: egui::Id, names: &[&str], from: Option<usize>) -> Option<usize> {
+    let typed: String = ctx.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Text(t) if !i.modifiers.command && !i.modifiers.ctrl => Some(t.as_str()),
+                _ => None,
+            })
+            .collect()
+    });
+    if typed.trim().is_empty() || names.is_empty() {
+        return None;
+    }
+    let now = ctx.input(|i| i.time);
+    let (mut prefix, last) = ctx.data(|d| d.get_temp::<(String, f64)>(id)).unwrap_or_default();
+    if now - last > 1.0 {
+        prefix.clear();
+    }
+    prefix.push_str(&typed.to_lowercase());
+    ctx.data_mut(|d| d.insert_temp(id, (prefix.clone(), now)));
+    let first = prefix.chars().next()?;
+    let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    if prefix.chars().all(|c| c == first) {
+        // One letter (or the same letter again): the next name after the picked one starting with it.
+        let start = from.map_or(0, |f| f + 1);
+        return (0..lower.len()).map(|k| (start + k) % lower.len()).find(|&k| lower[k].starts_with(first));
+    }
+    lower.iter().position(|n| n.starts_with(&prefix))
 }
 
 /// Tallest a drop-down list of layers (or linetypes) grows before it scrolls.
@@ -503,7 +544,8 @@ pub(crate) fn layers_section(app: &mut CadApp, ui: &mut egui::Ui) {
                         rows.push((label, focused));
                     });
                 }
-                arrow_through_layer_names(ui, &rows, combo_focused, layers.iter().position(|l| l.0.eq_ignore_ascii_case(&cur)));
+                let names: Vec<&str> = layers.iter().map(|l| l.0.as_str()).collect();
+                arrow_through_layer_names(ui, &rows, &names, combo_focused, layers.iter().position(|l| l.0.eq_ignore_ascii_case(&cur)));
             });
         });
     });
