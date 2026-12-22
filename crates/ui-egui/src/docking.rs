@@ -586,9 +586,16 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
     let raise = app.dock.raise.take();
     // AutoCAD's palettes dock only in the left and right dock columns: a window edge without a dock makes one, and
     // neither the drawing nor the top and bottom edges take a drop. Floating title bars only move windows. Each
-    // closable tab has its close button.
-    let config =
-        DockConfig::default().side_edge_zones(false).new_dock_zones(true).drop_edges(DockSides::NONE).title_bar_docks(false).tab_close_buttons(true);
+    // closable tab has its close button. A floating palette stays inside the CADCraft window, below the ribbon and
+    // above the status bar, as AutoCAD's do: an OS window of its own could cover the title bar and the ribbon, and
+    // would not dock when let go at a side.
+    let config = DockConfig::default()
+        .side_edge_zones(false)
+        .new_dock_zones(true)
+        .drop_edges(DockSides::NONE)
+        .title_bar_docks(false)
+        .tab_close_buttons(true)
+        .native_windows(false);
     let (output, focused_windows) = {
         let mut panels = Panels { app: &mut *app, focused_windows: Vec::new() };
         let mut area = DockArea::new("Panels", Bind::given(shown), &specs, &mut panels, config);
