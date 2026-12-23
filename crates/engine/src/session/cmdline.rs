@@ -22,8 +22,17 @@ impl Session {
     /// free-text prompt, or inside an unclosed parenthesised LISP expression where the command
     /// line evaluates one.
     pub fn space_is_text(&self, typed: &str) -> bool {
-        if self.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point && !p.accept.number) {
-            return true;
+        if let Some(p) = self.current_prompt()
+            && p.accept.text
+            && !p.accept.point
+            && !p.accept.number
+        {
+            // At a question with keywords (MIRROR's "Erase source objects? [Yes/No] <No>"), Space
+            // answers it as Enter does, as in AutoCAD: before anything is typed, or after the
+            // start of one of its keywords. Free text (a name, TEXT's contents) keeps its spaces.
+            let t = typed.trim().to_ascii_lowercase();
+            let keyword = !p.keywords.is_empty() && (t.is_empty() || p.keywords.iter().any(|k| k.to_ascii_lowercase().starts_with(&t)));
+            return !keyword;
         }
         let accepts_lisp = match self.current_prompt() {
             None => self.lisp_prompt().is_none(),
