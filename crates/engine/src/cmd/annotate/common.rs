@@ -27,22 +27,34 @@ pub(super) fn dim(s: &Session, kind: DimKind, defpt: Vec2, p13: Vec2, p14: Vec2,
 }
 
 /// Horizontal (0) or vertical (90°) from where the dimension line is placed (AutoCAD's rule).
-fn auto_rotation(p1: Vec2, p2: Vec2, at: Vec2) -> f64 {
+fn auto_rotation(p1: Vec2, p2: Vec2, at: Vec2, last: Option<bool>) -> f64 {
     let (x0, x1) = (p1.x.min(p2.x), p1.x.max(p2.x));
     let (y0, y1) = (p1.y.min(p2.y), p1.y.max(p2.y));
-    let outside_y = at.y < y0 || at.y > y1;
-    let outside_x = at.x < x0 || at.x > x1;
-    if outside_x && !outside_y { std::f64::consts::FRAC_PI_2 } else { 0.0 }
+    // How far the cursor is beyond the points' span on each axis (0 within it).
+    let beyond_x = (x0 - at.x).max(at.x - x1).max(0.0);
+    let beyond_y = (y0 - at.y).max(at.y - y1).max(0.0);
+    let vertical = match (beyond_x > 0.0, beyond_y > 0.0) {
+        // Beside the points: a vertical dimension; above or below them: a horizontal one.
+        (true, false) => true,
+        (false, true) => false,
+        // Off a corner, or between them both ways: the dimension keeps the way it ran, as in
+        // AutoCAD, so dragging a vertical dimension past the lower point leaves it vertical.
+        // With nothing before, the axis the cursor is farther beyond decides.
+        _ => last.unwrap_or(beyond_x > beyond_y),
+    };
+    if vertical { std::f64::consts::FRAC_PI_2 } else { 0.0 }
 }
 
 /// A linear or aligned dimension's kind; without a rotation, horizontal or vertical along axes turned
 /// `ucs` radians (the current UCS's at the command line; the world's for JSON).
-pub(super) fn linear_kind(p1: Vec2, p2: Vec2, at: Vec2, rotation: Option<f64>, aligned: bool, ucs: f64) -> DimKind {
+/// `last`: whether the dimension ran vertically before the cursor reached `at` (a dimension being
+/// placed); `None` for one placed at once.
+pub(super) fn linear_kind(p1: Vec2, p2: Vec2, at: Vec2, rotation: Option<f64>, aligned: bool, ucs: f64, last: Option<bool>) -> DimKind {
     if aligned {
         return DimKind::Aligned;
     }
     let ucs = if ucs.is_finite() { ucs } else { 0.0 };
-    let auto = || auto_rotation(p1.rotate(-ucs), p2.rotate(-ucs), at.rotate(-ucs)) + ucs;
+    let auto = || auto_rotation(p1.rotate(-ucs), p2.rotate(-ucs), at.rotate(-ucs), last) + ucs;
     DimKind::Linear { rotation: rotation.unwrap_or_else(auto) }
 }
 

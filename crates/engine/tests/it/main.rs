@@ -76,6 +76,7 @@ mod dim_text_frame;
 mod dim_vars;
 mod dimassoc_mode;
 mod dimassoc_saved;
+mod dimlinear_keeps_direction;
 mod dimoverride_locked;
 mod dimstyle_cli;
 mod dimtedit_prompts;

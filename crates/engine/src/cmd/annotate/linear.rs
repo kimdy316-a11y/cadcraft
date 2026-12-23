@@ -11,7 +11,7 @@ pub(super) fn run_linear(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let at = point_req("dimlinear", p, "at")?;
     let rot = p.get("rotation").and_then(Value::as_f64).map(f64::to_radians);
-    let k = dim(s, linear_kind(a, b, at, rot, false, 0.0), at, a, b, Vec2::ZERO, str_param(p, "text").unwrap_or(""));
+    let k = dim(s, linear_kind(a, b, at, rot, false, 0.0, Some(false)), at, a, b, Vec2::ZERO, str_param(p, "text").unwrap_or(""));
     Ok(json!({ "handle": add_dim(s, k)?.hex() }))
 }
 
@@ -139,11 +139,23 @@ pub(super) struct LinearM {
     rotating: bool,
     /// A selected circle (centre, radius): measured across its diameter along the dimension line.
     circle: Option<(Vec2, f64)>,
+    /// Whether the dimension being placed runs vertically, as the cursor last left it; it keeps
+    /// that way while the cursor is off a corner of its points.
+    vertical: std::cell::Cell<Option<bool>>,
 }
 
 impl LinearM {
     pub(super) fn new(aligned: bool) -> Self {
-        LinearM { aligned, pts: Vec::new(), rotation: None, text: DimText::default(), selecting: false, rotating: false, circle: None }
+        LinearM {
+            aligned,
+            pts: Vec::new(),
+            rotation: None,
+            text: DimText::default(),
+            selecting: false,
+            rotating: false,
+            circle: None,
+            vertical: std::cell::Cell::new(None),
+        }
     }
 
     /// The extension line origins and the kind of the dimension placed at `at`. A selected circle
@@ -151,7 +163,13 @@ impl LinearM {
     /// line runs (with a turned UCS, Horizontal is not world horizontal).
     fn placed(&self, s: &Session, at: Vec2) -> Option<(Vec2, Vec2, DimKind)> {
         let (&a, &b) = (self.pts.first()?, self.pts.get(1)?);
-        let kind = linear_kind(a, b, at, self.rotation, self.aligned, s.input_ucs().rotation());
+        let ucs = s.input_ucs().rotation();
+        let kind = linear_kind(a, b, at, self.rotation, self.aligned, ucs, self.vertical.get());
+        if self.rotation.is_none()
+            && let DimKind::Linear { rotation } = kind
+        {
+            self.vertical.set(Some((rotation - ucs).sin().abs() > 0.5));
+        }
         if let (Some((c, r)), DimKind::Linear { rotation }) = (self.circle, kind) {
             let d = Vec2::from_angle(rotation) * r;
             return Some((c - d, c + d, kind));
