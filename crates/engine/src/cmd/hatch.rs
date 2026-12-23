@@ -204,6 +204,58 @@ fn closed_loop(d: &Drawing, e: &Entity) -> Option<Vec<PolyVertex>> {
     }
 }
 
+/// A line, an arc or an open polyline as a run of vertices (an arc's bulge on its first).
+fn open_path(e: &Entity) -> Option<Vec<PolyVertex>> {
+    match &e.kind {
+        EntityKind::Line(l) => Some(vec![PolyVertex::new(l.a.xy()), PolyVertex::new(l.b.xy())]),
+        EntityKind::Arc(a) => {
+            let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU);
+            let at = |t: f64| a.center.xy() + Vec2::new(t.cos(), t.sin()) * a.radius;
+            Some(vec![PolyVertex::with_bulge(at(a.start), (sweep / 4.0).tan()), PolyVertex::new(at(a.end))])
+        }
+        EntityKind::LwPolyline(p) if !p.closed && p.vertices.len() >= 2 => Some(p.vertices.clone()),
+        _ => None,
+    }
+}
+
+/// `path` run the other way.
+fn reversed(path: &[PolyVertex]) -> Vec<PolyVertex> {
+    let n = path.len();
+    (0..n)
+        .map(|i| {
+            let p = path[n - 1 - i].p;
+            // The segment leaving this vertex is the original segment into it, turned round.
+            let bulge = if i + 1 < n { -path[n - 2 - i].bulge } else { 0.0 };
+            PolyVertex::with_bulge(p, bulge)
+        })
+        .collect()
+}
+
+/// The closed loops open paths make by meeting end to end, each with the objects in it.
+fn chain_paths(mut open: Vec<(Handle, Vec<PolyVertex>)>) -> Vec<(Vec<PolyVertex>, Vec<Handle>)> {
+    let size = open.iter().flat_map(|(_, p)| p.iter()).fold(0.0_f64, |m, v| m.max(v.p.x.abs()).max(v.p.y.abs()));
+    let tol = (size * 1e-9).max(1e-9);
+    let mut out = Vec::new();
+    while let Some((h, mut chain)) = open.pop() {
+        let mut sources = vec![h];
+        while let (Some(first), Some(last)) = (chain.first().map(|v| v.p), chain.last().map(|v| v.p)) {
+            if sources.len() > 1 && first.near(last, tol) {
+                chain.pop();
+                out.push((chain, sources));
+                break;
+            }
+            let next = open.iter().position(|(_, p)| p.first().is_some_and(|v| v.p.near(last, tol)) || p.last().is_some_and(|v| v.p.near(last, tol)));
+            let Some(i) = next else { break };
+            let (nh, np) = open.swap_remove(i);
+            let np = if np.first().is_some_and(|v| v.p.near(last, tol)) { np } else { reversed(&np) };
+            chain.pop();
+            chain.extend(np);
+            sources.push(nh);
+        }
+    }
+    out
+}
+
 /// Open curves that can make up an island together (a square drawn as four LINEs, two ARCs
 /// forming a circle, the inner lines of multiline walls around a room). Closed objects are
 /// islands on their own (see `closed_loop`).
@@ -822,10 +874,19 @@ pub(crate) fn loops_from_handles(s: &Session, hs: &[Handle]) -> Result<Vec<Hatch
     let mut loops = Vec::new();
     let mut seen = std::collections::HashSet::new();
     // An object selected twice is one boundary.
+    let mut open: Vec<(Handle, Vec<PolyVertex>)> = Vec::new();
     for h in hs.iter().filter(|h| seen.insert(**h)) {
-        if let Some(vs) = d.entity(*h).and_then(|e| closed_loop(d, e)) {
+        let Some(e) = d.entity(*h) else { continue };
+        if let Some(vs) = closed_loop(d, e) {
             loops.push(HatchLoop { vertices: vs, outer: loops.is_empty(), boundary_flags: None, sources: vec![*h] });
+        } else if let Some(path) = open_path(e) {
+            open.push((*h, path));
         }
+    }
+    // Open objects that meet end to end round an area (a rectangle drawn as four lines) are a
+    // boundary together, as AutoCAD takes them.
+    for (vs, sources) in chain_paths(open) {
+        loops.push(HatchLoop { vertices: vs, outer: loops.is_empty(), boundary_flags: None, sources });
     }
     if loops.is_empty() {
         return Err(EngineError::Other("No closed boundary objects selected.".into()));
