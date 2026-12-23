@@ -258,7 +258,8 @@ fn selection_modes(app: &CadApp, d: &mut Dlg<'_>, st: &mut State, e: &mut Edits)
         e.extras.push(("PICKLASSO".into(), json!(lasso)));
     }
     d.text(65.0, 506.0, crate::tl!("Window sel&ection method:"), true);
-    let methods = [crate::tl!("Click and click").to_string(), crate::tl!("Press and drag").to_string(), crate::tl!("Both - Automatic detection").to_string()];
+    let methods =
+        [crate::tl!("Click and click").to_string(), crate::tl!("Press and drag").to_string(), crate::tl!("Both - Automatic detection").to_string()];
     let chosen = if s.pickdrag { extra_num(app, "PICKDRAG_METHOD", 2.0) as usize } else { 0 };
     if let Some(i) = d.combo([65.0, 524.0, 400.0, 551.0], crate::tl!("Window selection method"), &methods[chosen.min(2)], &methods, true, None) {
         e.changes.insert("PICKDRAG".into(), json!(if i == 0 { 0 } else { 2 }));
@@ -329,7 +330,9 @@ fn grips(app: &CadApp, d: &mut Dlg<'_>, st: &mut State, e: &mut Edits) {
     if d.check(611.0, 523.0, crate::tl!("Show bounding bo&x on groups"), &mut boxed, show && single) {
         e.setvars.push(("GROUPDISPLAYMODE", json!(if boxed { 2 } else { 1 })));
     }
-    if let Some(v) = number(d, [561.0, 544.0, 628.0, 578.0], "Object selection limit for display of grips", f64::from(s.gripobjlimit), 0, 1.0..=32_767.0, show) {
+    if let Some(v) =
+        number(d, [561.0, 544.0, 628.0, 578.0], "Object selection limit for display of grips", f64::from(s.gripobjlimit), 0, 1.0..=32_767.0, show)
+    {
         e.changes.insert("GRIPOBJLIMIT".into(), json!(v));
     }
     d.text(647.0, 556.0, crate::tl!("Object selection li&mit for display of grips"), show);

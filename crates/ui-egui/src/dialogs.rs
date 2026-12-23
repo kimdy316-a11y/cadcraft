@@ -78,8 +78,8 @@ pub(crate) fn classic_tab(app: &mut CadApp, ui: &mut egui::Ui, tab: u8) {
     let settings = app.session.drafting_settings();
     let (mut snapunit, mut gridunit) = (settings.snapunit, settings.gridunit);
     {
-            let s = &mut app.session.settings;
-            if tab == 0 {
+        let s = &mut app.session.settings;
+        if tab == 0 {
             ui.checkbox(&mut s.snapmode, crate::tl!("Snap On (F9)"));
             // SNAPSTYL: the isometric snap and grid (ISODRAFT).
             ui.horizontal(|ui| {
@@ -112,8 +112,8 @@ pub(crate) fn classic_tab(app: &mut CadApp, ui: &mut egui::Ui, tab: u8) {
                 ui.add(egui::DragValue::new(&mut s.gridmajor).range(1..=100)).labelled_by(major_label.id);
             });
             ui.checkbox(&mut s.orthomode, crate::tl!("Ortho (F8)"));
-            }
-            if tab == 1 {
+        }
+        if tab == 1 {
             ui.checkbox(&mut s.polarmode, crate::tl!("Polar Tracking On (F10)"));
             // POLARANG is held in radians and 15 or 30 come back as 14.999999999999998: round like
             // the additional angles, and write back only a newly picked angle.
@@ -132,8 +132,8 @@ pub(crate) fn classic_tab(app: &mut CadApp, ui: &mut egui::Ui, tab: u8) {
                 s.polarang = deg.to_radians();
             }
             tracking_options(ui, s);
-            }
-            if tab == 3 {
+        }
+        if tab == 3 {
             ui.checkbox(&mut s.dynmode, crate::tl!("Enable Dynamic Input (F12)"));
             // Pointer input format for second and next points (DYNPIFORMAT, DYNPICOORDS).
             ui.indent("dynpi", |ui| {
@@ -151,7 +151,7 @@ pub(crate) fn classic_tab(app: &mut CadApp, ui: &mut egui::Ui, tab: u8) {
                     ui.checkbox(&mut s.dynprompt, crate::tl!("Show command prompting near the crosshairs"));
                 });
             });
-            }
+        }
     }
     // Drawing edits go through the same command as the CLI, including dirty state and undo.
     for (name, before, after) in [("SNAPUNIT", settings.snapunit, snapunit), ("GRIDUNIT", settings.gridunit, gridunit)] {

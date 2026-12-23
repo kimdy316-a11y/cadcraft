@@ -86,7 +86,10 @@ pub(super) fn show(app: &mut CadApp, ui: &mut egui::Ui) -> bool {
                 read(ui, "Distance", &len((e - b).len()));
                 read(ui, "Angle", &format!("{:.2}°", (e - b).angle().to_degrees().rem_euclid(360.0)));
             }
-            ParameterKind::Point { at, .. } | ParameterKind::Visibility { at, .. } | ParameterKind::Lookup { at, .. } | ParameterKind::BasePoint { at } => {
+            ParameterKind::Point { at, .. }
+            | ParameterKind::Visibility { at, .. }
+            | ParameterKind::Lookup { at, .. }
+            | ParameterKind::BasePoint { at } => {
                 read(ui, "Position X", &len(at.x - base.x));
                 read(ui, "Position Y", &len(at.y - base.y));
             }
@@ -147,7 +150,13 @@ pub(super) fn show(app: &mut CadApp, ui: &mut egui::Ui) -> bool {
 
 /// The Value Set rows of parameter `node`: its type, and its increment, minimum and maximum or
 /// its list (a rotation parameter's in degrees); a change runs BPARAMETERVALUES.
-fn value_set_rows(ui: &mut egui::Ui, node: i32, set: &cadcraft_engine::doc::dynblock::ValueSet, angle: bool, run: &mut Option<(&'static str, Value)>) {
+fn value_set_rows(
+    ui: &mut egui::Ui,
+    node: i32,
+    set: &cadcraft_engine::doc::dynblock::ValueSet,
+    angle: bool,
+    run: &mut Option<(&'static str, Value)>,
+) {
     let shown = |v: f64| if angle { v.to_degrees() } else { v };
     let num = |v: f64| format!("{:.4}", shown(v)).trim_end_matches('0').trim_end_matches('.').to_string();
     let kind = if set.is_list() {
@@ -157,8 +166,11 @@ fn value_set_rows(ui: &mut egui::Ui, node: i32, set: &cadcraft_engine::doc::dynb
     } else {
         "None"
     };
-    let (type_row, inc_row, min_row, max_row, list_row) =
-        if angle { ("Ang Type", "Ang Increment", "Ang Minimum", "Ang Maximum", "Ang Value List") } else { ("Dist Type", "Dist Increment", "Dist Minimum", "Dist Maximum", "Dist Value List") };
+    let (type_row, inc_row, min_row, max_row, list_row) = if angle {
+        ("Ang Type", "Ang Increment", "Ang Minimum", "Ang Maximum", "Ang Value List")
+    } else {
+        ("Dist Type", "Dist Increment", "Dist Minimum", "Dist Maximum", "Dist Value List")
+    };
     let values = |inc: Option<f64>, min: Option<f64>, max: Option<f64>| {
         let mut p = json!({ "parameter": node, "type": "increment", "increment": inc.unwrap_or(1.0) });
         if let Some(v) = min {
@@ -180,7 +192,9 @@ fn value_set_rows(ui: &mut egui::Ui, node: i32, set: &cadcraft_engine::doc::dynb
                 if ui.button(crate::i18n::t(k)).clicked() {
                     *run = Some(match k {
                         "Increment" => ("bparametervalues", values(current.0.or(Some(1.0)), current.1, current.2)),
-                        "List" => ("bparametervalues", json!({ "parameter": node, "type": "list", "list": [shown(set.maximum.max(set.minimum)).max(1.0)] })),
+                        "List" => {
+                            ("bparametervalues", json!({ "parameter": node, "type": "list", "list": [shown(set.maximum.max(set.minimum)).max(1.0)] }))
+                        }
                         _ => ("bparametervalues", json!({ "parameter": node, "type": "none" })),
                     });
                     ui.close();

@@ -319,7 +319,8 @@ impl Dlg<'_> {
     pub fn button_aligned(&mut self, r: [f32; 4], label: &str, enabled: bool, default: bool, align: Align2) -> bool {
         let rect = self.r(r[0], r[1], r[2], r[3]);
         let (t, key) = plain(label);
-        let resp = self.ui.interact(rect, self.id(("button", label, r[0] as i32, r[1] as i32)), if enabled { Sense::click() } else { Sense::hover() });
+        let resp =
+            self.ui.interact(rect, self.id(("button", label, r[0] as i32, r[1] as i32)), if enabled { Sense::click() } else { Sense::hover() });
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &t));
         let fill = if !enabled {
             Color32::from_rgb(0xF5, 0xF5, 0xF5)
@@ -346,7 +347,10 @@ impl Dlg<'_> {
         let p = self.painter();
         p.rect_filled(rect, 3.0, if enabled { Color32::WHITE } else { Color32::from_rgb(0xF5, 0xF5, 0xF5) });
         p.rect_stroke(rect, 3.0, Stroke::new(1.0, EDGE), StrokeKind::Inside);
-        p.line_segment([pos2(rect.left() + 2.0, rect.bottom() - 0.5), pos2(rect.right() - 2.0, rect.bottom() - 0.5)], Stroke::new(1.0, Color32::from_rgb(0x86, 0x86, 0x86)));
+        p.line_segment(
+            [pos2(rect.left() + 2.0, rect.bottom() - 0.5), pos2(rect.right() - 2.0, rect.bottom() - 0.5)],
+            Stroke::new(1.0, Color32::from_rgb(0x86, 0x86, 0x86)),
+        );
         let edit = egui::TextEdit::singleline(text)
             .id(self.id(("edit", name)))
             .frame(egui::Frame::NONE)
@@ -366,7 +370,15 @@ impl Dlg<'_> {
 
     /// A drop-down list. `items` are the choices; `selected` is shown. Returns the chosen index.
     /// `swatch` paints a little picture before an item (colours, printers).
-    pub fn combo(&mut self, r: [f32; 4], name: &str, selected: &str, items: &[String], enabled: bool, swatch: Option<&dyn Fn(&egui::Painter, Rect, usize)>) -> Option<usize> {
+    pub fn combo(
+        &mut self,
+        r: [f32; 4],
+        name: &str,
+        selected: &str,
+        items: &[String],
+        enabled: bool,
+        swatch: Option<&dyn Fn(&egui::Painter, Rect, usize)>,
+    ) -> Option<usize> {
         let rect = self.r(r[0], r[1], r[2], r[3]);
         let resp = self.ui.interact(rect, self.id(("combo", name)), if enabled { Sense::click() } else { Sense::hover() });
         let n = plain(name).0;
@@ -397,7 +409,11 @@ impl Dlg<'_> {
                     rr.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, item));
                     let hover = rr.hovered();
                     if hover || on {
-                        ui.painter().rect_filled(row, 2.0, if hover { Color32::from_rgb(0xE5, 0xF1, 0xFB) } else { Color32::from_rgb(0xEE, 0xEE, 0xEE) });
+                        ui.painter().rect_filled(
+                            row,
+                            2.0,
+                            if hover { Color32::from_rgb(0xE5, 0xF1, 0xFB) } else { Color32::from_rgb(0xEE, 0xEE, 0xEE) },
+                        );
                     }
                     let mut x = row.left() + 4.0;
                     if let Some(sw) = swatch {
@@ -473,7 +489,9 @@ impl Dlg<'_> {
     /// pressed.
     pub fn ok_cancel_apply_help(&mut self, y0: f32, y1: f32, xs: [f32; 4], w: f32, apply: bool) -> Option<&'static str> {
         let mut out = None;
-        for (x, label, name, enabled) in [(xs[0], "OK", "OK", true), (xs[1], "Cancel", "Cancel", true), (xs[2], "&Apply", "Apply", apply), (xs[3], "&Help", "Help", true)] {
+        for (x, label, name, enabled) in
+            [(xs[0], "OK", "OK", true), (xs[1], "Cancel", "Cancel", true), (xs[2], "&Apply", "Apply", apply), (xs[3], "&Help", "Help", true)]
+        {
             if self.button([x, y0, x + w, y1], label, enabled, label == "OK") {
                 out = Some(name);
             }
@@ -512,7 +530,17 @@ pub fn paint_label(ui: &egui::Ui, at: Pos2, label: &str, color: Color32) -> Rect
 /// A Windows 11 check box.
 pub fn paint_check(p: &egui::Painter, r: Rect, on: bool, enabled: bool, hover: bool) {
     if on {
-        p.rect_filled(r, 3.0, if !enabled { GREY } else if hover { Color32::from_rgb(0x19, 0x6E, 0xBF) } else { BLUE });
+        p.rect_filled(
+            r,
+            3.0,
+            if !enabled {
+                GREY
+            } else if hover {
+                Color32::from_rgb(0x19, 0x6E, 0xBF)
+            } else {
+                BLUE
+            },
+        );
         let a = r.left_center() + vec2(3.0, 0.3);
         let b = pos2(r.left() + 5.8, r.bottom() - 3.6);
         let c = pos2(r.right() - 3.0, r.top() + 3.8);

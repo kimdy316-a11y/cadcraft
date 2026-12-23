@@ -77,7 +77,13 @@ fn sample_visibility() {
             st.doc
                 .model
                 .iter()
-                .find(|e| if arc { matches!(e.kind, cadcraft_engine::doc::EntityKind::Arc(_)) } else { matches!(e.kind, cadcraft_engine::doc::EntityKind::Line(_)) })
+                .find(|e| {
+                    if arc {
+                        matches!(e.kind, cadcraft_engine::doc::EntityKind::Arc(_))
+                    } else {
+                        matches!(e.kind, cadcraft_engine::doc::EntityKind::Line(_))
+                    }
+                })
                 .unwrap()
                 .handle
                 .hex()
@@ -148,11 +154,19 @@ fn sample_more() {
     };
     let o = make(&mut s, "S_XY", 0.0);
     s.execute("bparameter", &json!({ "type": "xy", "start": [0, 0], "end": [400, 300], "grips": 4 })).unwrap();
-    s.execute("baction", &json!({ "parameter": 1, "type": "stretch", "point": "second", "frame": [[350, 250], [450, 350]], "handles": o, "at": [450, 350] })).unwrap();
+    s.execute(
+        "baction",
+        &json!({ "parameter": 1, "type": "stretch", "point": "second", "frame": [[350, 250], [450, 350]], "handles": o, "at": [450, 350] }),
+    )
+    .unwrap();
     s.execute("bclose", &json!({})).unwrap();
     let o = make(&mut s, "S_POLAR", 800.0);
     s.execute("bparameter", &json!({ "type": "polar", "start": [0, 150], "end": [400, 150], "labelAt": [200, 200] })).unwrap();
-    s.execute("baction", &json!({ "parameter": "Distance1", "type": "polarstretch", "frame": [[350, -50], [450, 350]], "handles": o, "at": [450, -50] })).unwrap();
+    s.execute(
+        "baction",
+        &json!({ "parameter": "Distance1", "type": "polarstretch", "frame": [[350, -50], [450, 350]], "handles": o, "at": [450, -50] }),
+    )
+    .unwrap();
     s.execute("bclose", &json!({})).unwrap();
     let o = make(&mut s, "S_SCALE", 1600.0);
     s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [400, 0], "labelAt": [200, -60] })).unwrap();

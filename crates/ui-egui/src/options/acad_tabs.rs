@@ -192,7 +192,10 @@ fn row(ui: &mut egui::Ui, st: &mut State, label: &str, icon: Icon, depth: usize,
     let expander = Rect::from_center_size(pos2(x0 + 1.0, r.center().y), vec2(9.0, 9.0));
     let dots = Color32::from_gray(160);
     for k in (0..6).step_by(2) {
-        p.line_segment([pos2(expander.right() + k as f32 + 1.0, r.center().y), pos2(expander.right() + k as f32 + 2.0, r.center().y)], Stroke::new(1.0, dots));
+        p.line_segment(
+            [pos2(expander.right() + k as f32 + 1.0, r.center().y), pos2(expander.right() + k as f32 + 2.0, r.center().y)],
+            Stroke::new(1.0, dots),
+        );
     }
     let mut toggled = false;
     if let Some(is_open) = open {
@@ -229,7 +232,15 @@ fn row(ui: &mut egui::Ui, st: &mut State, label: &str, icon: Icon, depth: usize,
 }
 
 /// The value under a path setting: its text, edited in place after Browse or a double-click.
-fn value_row(app: &CadApp, ui: &mut egui::Ui, st: &mut State, key: &'static str, depth: usize, path: &[usize], commit: &mut Option<(&'static str, String)>) {
+fn value_row(
+    app: &CadApp,
+    ui: &mut egui::Ui,
+    st: &mut State,
+    key: &'static str,
+    depth: usize,
+    path: &[usize],
+    commit: &mut Option<(&'static str, String)>,
+) {
     let current = setting(app, key);
     let shown = if current.is_empty() { crate::tl!("None").to_string() } else { current.clone() };
     let parent_selected = st.selected.len() + 1 == path.len() && path.starts_with(&st.selected);
@@ -441,7 +452,12 @@ pub(super) fn plot(app: &CadApp, d: &mut Dlg<'_>, e: &mut Edits) {
     let printer = |p: &egui::Painter, s: Rect, _: usize| {
         p.rect_filled(Rect::from_min_size(s.min + vec2(1.0, 5.0), vec2(11.0, 6.0)), 1.0, Color32::from_gray(90));
         p.rect_filled(Rect::from_min_size(s.min + vec2(3.0, 1.0), vec2(7.0, 5.0)), 0.0, Color32::WHITE);
-        p.rect_stroke(Rect::from_min_size(s.min + vec2(3.0, 1.0), vec2(7.0, 5.0)), 0.0, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            Rect::from_min_size(s.min + vec2(3.0, 1.0), vec2(7.0, 5.0)),
+            0.0,
+            Stroke::new(1.0, Color32::from_gray(90)),
+            egui::StrokeKind::Inside,
+        );
     };
     if let Some(i) = d.combo([92.0, 181.0, 498.0, 214.0], crate::tl!("Default output device"), &current, &devices, last == 0, Some(&printer)) {
         e.extras.push(("PLOTDEVICE".into(), json!(devices[i])));
@@ -464,7 +480,15 @@ pub(super) fn plot(app: &CadApp, d: &mut Dlg<'_>, e: &mut Edits) {
     d.group(47.0, 506.0, 539.0, 617.0, crate::tl!("Plot and publish log file"));
     let log = super::acad::extra_bool(app, "PLOTLOG", true);
     extra_check(app, d, e, (61.0, 538.0), crate::tl!("Automatically save plot and publish log"), "PLOTLOG", true);
-    extra_radios(app, d, e, "PLOTLOGKIND", 0, &[(90.0, 568.0, crate::tl!("Save one &continuous plot log")), (90.0, 601.0, crate::tl!("Save one &log per plot"))], log);
+    extra_radios(
+        app,
+        d,
+        e,
+        "PLOTLOGKIND",
+        0,
+        &[(90.0, 568.0, crate::tl!("Save one &continuous plot log")), (90.0, 601.0, crate::tl!("Save one &log per plot"))],
+        log,
+    );
 
     d.group(47.0, 636.0, 539.0, 725.0, crate::tl!("Auto publish"));
     extra_check(app, d, e, (65.0, 663.0), crate::tl!("Automatic Publish"), "AUTOPUBLISH", false);
@@ -472,7 +496,15 @@ pub(super) fn plot(app: &CadApp, d: &mut Dlg<'_>, e: &mut Edits) {
 
     d.group(548.0, 136.0, 1026.0, 514.0, crate::tl!("General plot options"));
     d.text(564.0, 166.0, crate::tl!("When changing the plot device:"), true);
-    extra_radios(app, d, e, "PLOTPAPERSIZE", 0, &[(602.0, 198.0, crate::tl!("&Keep the layout paper size if possible")), (602.0, 233.0, crate::tl!("Use the plot device paper si&ze"))], true);
+    extra_radios(
+        app,
+        d,
+        e,
+        "PLOTPAPERSIZE",
+        0,
+        &[(602.0, 198.0, crate::tl!("&Keep the layout paper size if possible")), (602.0, 233.0, crate::tl!("Use the plot device paper si&ze"))],
+        true,
+    );
     d.text(566.0, 269.0, crate::tl!("System printer spool a&lert:"), true);
     extra_combo(
         app,
@@ -480,7 +512,12 @@ pub(super) fn plot(app: &CadApp, d: &mut Dlg<'_>, e: &mut Edits) {
         e,
         [566.0, 289.0, 972.0, 317.0],
         "SPOOLALERT",
-        &["Always alert (and log errors)", "Alert first time only (and log errors)", "Never alert (and log first error)", "Never alert (do not log errors)"],
+        &[
+            "Always alert (and log errors)",
+            "Alert first time only (and log errors)",
+            "Never alert (and log first error)",
+            "Never alert (do not log errors)",
+        ],
         0,
     );
     d.text(566.0, 341.0, crate::tl!("OLE plot &quality:"), true);

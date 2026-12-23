@@ -122,7 +122,15 @@ pub enum ActionSpec {
     Array { parameter: i32, selection: Vec<Handle>, column: f64, row: f64, at: Vec3 },
     /// A polar parameter's stretch: moves the listed vertices inside `frame` with its end (or
     /// base) and turns the other selected objects; `rotate_only` objects only turn.
-    PolarStretch { parameter: i32, point: ParamPoint, frame: Vec<Vec2>, selection: Vec<Handle>, vertices: Vec<(Handle, Vec<i32>)>, rotate_only: Vec<Handle>, at: Vec3 },
+    PolarStretch {
+        parameter: i32,
+        point: ParamPoint,
+        frame: Vec<Vec2>,
+        selection: Vec<Handle>,
+        vertices: Vec<(Handle, Vec<i32>)>,
+        rotate_only: Vec<Handle>,
+        at: Vec3,
+    },
 }
 
 /// One node of the evaluation graph: its index, flags, graph id, object and the first and last
@@ -527,7 +535,8 @@ impl<'a> Author<'a> {
         for n in self.new.iter_mut().filter(|o| o.kind == "BLOCKGRIPLOCATIONCOMPONENT") {
             let is_mine = n.tags.iter().any(|t| t.code == 90 && t.value.trim().parse::<i32>().is_ok_and(|v| v == gid + 1 || v == gid + 2));
             let is_end = n.tags.iter().any(|t| t.code == 300 && t.value.starts_with("UpdatedEnd"));
-            if is_mine && is_end
+            if is_mine
+                && is_end
                 && let Some(t) = n.tags.iter_mut().find(|t| t.code == 140)
             {
                 *t = real(140, UNSET);
@@ -606,8 +615,9 @@ pub(super) fn guid(name: &str, graph: Handle) -> String {
 
 /// A property name not used by the block's parameters yet: `prefix` and the lowest number from 1.
 fn free_label(d: &Drawing, record: &str, prefix: &str) -> String {
-    let used: Vec<String> =
-        dynamic_block(d, record).map(|m| m.parameters.iter().flat_map(|p| p.kind.labels().into_iter().map(str::to_string)).collect()).unwrap_or_default();
+    let used: Vec<String> = dynamic_block(d, record)
+        .map(|m| m.parameters.iter().flat_map(|p| p.kind.labels().into_iter().map(str::to_string)).collect())
+        .unwrap_or_default();
     (1..).map(|i| format!("{prefix}{i}")).find(|n| !used.iter().any(|u| u.eq_ignore_ascii_case(n))).unwrap_or_else(|| format!("{prefix}1"))
 }
 
@@ -774,7 +784,6 @@ pub fn add_parameter(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Resul
     }
 }
 
-
 /// [`add_parameter`] for one parameter type.
 fn add_rotation(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, String> {
     let ParameterSpec::Rotation { base, end, base_angle, label, grips } = spec else { return Err("Not a rotation parameter.".into()) };
@@ -927,11 +936,26 @@ fn add_xy(d: &mut Drawing, name: &str, spec: &ParameterSpec) -> Result<i32, Stri
     let (bx_ey, ex_by) = if *grips == 4 {
         let c1 = Vec3::new(base.x, end.y, base.z);
         let c2 = Vec3::new(end.x, base.y, base.z);
-        (a.xy_corner(param, c1, "BaseX-EndY Grip", ["UpdatedBaseX", "UpdatedEndY"]), a.xy_corner(param, c2, "BaseY-EndX Grip", ["UpdatedEndX", "UpdatedBaseY"]))
+        (
+            a.xy_corner(param, c1, "BaseX-EndY Grip", ["UpdatedBaseX", "UpdatedEndY"]),
+            a.xy_corner(param, c2, "BaseY-EndX Grip", ["UpdatedEndX", "UpdatedBaseY"]),
+        )
     } else {
         (0, 0)
     };
-    let mut tags = element_head(h, a.graph.handle, id, &element, if *grips >= 2 { 32 } else if *grips == 1 { 0 } else { 1 });
+    let mut tags = element_head(
+        h,
+        a.graph.handle,
+        id,
+        &element,
+        if *grips >= 2 {
+            32
+        } else if *grips == 1 {
+            0
+        } else {
+            1
+        },
+    );
     tags.extend([tag(100, "AcDbBlockParameter"), tag(280, 1), tag(281, 0), tag(100, "AcDbBlock2PtParameter")]);
     point(&mut tags, 1010, *base);
     point(&mut tags, 1011, *end);
@@ -1236,7 +1260,13 @@ fn add_turn_action(d: &mut Drawing, name: &str, parameter: i32, selection: &[Han
         tags.extend([tag(301, "Flip"), tag(302, "UpdatedFlip"), tag(303, "UpdatedBase"), tag(304, "UpdatedEnd")]);
         ("BLOCKFLIPACTION", "AcDbBlockFlipAction", 4)
     } else {
-        tags.extend([tag(100, "AcDbBlockActionWithBasePt"), tag(92, parameter), tag(93, parameter), tag(301, "UpdatedBaseX"), tag(302, "UpdatedBaseY")]);
+        tags.extend([
+            tag(100, "AcDbBlockActionWithBasePt"),
+            tag(92, parameter),
+            tag(93, parameter),
+            tag(301, "UpdatedBaseX"),
+            tag(302, "UpdatedBaseY"),
+        ]);
         point(&mut tags, 1011, Vec3::ZERO);
         tags.push(tag(280, 1));
         point(&mut tags, 1012, Vec3::ZERO);
@@ -1255,9 +1285,9 @@ fn add_turn_action(d: &mut Drawing, name: &str, parameter: i32, selection: &[Han
 /// array follow a linear, polar or XY parameter; polar stretch a polar one.
 fn add_distance_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result<i32, String> {
     let (parameter, selection, at) = match spec {
-        ActionSpec::Scale { parameter, selection, at } | ActionSpec::Array { parameter, selection, at, .. } | ActionSpec::PolarStretch { parameter, selection, at, .. } => {
-            (*parameter, selection, *at)
-        }
+        ActionSpec::Scale { parameter, selection, at }
+        | ActionSpec::Array { parameter, selection, at, .. }
+        | ActionSpec::PolarStretch { parameter, selection, at, .. } => (*parameter, selection, *at),
         _ => return Err("Not a scale, array or polar stretch action.".into()),
     };
     if !finite(at) {
@@ -1303,7 +1333,15 @@ fn add_distance_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result
             point(&mut tags, 1011, Vec3::ZERO);
             tags.push(tag(280, 1));
             point(&mut tags, 1012, Vec3::ZERO);
-            tags.extend([tag(100, "AcDbBlockScaleAction"), tag(94, p_), tag(95, p_), tag(96, p_), tag(303, "Scale"), tag(304, "XScale"), tag(305, "YScale")]);
+            tags.extend([
+                tag(100, "AcDbBlockScaleAction"),
+                tag(94, p_),
+                tag(95, p_),
+                tag(96, p_),
+                tag(303, "Scale"),
+                tag(304, "XScale"),
+                tag(305, "YScale"),
+            ]);
             ("BLOCKSCALEACTION", "AcDbBlockScaleAction", 5)
         }
         ActionSpec::Array { column, row, .. } => {
@@ -1311,7 +1349,14 @@ fn add_distance_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result
                 return Err("The distance between columns must be greater than zero.".into());
             }
             tags.extend([tag(100, "AcDbBlockArrayAction"), tag(92, p_), tag(93, p_), tag(94, p_), tag(95, p_)]);
-            tags.extend([tag(301, "Base"), tag(302, "End"), tag(303, "UpdatedBase"), tag(304, "UpdatedEnd"), real(140, if *row > 0.0 { *row } else { 1.0 }), real(141, *column)]);
+            tags.extend([
+                tag(301, "Base"),
+                tag(302, "End"),
+                tag(303, "UpdatedBase"),
+                tag(304, "UpdatedEnd"),
+                real(140, if *row > 0.0 { *row } else { 1.0 }),
+                real(141, *column),
+            ]);
             ("BLOCKARRAYACTION", "AcDbBlockArrayAction", 4)
         }
         ActionSpec::PolarStretch { point: which, frame, vertices, rotate_only, .. } => {
@@ -1323,7 +1368,16 @@ fn add_distance_action(d: &mut Drawing, name: &str, spec: &ActionSpec) -> Result
             }
             let deltas = if *which == ParamPoint::Base { ["BaseXDelta", "BaseYDelta"] } else { ["EndXDelta", "EndYDelta"] };
             tags.extend([tag(100, "AcDbBlockPolarStretchAction"), tag(92, p_), tag(301, deltas[0]), tag(93, p_), tag(302, deltas[1])]);
-            tags.extend([tag(94, p_), tag(303, "Base"), tag(95, p_), tag(304, "End"), tag(96, p_), tag(305, "UpdatedBase"), tag(97, p_), tag(306, "UpdatedEnd")]);
+            tags.extend([
+                tag(94, p_),
+                tag(303, "Base"),
+                tag(95, p_),
+                tag(304, "End"),
+                tag(96, p_),
+                tag(305, "UpdatedBase"),
+                tag(97, p_),
+                tag(306, "UpdatedEnd"),
+            ]);
             tags.push(tag(73, frame.len()));
             for q in frame {
                 tags.extend([real(1011, q.x), real(1021, q.y)]);

@@ -20,13 +20,17 @@ fn app() -> CadApp {
 fn harness(app: CadApp) -> Harness<'static, CadApp> {
     // The Layer Properties Manager's states combo and transparency spinners have no names yet
     // (an older gap, not what this test checks).
-    let mut h = Harness::builder().with_accessibility_check(false).with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(egui::vec2(1700.0, 900.0)).build_ui_state(
-        |ui, app: &mut CadApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = Harness::builder()
+        .with_accessibility_check(false)
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(egui::vec2(1700.0, 900.0))
+        .build_ui_state(
+            |ui, app: &mut CadApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            app,
+        );
     h.run_steps(4);
     h
 }

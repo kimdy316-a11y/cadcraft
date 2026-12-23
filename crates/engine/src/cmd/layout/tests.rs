@@ -518,7 +518,10 @@ fn plot_goes_through_the_hook() {
     assert!(s.execute("plot", &json!({"layout": "Model", "plotArea": "window"})).is_err(), "window needs corners");
     // A layout plots its sheet, or its extents, display or a window placed like model space;
     // limits are model space's.
-    assert!(opts(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "display"})).unwrap()).contains(r#""window":"#), "a layout's display is a window");
+    assert!(
+        opts(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "display"})).unwrap()).contains(r#""window":"#),
+        "a layout's display is a window"
+    );
     assert!(s.execute("plot", &json!({"layout": "Layout1", "plotArea": "limits"})).is_err(), "limits are model space's");
     assert!(s.execute("plot", &json!({"layout": "Model", "scale": -1})).is_err());
     // Image output holds one sheet: several `layouts` would report pages:N but write one render.

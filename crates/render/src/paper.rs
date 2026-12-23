@@ -83,10 +83,22 @@ pub const PAPER_SIZES: &[PaperSize] = &[
 /// margins). ANSI A–F, ARCH C–E1 (full bleed also A and B), ISO A0–A5 and B0–B5.
 pub fn dwg_to_pdf_papers() -> Vec<cadcraft_doc::DevicePaper> {
     // (series, size, short side, long side, landscape listed first).
-    const ANSI: [(&str, f64, f64, bool); 6] =
-        [("A", 8.5, 11.0, true), ("B", 11.0, 17.0, false), ("C", 17.0, 22.0, false), ("D", 22.0, 34.0, false), ("E", 34.0, 44.0, false), ("F", 28.0, 40.0, false)];
-    const ARCH: [(&str, f64, f64, bool); 6] =
-        [("A", 9.0, 12.0, true), ("B", 12.0, 18.0, true), ("C", 18.0, 24.0, true), ("D", 24.0, 36.0, false), ("E", 36.0, 48.0, false), ("E1", 30.0, 42.0, false)];
+    const ANSI: [(&str, f64, f64, bool); 6] = [
+        ("A", 8.5, 11.0, true),
+        ("B", 11.0, 17.0, false),
+        ("C", 17.0, 22.0, false),
+        ("D", 22.0, 34.0, false),
+        ("E", 34.0, 44.0, false),
+        ("F", 28.0, 40.0, false),
+    ];
+    const ARCH: [(&str, f64, f64, bool); 6] = [
+        ("A", 9.0, 12.0, true),
+        ("B", 12.0, 18.0, true),
+        ("C", 18.0, 24.0, true),
+        ("D", 24.0, 36.0, false),
+        ("E", 36.0, 48.0, false),
+        ("E1", 30.0, 42.0, false),
+    ];
     const ISO: [(&str, f64, f64); 12] = [
         ("A0", 841.0, 1189.0),
         ("A1", 594.0, 841.0),

@@ -133,7 +133,16 @@ impl State {
     fn question(&self) -> String {
         format!(
             "{}|{}|{}|{}|{}|{:?}|{}{}{}{}",
-            self.find, self.place, self.match_case, self.whole_word, self.wildcards, self.picked, self.attributes, self.dimensions, self.texts, self.tables
+            self.find,
+            self.place,
+            self.match_case,
+            self.whole_word,
+            self.wildcards,
+            self.picked,
+            self.attributes,
+            self.dimensions,
+            self.texts,
+            self.tables
         )
     }
     /// The object types the Text Types boxes keep.
@@ -429,7 +438,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             d.text(18.0, 148.0, "Replace wi&th:", true);
             history_box(d, [18.0, 164.0, 533.0, 190.0], &mut st.replace, "Replace wi&th:", &st.replace_history.clone());
             d.text(581.0, 72.0, "Find w&here:", true);
-            let places = [crate::tl!("Entire drawing").to_string(), crate::tl!("Current space/layout").to_string(), crate::tl!("Selected objects").to_string()];
+            let places = [
+                crate::tl!("Entire drawing").to_string(),
+                crate::tl!("Current space/layout").to_string(),
+                crate::tl!("Selected objects").to_string(),
+            ];
             if let Some(i) = d.combo([581.0, 88.0, 792.0, 114.0], "Find w&here:", &places[st.place.min(2)].clone(), &places, true, None) {
                 st.place = i;
                 if i == 2 {
@@ -450,10 +463,16 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 if d.icon_button([867.0, 250.0, 900.0, 282.0], crate::tl!("Zoom to highlighted result"), crate::icons::Icon::ZoomWindow, has) {
                     act = Some("zoom");
                 }
-                if d.icon_button([867.0, 342.0, 900.0, 374.0], crate::tl!("Create selection set (all)"), crate::icons::Icon::SelectAll, !st.rows.is_empty()) {
+                if d.icon_button(
+                    [867.0, 342.0, 900.0, 374.0],
+                    crate::tl!("Create selection set (all)"),
+                    crate::icons::Icon::SelectAll,
+                    !st.rows.is_empty(),
+                ) {
                     act = Some("select_all");
                 }
-                if d.icon_button([867.0, 397.0, 900.0, 429.0], crate::tl!("Create selection set (highlighted)"), crate::icons::Icon::QuickSelect, has) {
+                if d.icon_button([867.0, 397.0, 900.0, 429.0], crate::tl!("Create selection set (highlighted)"), crate::icons::Icon::QuickSelect, has)
+                {
                     act = Some("select_one");
                 }
             }

@@ -244,21 +244,26 @@ pub fn custom_window(app: &mut CadApp, ctx: &egui::Context) {
     let Some(Typing(h, mut text)) = ctx.data(|d| d.get_temp::<Typing>(typing_id())) else { return };
     let mut open = true;
     let mut done = None;
-    egui::Window::new(crate::tl!("Custom Viewport Scale")).collapsible(false).resizable(false).open(&mut open).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-        let prompt = crate::tl!("Paper units per model unit (a number, or a ratio such as 1:45):");
-        ui.label(prompt);
-        let r = ui.text_edit_singleline(&mut text).accessible_name(prompt);
-        r.request_focus();
-        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.horizontal(|ui| {
-            if ui.button(crate::tl!("OK")).clicked() || enter {
-                done = Some(true);
-            }
-            if ui.button(crate::tl!("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                done = Some(false);
-            }
+    egui::Window::new(crate::tl!("Custom Viewport Scale"))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            let prompt = crate::tl!("Paper units per model unit (a number, or a ratio such as 1:45):");
+            ui.label(prompt);
+            let r = ui.text_edit_singleline(&mut text).accessible_name(prompt);
+            r.request_focus();
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.horizontal(|ui| {
+                if ui.button(crate::tl!("OK")).clicked() || enter {
+                    done = Some(true);
+                }
+                if ui.button(crate::tl!("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    done = Some(false);
+                }
+            });
         });
-    });
     match (open, done) {
         (true, None) => {
             ctx.data_mut(|d| d.insert_temp(typing_id(), Typing(h, text)));

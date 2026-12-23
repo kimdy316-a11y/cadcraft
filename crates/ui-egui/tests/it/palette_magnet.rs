@@ -10,7 +10,10 @@ use serde_json::json;
 fn harness(render: bool) -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::new(), Services::default());
     app.ui.start_tab = false;
-    let b = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(egui::vec2(1400.0, 900.0)).with_accessibility_check(false);
+    let b = Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(egui::vec2(1400.0, 900.0))
+        .with_accessibility_check(false);
     let b = if render { b.wgpu() } else { b };
     let mut h = b.build_ui_state(
         |ui, app: &mut CadApp| {

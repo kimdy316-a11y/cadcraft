@@ -70,7 +70,7 @@ pub struct Panel {
     pub items: &'static [Item],
 }
 
-use Item::{Icons, LayerStack, Large, PropsStack, Rows, Small, Splits};
+use Item::{Icons, Large, LayerStack, PropsStack, Rows, Small, Splits};
 
 pub const PANELS: &[Panel] = &[
     Panel {
@@ -82,7 +82,11 @@ pub const PANELS: &[Panel] = &[
             Large((Icon::Arc, "arc", "Arc")),
             Splits(&[
                 &[(Icon::Rectangle, "rectang", "Rectangle"), (Icon::Polygon, "polygon", "Polygon")],
-                &[(Icon::EllipseCenter, "ellipse.center", "Center"), (Icon::Ellipse, "ellipse.axis", "Axis, End"), (Icon::EllipseArc, "ellipse.arc", "Elliptical Arc")],
+                &[
+                    (Icon::EllipseCenter, "ellipse.center", "Center"),
+                    (Icon::Ellipse, "ellipse.axis", "Axis, End"),
+                    (Icon::EllipseArc, "ellipse.arc", "Elliptical Arc"),
+                ],
                 &[(Icon::Hatch, "hatch", "Hatch")],
             ]),
         ],
@@ -104,30 +108,35 @@ pub const PANELS: &[Panel] = &[
             Small(&[(Icon::DimLinear, "dimlinear", "Linear"), (Icon::MLeader, "mleader", "Leader"), (Icon::Table, "table", "Table")]),
         ],
     },
-    Panel {
-        name: "Layers",
-        items: &[
-            Large((Icon::LayerProps, "layer", "Layer Properties")),
-            LayerStack,
-        ],
-    },
+    Panel { name: "Layers", items: &[Large((Icon::LayerProps, "layer", "Layer Properties")), LayerStack] },
     Panel {
         name: "Block",
         items: &[
             Large((Icon::Insert, "insert", "Insert")),
-            Small(&[(Icon::BlockCreate, "block", "Create"), (Icon::BlockEdit, "bedit", "Edit"), (Icon::EditAttributes, "eattedit", "Edit Attributes")]),
+            Small(&[
+                (Icon::BlockCreate, "block", "Create"),
+                (Icon::BlockEdit, "bedit", "Edit"),
+                (Icon::EditAttributes, "eattedit", "Edit Attributes"),
+            ]),
         ],
     },
     Panel { name: "Properties", items: &[Large((Icon::MatchProp, "matchprop", "Match Properties")), PropsStack] },
     Panel {
         name: "Groups",
-        items: &[Large((Icon::Group, "group", "Group")), Icons(&[(Icon::Ungroup, "ungroup", "Ungroup"), (Icon::GroupEdit, "groupedit", "Group Edit")])],
+        items: &[
+            Large((Icon::Group, "group", "Group")),
+            Icons(&[(Icon::Ungroup, "ungroup", "Ungroup"), (Icon::GroupEdit, "groupedit", "Group Edit")]),
+        ],
     },
     Panel {
         name: "Utilities",
         items: &[
             Large((Icon::Measure, "measuregeom", "Measure")),
-            Icons(&[(Icon::QuickSelect, "qselect", "Quick Select"), (Icon::SelectAll, "selectall", "Select All"), (Icon::Calculator, "quickcalc", "QuickCalc")]),
+            Icons(&[
+                (Icon::QuickSelect, "qselect", "Quick Select"),
+                (Icon::SelectAll, "selectall", "Select All"),
+                (Icon::Calculator, "quickcalc", "QuickCalc"),
+            ]),
         ],
     },
     Panel {
@@ -547,7 +556,13 @@ pub(crate) fn labelled_button(ui: &mut egui::Ui, rect: Rect, cmd: Cmd) -> bool {
     let (_, hit) = button(ui, rect, cmd);
     let icon = Rect::from_center_size(pos2(rect.left() + 3.0 + SMALL_ICON / 2.0, rect.center().y), vec2(SMALL_ICON, SMALL_ICON));
     icons::paint(ui.painter(), icon, cmd.0, false);
-    ui.painter().text(pos2(icon.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(SMALL_FONT), t.text);
+    ui.painter().text(
+        pos2(icon.right() + 5.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        crate::i18n::t(cmd.2),
+        FontId::proportional(SMALL_FONT),
+        t.text,
+    );
     hit
 }
 
@@ -564,7 +579,13 @@ fn column(ui: &mut egui::Ui, cmds: &[Cmd], col: Rect, labels: bool) -> Option<&'
         icons::paint(ui.painter(), icon, cmd.0, !enabled);
         if labels {
             let color = if enabled { t.text } else { t.text_dim.gamma_multiply(0.6) };
-            ui.painter().text(pos2(icon.right() + 5.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(cmd.2), FontId::proportional(SMALL_FONT), color);
+            ui.painter().text(
+                pos2(icon.right() + 5.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                crate::i18n::t(cmd.2),
+                FontId::proportional(SMALL_FONT),
+                color,
+            );
         }
         if hit {
             clicked = Some(cmd.1);
@@ -605,7 +626,11 @@ fn split_column(ui: &mut egui::Ui, rows: &[&'static [Cmd]], col: Rect) -> Option
             ui.painter().rect_filled(arrow, 3.0, t.control_hover.gamma_multiply(0.6));
         }
         let c = arrow.center();
-        ui.painter().add(egui::Shape::convex_polygon(vec![pos2(c.x - 3.5, c.y - 1.5), pos2(c.x + 3.5, c.y - 1.5), pos2(c.x, c.y + 2.5)], t.text_dim, Stroke::NONE));
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![pos2(c.x - 3.5, c.y - 1.5), pos2(c.x + 3.5, c.y - 1.5), pos2(c.x, c.y + 2.5)],
+            t.text_dim,
+            Stroke::NONE,
+        ));
         let name = format!("{} {}", crate::i18n::t(cmd.2), crate::i18n::t("options"));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
         egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
@@ -726,19 +751,49 @@ fn editor_bar(app: &mut CadApp, ui: &mut egui::Ui) {
     big(ui, &mut x, Icon::BlockEdit, "Edit Block", "Edit another block (BEDIT)", true, false, Act::Start("bedit"), &mut act);
     big(ui, &mut x, Icon::Save, "Save Block", "Save the block (BSAVE)", unsaved, false, Act::Run("bsave"), &mut act);
     big(ui, &mut x, Icon::SaveAs, "Save Block As", "Save the block under another name (BSAVEAS)", !current, false, Act::Start("bsaveas"), &mut act);
-    big(ui, &mut x, Icon::Preview, "Test Block", "Try the block's grips in a Test Block window (BTESTBLOCK)", !current, false, Act::Run("btestblock"), &mut act);
+    big(
+        ui,
+        &mut x,
+        Icon::Preview,
+        "Test Block",
+        "Try the block's grips in a Test Block window (BTESTBLOCK)",
+        !current,
+        false,
+        Act::Run("btestblock"),
+        &mut act,
+    );
     frame(ui, "Open/Save", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
     // Manage.
     let start = x;
     x += PAD;
-    big(ui, &mut x, Icon::Blocks, "Authoring Palettes", "Show or hide the Block Authoring Palettes", true, app.ui.show_authoring, Act::ToggleAuthoring, &mut act);
+    big(
+        ui,
+        &mut x,
+        Icon::Blocks,
+        "Authoring Palettes",
+        "Show or hide the Block Authoring Palettes",
+        true,
+        app.ui.show_authoring,
+        Act::ToggleAuthoring,
+        &mut act,
+    );
     frame(ui, "Manage", Rect::from_min_max(pos2(start, full.top()), pos2(x, full.top() + HEIGHT)));
     // Action Parameters.
     let start = x;
     x += PAD;
     use crate::authoring::Does;
     big(ui, &mut x, Icon::Point, "Point", "Add a point parameter (BPARAMETER)", !current, false, Act::Tool(Does::Parameter("pOint")), &mut act);
-    big(ui, &mut x, Icon::DimLinear, "Linear", "Add a linear parameter (BPARAMETER)", !current, false, Act::Tool(Does::Parameter("Linear")), &mut act);
+    big(
+        ui,
+        &mut x,
+        Icon::DimLinear,
+        "Linear",
+        "Add a linear parameter (BPARAMETER)",
+        !current,
+        false,
+        Act::Tool(Does::Parameter("Linear")),
+        &mut act,
+    );
     big(ui, &mut x, Icon::Move, "Move", "Add a move action (BACTION)", !current, false, Act::Tool(Does::Action("Move")), &mut act);
     big(ui, &mut x, Icon::Stretch, "Stretch", "Add a stretch action (BACTION)", !current, false, Act::Tool(Does::Action("sTretch")), &mut act);
     big(ui, &mut x, Icon::AttDef, "Attribute Definition", "Define an attribute (ATTDEF)", !current, false, Act::Start("attdef"), &mut act);
@@ -817,7 +872,15 @@ mod tests {
     fn every_button_starts_a_known_command() {
         let mut missing = Vec::new();
         let mut greyed_but_known = Vec::new();
-        let tabs = [PANELS, crate::ribbon_tabs::INSERT, crate::ribbon_tabs::ANNOTATE, crate::ribbon_tabs::VIEW, crate::ribbon_tabs::MANAGE, crate::ribbon_tabs::OUTPUT, crate::ribbon_tabs::LAYOUT];
+        let tabs = [
+            PANELS,
+            crate::ribbon_tabs::INSERT,
+            crate::ribbon_tabs::ANNOTATE,
+            crate::ribbon_tabs::VIEW,
+            crate::ribbon_tabs::MANAGE,
+            crate::ribbon_tabs::OUTPUT,
+            crate::ribbon_tabs::LAYOUT,
+        ];
         for p in tabs.iter().flat_map(|t| t.iter()) {
             for item in p.items {
                 let cmds: Vec<Cmd> = match item {

@@ -9,7 +9,10 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
 fn harness(app: CadApp, render: bool) -> Harness<'static, CadApp> {
-    let b = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1600.0, 1000.0)).with_accessibility_check(false);
+    let b = Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(false);
     let b = if render { b.wgpu() } else { b };
     let mut h = b.build_ui_state(
         |ui, app: &mut CadApp| {
@@ -64,7 +67,13 @@ fn plot_dialog_picks_arch_full_bleed_and_a_window() {
         if r.max.y < 980.0 && r.min.y > 540.0 {
             break;
         }
-        h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -120.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: egui::Modifiers::NONE });
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
         h.run_steps(1);
     }
     h.run_steps(2);

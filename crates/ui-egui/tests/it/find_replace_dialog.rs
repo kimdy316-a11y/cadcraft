@@ -17,11 +17,8 @@ fn harness() -> Harness<'static, CadApp> {
     app.run("text", json!({ "at": [0, 5], "height": 1, "text": "SDD 2" })).unwrap();
     app.run("text", json!({ "at": [0, 10], "height": 1, "text": "OTHER" })).unwrap();
     app.ui.dialog = Some("find".into());
-    let mut h = Harness::builder()
-        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
-        .with_size(vec2(1500.0, 950.0))
-        .wgpu()
-        .build_ui_state(
+    let mut h =
+        Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1500.0, 950.0)).wgpu().build_ui_state(
             |ui, app: &mut CadApp| {
                 app.logic(ui.ctx());
                 app.ui(ui);

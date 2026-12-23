@@ -378,9 +378,8 @@ pub(super) fn explode(s: &mut Session, hs: &[Handle]) -> Result<Vec<Handle>> {
     }
     // A reference to a block defined as not explodable stays whole, as in AutoCAD.
     let d = s.doc()?;
-    let fixed = |h: &Handle| {
-        d.entity(*h).is_some_and(|e| matches!(&e.kind, EntityKind::Insert(i) if d.block(&i.block).is_some_and(|b| !b.explodable)))
-    };
+    let fixed =
+        |h: &Handle| d.entity(*h).is_some_and(|e| matches!(&e.kind, EntityKind::Insert(i) if d.block(&i.block).is_some_and(|b| !b.explodable)));
     let (kept, hs): (Vec<Handle>, Vec<Handle>) = hs.iter().copied().partition(fixed);
     if !kept.is_empty() {
         s.echo(format!("{} could not be exploded: the block is defined as not explodable.", kept.len()));

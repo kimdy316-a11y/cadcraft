@@ -139,7 +139,13 @@ fn ctrl_h_toggles_group_selection() {
     app.run("group", json!({ "name": "PAIR", "handles": [handle(&a), handle(&b)] })).unwrap();
     let mut h = harness(app, false);
     let press = |h: &mut Harness<'static, CadApp>| {
-        h.input_mut().events.push(egui::Event::Key { key: egui::Key::H, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::H,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        });
         h.run_steps(2);
     };
     assert_eq!(h.state().session.settings.pickstyle & 1, 1, "on by default");
@@ -154,7 +160,6 @@ fn ctrl_h_toggles_group_selection() {
     h.state_mut().session.idle_click(cadcraft_engine::geom::Vec2::new(5.0, 50.0), false).unwrap();
     assert_eq!(h.state().session.selection().len(), 2, "the whole group");
 }
-
 
 /// A drawing started from scratch lists the common architectural linetypes (fine and coarse
 /// dashes, hidden, centre, grid lines) in the Home bar's linetype list, by name.
@@ -179,7 +184,6 @@ fn a_new_drawing_lists_the_architectural_linetypes() {
     h.run_steps(3);
     assert_eq!(h.state().session.doc().unwrap().header.str("CELTYPE", "ByLayer"), "Dash 1_16");
 }
-
 
 /// The Draw panel's rectangle and ellipse buttons are split: the arrow lists Polygon beside
 /// Rectangle, and the ellipse ways (centre, axis end, arc); the one picked runs and stays on

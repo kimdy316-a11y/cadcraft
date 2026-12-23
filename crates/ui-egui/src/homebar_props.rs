@@ -84,7 +84,13 @@ pub fn read(app: &CadApp) -> BarData {
     // Lengths in inches: a metric drawing's linetypes are in millimetres.
     let k = if h.i64("MEASUREMENT", 0) == 1 { 1.0 / 25.4 } else { 1.0 };
     let patterns = d.linetypes.iter().map(|l| (l.name.to_lowercase(), l.pattern.iter().map(|e| e.length * k).collect())).collect();
-    let mut data = BarData { layers, linetypes: d.linetypes.iter().map(|l| l.name.clone()).collect(), patterns, selected: !objects.is_empty(), ..BarData::default() };
+    let mut data = BarData {
+        layers,
+        linetypes: d.linetypes.iter().map(|l| l.name.clone()).collect(),
+        patterns,
+        selected: !objects.is_empty(),
+        ..BarData::default()
+    };
     if objects.is_empty() {
         data.layer = Some(h.str("CLAYER", "0"));
         data.color = Some(Color::from_aci(h.i64("CECOLOR", 256) as i16));
@@ -202,7 +208,13 @@ fn linetype_sample(p: &Painter, r: Rect, resolved: &str, label: &str, pattern: O
     } else {
         // Dots for a dotted linetype, dashes and dots for a centre line, dashes otherwise.
         let lower = resolved.to_ascii_lowercase();
-        let (dash, gap) = if lower.contains("dot") { (1.5, 3.0) } else if lower.contains("center") || lower.contains("dashdot") { (8.0, 3.0) } else { (5.0, 3.0) };
+        let (dash, gap) = if lower.contains("dot") {
+            (1.5, 3.0)
+        } else if lower.contains("center") || lower.contains("dashdot") {
+            (8.0, 3.0)
+        } else {
+            (5.0, 3.0)
+        };
         let mut x = x0;
         while x < x1 {
             p.line_segment([pos2(x, y), pos2((x + dash).min(x1), y)], Stroke::new(1.0, t.text));
@@ -234,7 +246,11 @@ pub fn layer_stack(ui: &mut egui::Ui, data: &BarData, col: Rect, out: &mut Vec<C
         |p, f| {
             let Some((name, on, frozen, locked, color)) = &info else { return };
             let mut x = f.left();
-            for icon in [if *on { Icon::Bulb } else { Icon::BulbOff }, if *frozen { Icon::Snowflake } else { Icon::Sun }, if *locked { Icon::Lock } else { Icon::Unlock }] {
+            for icon in [
+                if *on { Icon::Bulb } else { Icon::BulbOff },
+                if *frozen { Icon::Snowflake } else { Icon::Sun },
+                if *locked { Icon::Lock } else { Icon::Unlock },
+            ] {
                 icons::paint(p, Rect::from_min_size(pos2(x, f.center().y - 8.0), vec2(16.0, 16.0)), icon, false);
                 x += 18.0;
             }
@@ -277,10 +293,18 @@ pub fn layer_stack(ui: &mut egui::Ui, data: &BarData, col: Rect, out: &mut Vec<C
     type Row = (&'static [crate::homebar::Cmd], crate::homebar::Cmd);
     const ROWS: [Row; 2] = [
         (
-            &[(Icon::LayerOff, "layoff", "Layer Off"), (Icon::LayerIso, "layiso", "Isolate"), (Icon::LayerFreeze, "layfrz", "Freeze"), (Icon::LayerLock, "laylck", "Lock")],
+            &[
+                (Icon::LayerOff, "layoff", "Layer Off"),
+                (Icon::LayerIso, "layiso", "Isolate"),
+                (Icon::LayerFreeze, "layfrz", "Freeze"),
+                (Icon::LayerLock, "laylck", "Lock"),
+            ],
             (Icon::MakeCurrent, "laymcur", "Make Current"),
         ),
-        (&[(Icon::Bulb, "layon", "Turn All Layers On"), (Icon::Unlock, "layulk", "Unlock"), (Icon::LayerPrev, "layerp", "Previous")], (Icon::LayerMatch, "laymch", "Match Layer")),
+        (
+            &[(Icon::Bulb, "layon", "Turn All Layers On"), (Icon::Unlock, "layulk", "Unlock"), (Icon::LayerPrev, "layerp", "Previous")],
+            (Icon::LayerMatch, "laymch", "Match Layer"),
+        ),
     ];
     let gap = ((col.bottom() - r.bottom() - 2.0 * ROW_H) / 3.0).max(0.0);
     for (i, (buttons, labelled)) in ROWS.iter().enumerate() {
@@ -331,13 +355,19 @@ fn color_combo(ui: &mut egui::Ui, data: &BarData, r: Rect, out: &mut Vec<Change>
             p.text(pos2(f.left() + 24.0, f.center().y), Align2::LEFT_CENTER, &shown, FontId::proportional(12.5), t.text);
         },
         |ui| {
-            let choices = [(Color::ByLayer, json!("ByLayer")), (Color::ByBlock, json!("ByBlock"))].into_iter().chain((1..=7u8).map(|i| (Color::Index(i), json!(i))));
+            let choices = [(Color::ByLayer, json!("ByLayer")), (Color::ByBlock, json!("ByBlock"))]
+                .into_iter()
+                .chain((1..=7u8).map(|i| (Color::Index(i), json!(i))));
             for (c, v) in choices {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(180.0), 22.0), Sense::click());
                 if resp.hovered() {
                     ui.painter().rect_filled(rect, 2.0, t.control_hover);
                 }
-                crate::palettes::swatch(ui.painter(), Rect::from_min_size(pos2(rect.left() + 6.0, rect.center().y - 6.0), vec2(14.0, 12.0)), swatch_of(c));
+                crate::palettes::swatch(
+                    ui.painter(),
+                    Rect::from_min_size(pos2(rect.left() + 6.0, rect.center().y - 6.0), vec2(14.0, 12.0)),
+                    swatch_of(c),
+                );
                 ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, color_label(c), FontId::proportional(12.5), t.text);
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, color_label(c)));
                 if resp.clicked() {
@@ -410,7 +440,8 @@ fn linetype_combo(ui: &mut egui::Ui, data: &BarData, r: Rect, out: &mut Vec<Chan
         },
         |ui| {
             // ByLayer and ByBlock, then the loaded linetypes by name.
-            let mut loaded: Vec<String> = data.linetypes.iter().filter(|l| !l.eq_ignore_ascii_case("ByLayer") && !l.eq_ignore_ascii_case("ByBlock")).cloned().collect();
+            let mut loaded: Vec<String> =
+                data.linetypes.iter().filter(|l| !l.eq_ignore_ascii_case("ByLayer") && !l.eq_ignore_ascii_case("ByBlock")).cloned().collect();
             loaded.sort_by_key(|n| n.to_lowercase());
             let names: Vec<String> = ["ByLayer".to_string(), "ByBlock".to_string()].into_iter().chain(loaded).collect();
             for n in names {
@@ -419,7 +450,13 @@ fn linetype_combo(ui: &mut egui::Ui, data: &BarData, r: Rect, out: &mut Vec<Chan
                     ui.painter().rect_filled(rect, 2.0, t.control_hover);
                 }
                 let label = crate::i18n::t(&n).to_string();
-                linetype_sample(ui.painter(), rect.shrink2(vec2(4.0, 0.0)), &resolve(&n), &label, data.patterns.get(&resolve(&n).to_lowercase()).map(Vec::as_slice));
+                linetype_sample(
+                    ui.painter(),
+                    rect.shrink2(vec2(4.0, 0.0)),
+                    &resolve(&n),
+                    &label,
+                    data.patterns.get(&resolve(&n).to_lowercase()).map(Vec::as_slice),
+                );
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
                 if resp.clicked() {
                     out.push(Change::Linetype(n.clone()));

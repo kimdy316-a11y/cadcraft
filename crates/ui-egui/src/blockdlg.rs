@@ -204,12 +204,8 @@ fn block_names(app: &CadApp) -> Vec<String> {
     app.session
         .doc()
         .map(|d| {
-            let mut v: Vec<String> = d
-                .blocks
-                .values()
-                .filter(|b| !b.anonymous && !b.name.starts_with('*') && b.xref_path.is_none())
-                .map(|b| b.name.clone())
-                .collect();
+            let mut v: Vec<String> =
+                d.blocks.values().filter(|b| !b.anonymous && !b.name.starts_with('*') && b.xref_path.is_none()).map(|b| b.name.clone()).collect();
             v.sort_by_key(|n| n.to_ascii_lowercase());
             v
         })

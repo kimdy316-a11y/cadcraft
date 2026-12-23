@@ -281,7 +281,13 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         // Title.
         let title = Rect::from_min_size(list.min, vec2(list.width(), 28.0));
         ui.painter().rect_filled(title, 0.0, t.chrome_dark);
-        ui.painter().text(title.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, crate::tl!("Block Authoring Palettes"), FontId::proportional(12.5), t.text);
+        ui.painter().text(
+            title.left_center() + vec2(10.0, 0.0),
+            Align2::LEFT_CENTER,
+            crate::tl!("Block Authoring Palettes"),
+            FontId::proportional(12.5),
+            t.text,
+        );
         // Tabs down the right edge, their names turned to read upwards.
         let tab_h = (tabs.height() / 4.0).min(170.0);
         for (i, tab) in Tab::ALL.iter().enumerate() {
@@ -317,7 +323,13 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
                     let ir = Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(26.0, 26.0));
                     icons::paint(ui.painter(), ir, *icon, !enabled);
                     let color = if enabled { t.text } else { t.text_dim.gamma_multiply(0.7) };
-                    ui.painter().text(pos2(r.left() + 52.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(label), FontId::proportional(13.5), color);
+                    ui.painter().text(
+                        pos2(r.left() + 52.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        crate::i18n::t(label),
+                        FontId::proportional(13.5),
+                        color,
+                    );
                     let resp = resp.on_hover_text(if current {
                         crate::tl!("Parameters and actions go on a block; the editor is open on the drawing itself.")
                     } else if *does == Later {

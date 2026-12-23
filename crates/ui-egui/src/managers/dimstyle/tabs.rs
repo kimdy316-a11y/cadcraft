@@ -70,7 +70,10 @@ impl Ed<'_> {
                 }
                 let v = cur.as_f64().unwrap_or(0.0);
                 let shown = if p.kind == DimPropKind::Distance { self.distance(v) } else { format!("{v}") };
-                expr_field(ui, id, &shown, Some(label)).and_then(|t| cadcraft_engine::units::parse_distance(&t)).filter(|f| f.is_finite()).map(|f| json!(f))
+                expr_field(ui, id, &shown, Some(label))
+                    .and_then(|t| cadcraft_engine::units::parse_distance(&t))
+                    .filter(|f| f.is_finite())
+                    .map(|f| json!(f))
             }
             DimPropKind::Bool => {
                 let mut b = cur.as_bool().unwrap_or(false);
@@ -247,7 +250,11 @@ fn color_combo(ui: &mut egui::Ui, id: egui::Id, cur: &Value) -> Option<Value> {
             }
         };
         job.append("■ ", 0.0, egui::TextFormat { color: swatch, font_id: crate::theme::body(), ..Default::default() });
-        job.append(crate::i18n::t(&c.name()), 0.0, egui::TextFormat { color: Tokens::get().text, font_id: crate::theme::body(), ..Default::default() });
+        job.append(
+            crate::i18n::t(&c.name()),
+            0.0,
+            egui::TextFormat { color: Tokens::get().text, font_id: crate::theme::body(), ..Default::default() },
+        );
         job
     };
     let mut out = None;
@@ -348,7 +355,13 @@ fn symbols_left(ui: &mut egui::Ui, ed: &mut Ed<'_>) {
         // DIMCEN: 0 none, positive a mark of that size, negative lines too.
         let c = ed.num("centerMark");
         let size = c.abs();
-        let kind = if c == 0.0 { 0 } else if c > 0.0 { 1 } else { 2 };
+        let kind = if c == 0.0 {
+            0
+        } else if c > 0.0 {
+            1
+        } else {
+            2
+        };
         let size_or = if size > 0.0 { size } else { 0.09 };
         let mut pick = kind;
         ui.horizontal(|ui| {
@@ -361,7 +374,10 @@ fn symbols_left(ui: &mut egui::Ui, ed: &mut Ed<'_>) {
         let typed = ui
             .horizontal(|ui| {
                 let l = ui.add_enabled(kind != 0, egui::Label::new(crate::tl!("Size:")));
-                ui.add_enabled_ui(kind != 0, |ui| expr_field(ui, egui::Id::unique(("dimstyle_center", ed.editing)), &ed.distance(size_or), Some(l.id))).inner
+                ui.add_enabled_ui(kind != 0, |ui| {
+                    expr_field(ui, egui::Id::unique(("dimstyle_center", ed.editing)), &ed.distance(size_or), Some(l.id))
+                })
+                .inner
             })
             .inner
             .and_then(|t| cadcraft_engine::units::parse_distance(&t))
@@ -426,7 +442,9 @@ fn text_right(ui: &mut egui::Ui, ed: &mut Ed<'_>) {
 
 fn fit_left(ui: &mut egui::Ui, ed: &mut Ed<'_>) {
     section(ui, "Fit options", |ui| {
-        ui.label(crate::tl!("If there isn't enough room to place both text and arrows inside extension lines, the first thing to move outside extension lines is:"));
+        ui.label(crate::tl!(
+            "If there isn't enough room to place both text and arrows inside extension lines, the first thing to move outside extension lines is:"
+        ));
         ed.radios(
             ui,
             "fit",
@@ -441,7 +459,11 @@ fn fit_left(ui: &mut egui::Ui, ed: &mut Ed<'_>) {
         ed.radios(
             ui,
             "textMove",
-            &[(json!(0), "Beside the dimension line"), (json!(1), "Over dimension line, with leader"), (json!(2), "Over dimension line, without leader")],
+            &[
+                (json!(0), "Beside the dimension line"),
+                (json!(1), "Over dimension line, with leader"),
+                (json!(2), "Over dimension line, without leader"),
+            ],
             true,
         );
     });

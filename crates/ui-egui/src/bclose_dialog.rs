@@ -14,13 +14,20 @@ fn waiting(app: &CadApp) -> Option<String> {
         return None;
     }
     let prompt = app.session.current_prompt()?;
-    prompt.message.starts_with("Save changes to block").then(|| app.session.state().ok().and_then(|st| st.block_editor().map(str::to_string)).unwrap_or_default())
+    prompt
+        .message
+        .starts_with("Save changes to block")
+        .then(|| app.session.state().ok().and_then(|st| st.block_editor().map(str::to_string)).unwrap_or_default())
 }
 
 /// The warning sign: a yellow triangle with an exclamation mark, drawn (no glyph needed).
 fn warning_sign(p: &egui::Painter, r: Rect) {
     let (top, left, right) = (pos2(r.center().x, r.top()), pos2(r.left(), r.bottom()), pos2(r.right(), r.bottom()));
-    p.add(egui::Shape::convex_polygon(vec![top, right, left], egui::Color32::from_rgb(0xf5, 0xc5, 0x18), Stroke::new(1.0, egui::Color32::from_rgb(0xb0, 0x8a, 0x00))));
+    p.add(egui::Shape::convex_polygon(
+        vec![top, right, left],
+        egui::Color32::from_rgb(0xf5, 0xc5, 0x18),
+        Stroke::new(1.0, egui::Color32::from_rgb(0xb0, 0x8a, 0x00)),
+    ));
     let x = r.center().x;
     let ink = egui::Color32::from_rgb(0x20, 0x20, 0x20);
     p.line_segment([pos2(x, r.top() + r.height() * 0.32), pos2(x, r.top() + r.height() * 0.68)], Stroke::new(2.5, ink));

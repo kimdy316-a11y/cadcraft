@@ -116,7 +116,12 @@ fn run_point(s: &mut Session, p: &Value) -> Result<Value> {
         Some(c) if c.strip_prefix("corner").and_then(|n| n.parse::<u8>().ok()).is_some() => {
             ElementPoint::Corner(c.strip_prefix("corner").and_then(|n| n.parse::<u8>().ok()).unwrap_or(0))
         }
-        _ => return Err(bad("blocks.element.point", "`point` is \"base\", \"end\", \"at\", \"label\" or \"corner0\", \"corner1\"… (a stretch frame's)")),
+        _ => {
+            return Err(bad(
+                "blocks.element.point",
+                "`point` is \"base\", \"end\", \"at\", \"label\" or \"corner0\", \"corner1\"… (a stretch frame's)",
+            ));
+        }
     };
     let to = point_param(p, "to").ok_or_else(|| bad("blocks.element.point", "`to`: [x, y]"))?;
     if let ElementPoint::Corner(n) = which {

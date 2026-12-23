@@ -23,7 +23,9 @@ fn selected(app: &CadApp) -> Option<(Vec<String>, Hatch, cadcraft_doc::Entity)> 
     let sel = app.session.selection();
     let first = d.entity(*sel.first()?)?;
     let EntityKind::Hatch(h) = &first.kind else { return None };
-    sel.iter().all(|s| matches!(d.entity(*s).map(|e| &e.kind), Some(EntityKind::Hatch(_)))).then(|| (sel.iter().map(|s| s.hex()).collect(), h.clone(), (**first).clone()))
+    sel.iter()
+        .all(|s| matches!(d.entity(*s).map(|e| &e.kind), Some(EntityKind::Hatch(_))))
+        .then(|| (sel.iter().map(|s| s.hex()).collect(), h.clone(), (**first).clone()))
 }
 
 /// Whether the tab takes the ribbon's place now.

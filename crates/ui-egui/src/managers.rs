@@ -6,7 +6,6 @@
 //! the command. The dialogs read the drawing and change it only through the same commands
 //! (`app.run`), so every change is undoable and scriptable.
 
-
 use egui::{RichText, Sense, Stroke, vec2};
 use serde_json::{Value, json};
 
@@ -1151,7 +1150,6 @@ fn turn(page: &mut cadcraft_doc::PageSetup, landscape: bool) {
 
 // ---------- Plot ----------
 
-
 /// Set while PLOTWINDOW picks the Plot dialog's window ("Window <").
 const PICKING_WINDOW: &str = "plot_picking_window";
 /// Set by Print... in a preview opened from the Plot dialog: plot as soon as the dialog is back.
@@ -1270,7 +1268,10 @@ impl PlotState {
         let mut st = PlotState::new(0, target, page, window);
         st.copies = v.get("copies").and_then(Value::as_u64).and_then(|c| u32::try_from(c).ok()).unwrap_or(1).clamp(1, 999);
         st.center = v.get("center").and_then(Value::as_bool).unwrap_or(true);
-        st.offset_mm = serde_json::from_value(v.get("offsetMm").cloned().unwrap_or_default()).ok().filter(|o: &[f64; 2]| o.iter().all(|x| x.is_finite())).unwrap_or([0.0, 0.0]);
+        st.offset_mm = serde_json::from_value(v.get("offsetMm").cloned().unwrap_or_default())
+            .ok()
+            .filter(|o: &[f64; 2]| o.iter().all(|x| x.is_finite()))
+            .unwrap_or([0.0, 0.0]);
         st.plot_styles = v.get("plotStyles").and_then(Value::as_bool).unwrap_or(true);
         st.upside_down = v.get("upsideDown").and_then(Value::as_bool).unwrap_or(false);
         st.inches = v.get("inches").and_then(Value::as_bool);
@@ -1470,14 +1471,16 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     layouts.sort_by_key(|l| l.0);
     let layouts: Vec<String> = layouts.into_iter().map(|l| l.1).collect();
     let generation = app.ui.plot_generation;
-    let kept = temp::<PlotState>(ctx, "plot_state").filter(|s| s.generation == generation && s.uid == uid && (s.target == "Model" || layouts.contains(&s.target)));
+    let kept = temp::<PlotState>(ctx, "plot_state")
+        .filter(|s| s.generation == generation && s.uid == uid && (s.target == "Model" || layouts.contains(&s.target)));
     // Print... from a preview belongs to the dialog it was opened from: a dialog opened afresh
     // drops one left over.
     if kept.is_none() {
         set_temp(ctx, PLOT_NOW, false);
     }
     let previous = previous_plot(ctx, app);
-    let mut st = kept.unwrap_or_else(|| PlotState { uid, ..fresh_plot_state(previous.clone(), d, app.session.layout_space().tab_name(), generation) });
+    let mut st =
+        kept.unwrap_or_else(|| PlotState { uid, ..fresh_plot_state(previous.clone(), d, app.session.layout_space().tab_name(), generation) });
     let model = st.target == "Model";
     let choices = PageChoices::new(ctx, d);
     let salt = plot_salt(&st);

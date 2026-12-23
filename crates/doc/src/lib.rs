@@ -8,6 +8,7 @@
 
 mod array;
 mod constraint;
+mod ctb;
 mod entity;
 mod extents;
 mod format;
@@ -15,7 +16,6 @@ mod gdt;
 mod header;
 pub mod library;
 mod names;
-mod ctb;
 mod ole;
 mod plotstyle;
 mod plotter;
@@ -31,6 +31,7 @@ pub use array::*;
 pub use cadcraft_color as color;
 pub use cadcraft_geom as geom;
 pub use constraint::*;
+pub use ctb::{table_from_ctb, table_from_ctb_text};
 pub use entity::*;
 pub use extents::{
     BlockBoundsCache, MAX_BLOCK_DEPTH, STROKE_ADV_MAX, STROKE_ADV_MIN, ViewportBounds, entity_bounds, entity_bounds_cached, extent_bounds,
@@ -44,7 +45,6 @@ pub use ole::{
     bitmap_file as ole_bitmap_file, compound_file as ole_compound_file, dib_fits, dib_of_rgba, emf_bytes as ole_emf_bytes,
     frame_data as ole_frame_data, is_metafile as ole_is_metafile,
 };
-pub use ctb::{table_from_ctb, table_from_ctb_text};
 pub use plotstyle::*;
 pub use plotter::*;
 pub use raster::{OleKey, Raster, Rasters, RastersRef};

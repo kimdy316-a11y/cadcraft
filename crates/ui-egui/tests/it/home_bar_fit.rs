@@ -17,7 +17,10 @@ fn harness(width: f32, korean: bool, render: bool) -> Harness<'static, CadApp> {
     if korean {
         app.ui.interface_language = cadcraft_ui_egui::i18n::Preference::parse("ko").unwrap();
     }
-    let b = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(egui::vec2(width, 800.0)).with_accessibility_check(false);
+    let b = Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(egui::vec2(width, 800.0))
+        .with_accessibility_check(false);
     let b = if render { b.wgpu() } else { b };
     let mut h = b.build_ui_state(
         |ui, app: &mut CadApp| {

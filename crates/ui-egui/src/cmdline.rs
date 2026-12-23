@@ -421,7 +421,11 @@ fn keypad_types_point(app: &CadApp) -> bool {
 pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
     // An open layer list or Properties list has the keyboard too: typing finds a layer or item, as
     // in AutoCAD, instead of going to the command line.
-    if crate::framework::widget_has_keyboard(ctx) || crate::keys::recording(ctx) || crate::palettes::list_wants_letters(ctx) || crate::palettes::grid::list_open(ctx) {
+    if crate::framework::widget_has_keyboard(ctx)
+        || crate::keys::recording(ctx)
+        || crate::palettes::list_wants_letters(ctx)
+        || crate::palettes::grid::list_open(ctx)
+    {
         app.cmd.preedit.clear();
         app.cmd.ime_on = false;
         return;
@@ -509,7 +513,7 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
                 // A held Esc's repeats reach no one: the window's cancel comes once per press.
                 // Asked at the key: an Enter before it in the same pass can open a dialog that reads Esc.
                 // The in-place text editor reads its own Esc (it may ask to keep the text).
-                Key::Escape if crate::mtext_editor::open(app) => {}
+                Key::Escape if crate::mtext_editor::open(app) || crate::line_editor::open(app) => {}
                 Key::Escape => {
                     let reaches = esc_reaches_open(app, ctx);
                     escape_with(app, reaches);

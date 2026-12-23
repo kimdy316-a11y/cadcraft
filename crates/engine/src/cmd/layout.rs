@@ -1319,7 +1319,9 @@ fn plot_window(s: &Session, p: &Value, cmd: &str, space: &Space) -> Result<Optio
             }
             e
         }
-        (Space::Paper(_), Some("limits")) => return Err(bad(cmd, "a layout plots its layout, extents, display or a window: `plotArea` limits is for model space")),
+        (Space::Paper(_), Some("limits")) => {
+            return Err(bad(cmd, "a layout plots its layout, extents, display or a window: `plotArea` limits is for model space"));
+        }
         (_, Some("display")) => {
             let st = s.state()?;
             let v = st.views.iter().find(|(sp, _)| sp == space).map(|(_, v)| *v).unwrap_or_default();

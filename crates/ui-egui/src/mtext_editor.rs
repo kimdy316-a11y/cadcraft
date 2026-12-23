@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use cadcraft_engine::mtext_edit::{CharFmt, Flag, Formatted, ListStyle, MTextColor, ParaAlign, TabKind};
 use egui::text::{CCursor, CCursorRange, LayoutJob};
-use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Shape, Stroke, TextFormat, pos2, vec2};
+use egui::{Align2, Color32, FontId, Rect, Sense, Shape, Stroke, TextFormat, pos2, vec2};
 
 use crate::CadApp;
 use crate::theme::Tokens;
@@ -181,7 +181,19 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         }
         // An existing text opens with the caret at its end.
         let caret = (!fmt.is_empty()).then(|| fmt.len());
-        State { fmt, typing: CharFmt::default(), typing_at: 0, close: false, ruler: false, box_size: None, sel: (0, 0), caret, focused: false, asking: false, target: Some(target.clone()) }
+        State {
+            fmt,
+            typing: CharFmt::default(),
+            typing_at: 0,
+            close: false,
+            ruler: false,
+            box_size: None,
+            sel: (0, 0),
+            caret,
+            focused: false,
+            asking: false,
+            target: Some(target.clone()),
+        }
     });
     let base_h = if mt.height > 0.0 { mt.height } else { 0.2 };
     let px = ((base_h * scale) as f32).clamp(MIN_PX, MAX_PX);
@@ -266,54 +278,20 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     }
 }
 
-/// The Unsaved Changes question after Esc: Yes keeps the text (a leader is placed even without
-/// any), No drops it and ends the command, Cancel goes back to the text. "Always perform my
-/// current choice" makes Esc give that answer from then on.
+/// The Unsaved Changes question after Esc ([`crate::line_editor::unsaved_changes`]): Yes keeps
+/// the text (a leader is placed even without any), No drops it and ends the command, Cancel goes
+/// back to the text.
 fn unsaved_question(app: &mut CadApp, ctx: &egui::Context, st: &mut State) -> Done {
-    let always_id = egui::Id::unique("mtext_unsaved_always");
-    let mut always = ctx.data(|d| d.get_temp::<bool>(always_id)).unwrap_or(false);
-    let mut answer = None;
-    egui::Window::new(crate::tl!("Multiline Text - Unsaved Changes"))
-        .id(egui::Id::unique("mtext_unsaved"))
-        .collapsible(false)
-        .resizable(false)
-        .order(egui::Order::Tooltip)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, -40.0))
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("⚠").size(22.0).color(Tokens::get().warn));
-                ui.label(crate::tl!("Do you want to save your text changes?"));
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut always, crate::tl!("Always perform my current choice"));
-                ui.add_space(16.0);
-                let yes = ui.add(egui::Button::new(crate::tl!("Yes")).min_size(vec2(64.0, 24.0)));
-                yes.request_focus();
-                if yes.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    answer = Some(Some(true));
-                }
-                if ui.add(egui::Button::new(crate::tl!("No")).min_size(vec2(64.0, 24.0))).clicked() {
-                    answer = Some(Some(false));
-                }
-                if ui.add(egui::Button::new(crate::tl!("Cancel")).min_size(vec2(64.0, 24.0))).clicked() || crate::framework::escape_pressed(ui.ctx()) {
-                    answer = Some(None);
-                }
-            });
-        });
-    ctx.data_mut(|d| d.insert_temp(always_id, always));
-    match answer {
+    use crate::line_editor::Answer;
+    match crate::line_editor::unsaved_changes(app, ctx) {
         None => Done::No,
-        Some(None) => {
+        Some(a) => {
             st.asking = false;
-            Done::No
-        }
-        Some(Some(keep)) => {
-            st.asking = false;
-            if always {
-                app.ui.mtext_escape = Some(keep);
+            match a {
+                Answer::Yes => Done::Ok,
+                Answer::No => Done::Cancel,
+                Answer::Back => Done::No,
             }
-            if keep { Done::Ok } else { Done::Cancel }
         }
     }
 }
@@ -655,7 +633,22 @@ mod tests {
     #[test]
     fn the_text_editor_tab_names_its_controls_and_closes_the_editor() {
         let mut harness = tab_and_box(|_| {});
-        for name in ["Bold", "Italic", "Underline", "Overline", "Font", "Text color", "Left", "Center", "Right", "Justify", "Bullets and Numbering", "Symbol", "Ruler", "Close Text Editor"] {
+        for name in [
+            "Bold",
+            "Italic",
+            "Underline",
+            "Overline",
+            "Font",
+            "Text color",
+            "Left",
+            "Center",
+            "Right",
+            "Justify",
+            "Bullets and Numbering",
+            "Symbol",
+            "Ruler",
+            "Close Text Editor",
+        ] {
             assert!(harness.query_by_label(name).is_some(), "missing semantic control {name}");
         }
         assert!(harness.unnamed_widgets().is_empty(), "unnamed controls: {:?}", harness.unnamed_widgets());

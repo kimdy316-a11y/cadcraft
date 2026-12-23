@@ -31,7 +31,10 @@ fn harness(render: bool) -> (Harness<'static, CadApp>, Handle) {
     s.set_selection(vec![h]);
     let mut app = CadApp::new(s, Services::default());
     app.ui.start_tab = false;
-    let b = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(egui::vec2(1400.0, 900.0)).with_accessibility_check(false);
+    let b = Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(egui::vec2(1400.0, 900.0))
+        .with_accessibility_check(false);
     let b = if render { b.wgpu() } else { b };
     let mut h2 = b.build_ui_state(
         |ui, app: &mut CadApp| {

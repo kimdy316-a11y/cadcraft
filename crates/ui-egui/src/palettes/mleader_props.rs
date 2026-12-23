@@ -57,7 +57,9 @@ pub(super) fn rows(ui: &mut egui::Ui, d: &Drawing, m: &MLeader, r: &Rows<'_>, ba
     } else {
         choice(ui, r, "Leader type", "leaderType", kind, &["Straight", "Spline"], &mut out);
     }
-    for (label, value) in [("Leader color", "ByBlock"), ("Leader linetype", "ByBlock"), ("Leader lineweight", "ByBlock"), ("Arrowhead", "Closed filled")] {
+    for (label, value) in
+        [("Leader color", "ByBlock"), ("Leader linetype", "ByBlock"), ("Leader lineweight", "ByBlock"), ("Arrowhead", "Closed filled")]
+    {
         prop_row(ui, label, |ui| read_only(ui, value));
     }
     num(ui, r, "Arrowhead size", "arrowSize", (r.len)(m.arrow_size), bad, &mut out);
@@ -87,7 +89,15 @@ pub(super) fn rows(ui: &mut egui::Ui, d: &Drawing, m: &MLeader, r: &Rows<'_>, ba
     num(ui, r, "Line space factor", "lineSpaceFactor", format!("{}", t.line_spacing), bad, &mut out);
     // The distance from one line's base to the next: 5/3 of the text height at factor 1.
     prop_row(ui, "Line space distance", |ui| read_only(ui, &(r.len)(t.height * t.line_spacing * 5.0 / 3.0)));
-    choice(ui, r, "Line space style", "lineSpaceStyle", if t.line_spacing_exact { "Exactly" } else { "At least" }, &["At least", "Exactly"], &mut out);
+    choice(
+        ui,
+        r,
+        "Line space style",
+        "lineSpaceStyle",
+        if t.line_spacing_exact { "Exactly" } else { "At least" },
+        &["At least", "Exactly"],
+        &mut out,
+    );
     let mask = cadcraft_engine::properties::mask_value(t.background.as_ref());
     prop_row(ui, "Background mask", |ui| crate::mask_dialog::cell(ui, &mask, r.ids));
     for (label, value) in [("Attachment type", "Horizontal"), ("Left attachment", "Middle of top line"), ("Right attachment", "Middle of top line")] {

@@ -44,7 +44,13 @@ fn spinner(ui: &mut egui::Ui, h: Handle, count: usize) {
     let i = current_vertex(ui.ctx(), h).min(count.saturating_sub(1));
     let w = ui.available_width();
     let (r, resp) = ui.allocate_exact_size(egui::vec2(w, super::grid::ROW_H - 4.0), egui::Sense::hover());
-    ui.painter().text(egui::pos2(r.left() + 4.0, r.center().y), egui::Align2::LEFT_CENTER, (i + 1).to_string(), egui::FontId::proportional(13.5), t.text);
+    ui.painter().text(
+        egui::pos2(r.left() + 4.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        (i + 1).to_string(),
+        egui::FontId::proportional(13.5),
+        t.text,
+    );
     let up = egui::Rect::from_min_max(egui::pos2(r.right() - 16.0, r.top()), egui::pos2(r.right(), r.center().y));
     let down = egui::Rect::from_min_max(egui::pos2(r.right() - 16.0, r.center().y), egui::pos2(r.right(), r.bottom()));
     let mut step = 0i64;
@@ -149,7 +155,15 @@ fn unit(code: u8) -> (&'static str, Option<f64>) {
 /// Rotation, Annotative, Block Unit, Unit factor); the `properties.set` parameters of an edit.
 /// `name` is the block's name as shown (a dynamic block's own); `rotation` the angle as the drawing
 /// shows directions.
-pub(super) fn insert(ui: &mut egui::Ui, d: &Drawing, i: &Insert, name: &str, rotation: &str, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
+pub(super) fn insert(
+    ui: &mut egui::Ui,
+    d: &Drawing,
+    i: &Insert,
+    name: &str,
+    rotation: &str,
+    r: &Rows<'_>,
+    bad: &mut Option<String>,
+) -> Option<Value> {
     let ids = r.ids;
     let len = r.len;
     let mut out = None;
@@ -198,7 +212,8 @@ fn hatch_area(h: &Hatch) -> f64 {
             if l.outer { a } else { -a }
         })
         .sum::<f64>();
-    let outer_only: f64 = h.loops.iter().filter(|l| l.outer).map(|l| cadcraft_geom::Polyline { vertices: l.vertices.clone(), closed: true }.area().abs()).sum();
+    let outer_only: f64 =
+        h.loops.iter().filter(|l| l.outer).map(|l| cadcraft_geom::Polyline { vertices: l.vertices.clone(), closed: true }.area().abs()).sum();
     // Loops read from a file may not say which is outer: then the largest is, the others islands.
     if h.loops.iter().any(|l| l.outer) {
         area.max(0.0).min(outer_only)
@@ -233,13 +248,14 @@ pub(super) fn hatch(ui: &mut egui::Ui, d: &Drawing, h: &Hatch, r: &Rows<'_>, bad
         });
     });
     prop_row(ui, "Annotative", |ui| read_only(ui, "No"));
-    let num = |ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, label: &str, key: &str, shown: String, make: &dyn Fn(f64) -> Value| {
-        prop_row(ui, label, |ui| {
-            if let Some(f) = number(edit_field(ui, ui.scope_id().with(("hatch", key, ids)), shown), bad) {
-                *out = Some(make(f));
-            }
-        });
-    };
+    let num =
+        |ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, label: &str, key: &str, shown: String, make: &dyn Fn(f64) -> Value| {
+            prop_row(ui, label, |ui| {
+                if let Some(f) = number(edit_field(ui, ui.scope_id().with(("hatch", key, ids)), shown), bad) {
+                    *out = Some(make(f));
+                }
+            });
+        };
     let angle = cadcraft_engine::units::format_angle(h.angle, 0, d.header.i64("AUPREC", 0));
     num(ui, &mut out, bad, "Angle", "angle", angle, &|f| json!({ "handles": ids, "angle": f }));
     num(ui, &mut out, bad, "Scale", "scale", format!("{:.4}", h.scale), &|f| json!({ "handles": ids, "scale": f }));
@@ -281,7 +297,15 @@ pub(super) fn hatch(ui: &mut egui::Ui, d: &Drawing, h: &Hatch, r: &Rows<'_>, bad
 }
 
 /// An editable length row: `shown` in the drawing's units, `make` the parameters of a typed value.
-fn length(ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, r: &Rows<'_>, (label, key): (&str, &str), shown: f64, make: &dyn Fn(f64) -> Value) {
+fn length(
+    ui: &mut egui::Ui,
+    out: &mut Option<Value>,
+    bad: &mut Option<String>,
+    r: &Rows<'_>,
+    (label, key): (&str, &str),
+    shown: f64,
+    make: &dyn Fn(f64) -> Value,
+) {
     let ids = r.ids;
     prop_row(ui, label, |ui| {
         if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", key, ids)), (r.len)(shown)), bad) {
@@ -339,7 +363,15 @@ pub(super) fn circle(ui: &mut egui::Ui, c: &Circle, n: Vec3, r: &Rows<'_>, bad: 
     prop_row(ui, "Center Z", |ui| read_only(ui, &(r.len)(ctr.z)));
     length(ui, &mut out, bad, r, ("Radius", "radius"), c.radius, &|f| json!({ "handles": ids, "radius": f }));
     length(ui, &mut out, bad, r, ("Diameter", "diameter"), c.radius * 2.0, &|f| json!({ "handles": ids, "diameter": f }));
-    length(ui, &mut out, bad, r, ("Circumference", "circumference"), c.radius * std::f64::consts::TAU, &|f| json!({ "handles": ids, "circumference": f }));
+    length(
+        ui,
+        &mut out,
+        bad,
+        r,
+        ("Circumference", "circumference"),
+        c.radius * std::f64::consts::TAU,
+        &|f| json!({ "handles": ids, "circumference": f }),
+    );
     prop_row(ui, "Area", |ui| {
         let shown = format!("{:.4}", c.radius * c.radius * std::f64::consts::PI);
         if let Some(f) = number(edit_field(ui, ui.scope_id().with(("obj", "area", ids)), shown), bad) {

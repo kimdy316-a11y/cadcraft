@@ -18,7 +18,10 @@ fn harness(render: bool) -> Harness<'static, CadApp> {
     s.execute("line", &json!({ "points": [[420, 220], [422, 220]] })).unwrap();
     let mut app = CadApp::new(s, Services::default());
     app.ui.start_tab = false;
-    let b = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1400.0, 900.0)).with_accessibility_check(false);
+    let b = Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(vec2(1400.0, 900.0))
+        .with_accessibility_check(false);
     let b = if render { b.wgpu() } else { b };
     let mut h = b.build_ui_state(
         |ui, app: &mut CadApp| {
@@ -69,7 +72,8 @@ fn selected(h: &Harness<'static, CadApp>) -> usize {
 
 /// A wavy path from the upper right to the lower left, through the rectangle's right side: what
 /// the video drags.
-const CROSSING_PATH: &[(f64, f64)] = &[(140.0, 150.0), (120.0, 120.0), (90.0, 100.0), (85.0, 60.0), (95.0, 20.0), (80.0, -20.0), (130.0, -30.0), (150.0, 40.0)];
+const CROSSING_PATH: &[(f64, f64)] =
+    &[(140.0, 150.0), (120.0, 120.0), (90.0, 100.0), (85.0, 60.0), (95.0, 20.0), (80.0, -20.0), (130.0, -30.0), (150.0, 40.0)];
 
 #[test]
 fn lasso_leftward_crosses_rightward_encloses_and_space_cycles() {
@@ -80,7 +84,8 @@ fn lasso_leftward_crosses_rightward_encloses_and_space_cycles() {
     assert_eq!(selected(&h), 1, "the crossing lasso takes the rectangle it cuts");
     h.state_mut().session.set_selection(Vec::new());
     // Rightward around the rectangle only: a window lasso.
-    let around = [(-20.0, -20.0), (60.0, -40.0), (140.0, -20.0), (150.0, 50.0), (130.0, 110.0), (40.0, 120.0), (-30.0, 100.0), (-25.0, 10.0), (-15.0, -25.0)];
+    let around =
+        [(-20.0, -20.0), (60.0, -40.0), (140.0, -20.0), (150.0, 50.0), (130.0, 110.0), (40.0, 120.0), (-30.0, 100.0), (-25.0, 10.0), (-15.0, -25.0)];
     drag(&mut h, &around, Some("2-window-lasso"));
     assert_eq!(selected(&h), 1, "the window lasso takes the rectangle inside it, not the circle");
     h.state_mut().session.set_selection(Vec::new());

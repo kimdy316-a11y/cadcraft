@@ -379,7 +379,13 @@ pub(crate) fn layer_row_icon(ui: &mut egui::Ui, icon: Icon, tip: &str, layer: &s
 /// Up and Down in the current layer list move the focus from layer name to layer name, scrolling
 /// it into view, instead of down a column of row buttons (#3400). From the combo, Down goes to the
 /// current layer. `rows` holds each row's name and whether anything in the row has the focus.
-pub(crate) fn arrow_through_layer_names(ui: &mut egui::Ui, rows: &[(egui::Response, bool)], names: &[&str], combo_focused: bool, current: Option<usize>) {
+pub(crate) fn arrow_through_layer_names(
+    ui: &mut egui::Ui,
+    rows: &[(egui::Response, bool)],
+    names: &[&str],
+    combo_focused: bool,
+    current: Option<usize>,
+) {
     let pass = ui.ctx().cumulative_pass_nr();
     ui.ctx().data_mut(|d| d.insert_temp(letters_id(), pass));
     let focused = rows.iter().position(|(_, f)| *f).or(current);
@@ -641,7 +647,13 @@ fn type_box(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
     ui.painter().rect_filled(rect, 2.0, if resp.hovered() { t.control_hover } else { t.control });
-    ui.painter().text(pos2(rect.left() + 6.0, rect.center().y), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(13.5), if enabled { t.text } else { t.text_faint });
+    ui.painter().text(
+        pos2(rect.left() + 6.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(13.5),
+        if enabled { t.text } else { t.text_faint },
+    );
     icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), vec2(12.0, 12.0)), Icon::ChevronDown, false);
     resp
 }
@@ -681,7 +693,14 @@ fn edit_field(ui: &mut egui::Ui, id: egui::Id, value: String) -> Option<String> 
     let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.clone());
     let w = ui.available_width();
     let te = id.with("te");
-    let resp = ui.add_sized([w, grid::ROW_H - 3.0], egui::TextEdit::singleline(&mut buf).id(te).font(egui::FontId::proportional(13.5)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(4, 0)));
+    let resp = ui.add_sized(
+        [w, grid::ROW_H - 3.0],
+        egui::TextEdit::singleline(&mut buf)
+            .id(te)
+            .font(egui::FontId::proportional(13.5))
+            .align(egui::Align2::LEFT_CENTER)
+            .margin(egui::Margin::symmetric(4, 0)),
+    );
     let mut out = None;
     // Keyboard focus from memory: `Response::has_focus` is false while the window itself is
     // unfocused, which dropped the typed text every frame.
@@ -720,14 +739,29 @@ fn attr_field(ui: &mut egui::Ui, id: egui::Id, a: &cadcraft_engine::AttributeRow
         // the drawing's value, inert for this frame, and editing resumes on the next one.
         let mut buf = a.value.clone();
         let w = ui.available_width() - 10.0;
-        ui.add_sized([w, grid::ROW_H - 3.0], egui::TextEdit::singleline(&mut buf).id(te).font(egui::FontId::proportional(13.5)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(4, 0)).interactive(false));
+        ui.add_sized(
+            [w, grid::ROW_H - 3.0],
+            egui::TextEdit::singleline(&mut buf)
+                .id(te)
+                .font(egui::FontId::proportional(13.5))
+                .align(egui::Align2::LEFT_CENTER)
+                .margin(egui::Margin::symmetric(4, 0))
+                .interactive(false),
+        );
         return None;
     }
     let pending = ui.data(|d| d.get_temp::<PendingAttr>(id));
     let mut buf = pending.map_or_else(|| a.value.clone(), |p| p.text);
     let w = ui.available_width() - 10.0;
     let te = id.with("te");
-    let resp = ui.add_sized([w, grid::ROW_H - 3.0], egui::TextEdit::singleline(&mut buf).id(te).font(egui::FontId::proportional(13.5)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(4, 0)));
+    let resp = ui.add_sized(
+        [w, grid::ROW_H - 3.0],
+        egui::TextEdit::singleline(&mut buf)
+            .id(te)
+            .font(egui::FontId::proportional(13.5))
+            .align(egui::Align2::LEFT_CENTER)
+            .margin(egui::Margin::symmetric(4, 0)),
+    );
     // Keyboard focus from memory, as in `edit_field`.
     if ui.memory(|m| m.has_focus(te)) {
         ui.data_mut(|d| d.insert_temp(id, PendingAttr { row: a.clone(), text: buf.clone() }));
@@ -895,7 +929,13 @@ fn color_square(p: &egui::Painter, r: Rect, c: Option<egui::Color32>) {
             p.rect_filled(s, 0.0, c);
         }
         None => {
-            for (k, col) in [(0.0f32, egui::Color32::RED), (1.0, egui::Color32::YELLOW), (2.0, egui::Color32::GREEN), (3.0, egui::Color32::from_rgb(0, 160, 255)), (4.0, egui::Color32::from_rgb(200, 0, 255))] {
+            for (k, col) in [
+                (0.0f32, egui::Color32::RED),
+                (1.0, egui::Color32::YELLOW),
+                (2.0, egui::Color32::GREEN),
+                (3.0, egui::Color32::from_rgb(0, 160, 255)),
+                (4.0, egui::Color32::from_rgb(200, 0, 255)),
+            ] {
                 let a = k * std::f32::consts::TAU / 5.0;
                 p.circle_filled(s.center() + vec2(a.cos(), a.sin()) * 3.0, 3.2, col);
             }
@@ -908,7 +948,13 @@ fn color_square(p: &egui::Painter, r: Rect, c: Option<egui::Color32>) {
 /// A Color cell, as AutoCAD's: the colour's square and name; its list has ByLayer, ByBlock, the
 /// seven named colours and Select Color..., which opens the full colour palette. `resolved` is
 /// the colour the objects show. Returns the colour chosen.
-fn color_cell(ui: &mut egui::Ui, key: impl std::hash::Hash + std::fmt::Debug + Copy, current: Color, resolved: egui::Color32, shown: &str) -> Option<Color> {
+fn color_cell(
+    ui: &mut egui::Ui,
+    key: impl std::hash::Hash + std::fmt::Debug + Copy,
+    current: Color,
+    resolved: egui::Color32,
+    shown: &str,
+) -> Option<Color> {
     let mut labels: Vec<String> = CELL_COLORS.iter().map(|(n, _)| crate::i18n::t(n).to_string()).collect();
     labels.push(crate::tl!("Select Color...").to_string());
     let at = CELL_COLORS.iter().position(|(_, c)| *c == current);
@@ -1233,10 +1279,6 @@ fn plot_style_table_row(
     manager
 }
 
-
-
-
-
 /// With nothing selected: the current properties for new objects (General, Plot style, View,
 /// Misc), each row running the command that sets it.
 fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
@@ -1297,7 +1339,14 @@ fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
             .collect();
         let cur = h.str("CELTYPE", "ByLayer");
         let cur_pattern = pattern(&cur);
-        if let Some(Value::String(l)) = visual_rows::choice(ui, egui::Id::unique("current_linetype"), visual_rows::Sample::Linetype, (&json!(cur), &shown(&cur)), &items, cur_pattern.as_deref()) {
+        if let Some(Value::String(l)) = visual_rows::choice(
+            ui,
+            egui::Id::unique("current_linetype"),
+            visual_rows::Sample::Linetype,
+            (&json!(cur), &shown(&cur)),
+            &items,
+            cur_pattern.as_deref(),
+        ) {
             act("linetype", json!({ "current": l }));
         }
     });
@@ -1347,7 +1396,9 @@ fn no_selection(app: &mut CadApp, ui: &mut egui::Ui) {
     grid::group(ui, "View");
     let view = app.session.state().map(|st| st.view()).unwrap_or_default();
     let aspect = app.canvas.xf.map_or(1.0, |x| f64::from(x.rect.width()) / f64::from(x.rect.height().max(1.0)));
-    for (label, v) in [("Center X", view.center.x), ("Center Y", view.center.y), ("Center Z", 0.0), ("Height", view.height), ("Width", view.height * aspect)] {
+    for (label, v) in
+        [("Center X", view.center.x), ("Center Y", view.center.y), ("Center Z", 0.0), ("Height", view.height), ("Width", view.height * aspect)]
+    {
         prop_row(ui, label, |ui| read_only(ui, &format!("{v:.4}")));
     }
     grid::group(ui, "Misc");
@@ -1599,7 +1650,9 @@ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui) {
             .collect();
         let cur = pattern(&linetype);
         let id = egui::Id::unique(("properties_linetype", ids));
-        if let Some(Value::String(l)) = visual_rows::choice(ui, id, visual_rows::Sample::Linetype, (&json!(linetype), &shown(&linetype)), &items, cur.as_deref()) {
+        if let Some(Value::String(l)) =
+            visual_rows::choice(ui, id, visual_rows::Sample::Linetype, (&json!(linetype), &shown(&linetype)), &items, cur.as_deref())
+        {
             set = Some(json!({ "handles": ids, "linetype": l }));
         }
     });
@@ -1623,7 +1676,10 @@ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui) {
         let mut items: Vec<(Value, String, Option<Vec<f64>>)> =
             [("ByLayer", -1), ("ByBlock", -2), ("Default", -3)].map(|(n, v)| (json!(v), crate::i18n::t(n).to_string(), None)).into_iter().collect();
         items.extend(cadcraft_doc::Lineweight::STANDARD.iter().map(|v| (json!(v), format!("{:.2} mm", f64::from(*v) / 100.0), None)));
-        let current = items.iter().find(|(_, n, _)| *n == crate::i18n::t(&lw) || n.trim_end_matches(" mm") == lw.trim_end_matches(" mm")).and_then(|(v, _, _)| v.as_i64());
+        let current = items
+            .iter()
+            .find(|(_, n, _)| *n == crate::i18n::t(&lw) || n.trim_end_matches(" mm") == lw.trim_end_matches(" mm"))
+            .and_then(|(v, _, _)| v.as_i64());
         match current {
             Some(w) => {
                 if let Some(v) = lineweight_cell(ui, ("selection", ids), w as i16) {
@@ -1681,7 +1737,9 @@ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui) {
     prop_row(ui, "Hyperlink", |ui| unavailable(ui, ""));
     // Thickness, for the objects that have one in AutoCAD's Properties.
     let thick = memo.get("thick kinds", || {
-        sel.iter().filter_map(|h| d.entity(*h)).all(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::Circle(_) | EntityKind::Arc(_) | EntityKind::LwPolyline(_) | EntityKind::Text(_)))
+        sel.iter().filter_map(|h| d.entity(*h)).all(|e| {
+            matches!(e.kind, EntityKind::Line(_) | EntityKind::Circle(_) | EntityKind::Arc(_) | EntityKind::LwPolyline(_) | EntityKind::Text(_))
+        })
     });
     if thick {
         let thickness = same("thickness", &|e| len(e.common.thickness));

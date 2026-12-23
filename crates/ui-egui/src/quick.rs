@@ -44,14 +44,8 @@ impl Default for QsState {
 }
 
 /// Operators: (engine operator, label). `all` selects every object of the type.
-const OPERATORS: &[(&str, &str)] = &[
-    ("=", "= Equals"),
-    ("!=", "<> Not Equal"),
-    (">", "> Greater than"),
-    ("<", "< Less than"),
-    ("*", "* Wildcard Match"),
-    ("all", "Select All"),
-];
+const OPERATORS: &[(&str, &str)] =
+    &[("=", "= Equals"), ("!=", "<> Not Equal"), (">", "> Greater than"), ("<", "< Less than"), ("*", "* Wildcard Match"), ("all", "Select All")];
 
 /// The general properties first, in the Properties palette's order, with their palette names.
 const GENERAL: &[(&str, &str)] = &[
@@ -119,7 +113,11 @@ fn value_choices(app: &CadApp, property: &str) -> Vec<String> {
         "linetype" => app.session.doc().map(|d| d.linetypes.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
         "lineweight" => {
             let mut v: Vec<String> = ["ByLayer", "ByBlock", "Default"].iter().map(ToString::to_string).collect();
-            v.extend([0u16, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211].iter().map(|n| format!("{:.2} mm", f64::from(*n) / 100.0)));
+            v.extend(
+                [0u16, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211]
+                    .iter()
+                    .map(|n| format!("{:.2} mm", f64::from(*n) / 100.0)),
+            );
             v
         }
         _ => Vec::new(),
@@ -164,14 +162,24 @@ pub fn qselect_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             .unwrap_or(Value::Null);
         st.info_key = Some(want);
     }
-    let types: Vec<String> = st.info.get("types").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| Some(v.get("type")?.as_str()?.to_string())).collect()).unwrap_or_default();
+    let types: Vec<String> = st
+        .info
+        .get("types")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|v| Some(v.get("type")?.as_str()?.to_string())).collect())
+        .unwrap_or_default();
     // With one type, AutoCAD starts on it.
     if st.ty == "Multiple" && types.len() == 1 {
         st.ty.clone_from(&types[0]);
         st.info_key = None;
     }
-    let props: Vec<String> =
-        ordered(&st.info.get("properties").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<String>>()).unwrap_or_default());
+    let props: Vec<String> = ordered(
+        &st.info
+            .get("properties")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<String>>())
+            .unwrap_or_default(),
+    );
     if !props.contains(&st.property)
         && let Some(p) = props.first()
     {
@@ -197,7 +205,9 @@ pub fn qselect_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             if has_sel {
                 applies.push(crate::tl!("Current selection").to_string());
             }
-            if let Some(i) = d.combo([177.0, 85.0, 443.0, 112.0], crate::tl!("Apply to"), &applies[usize::from(st.apply_selection)], &applies, true, None) {
+            if let Some(i) =
+                d.combo([177.0, 85.0, 443.0, 112.0], crate::tl!("Apply to"), &applies[usize::from(st.apply_selection)], &applies, true, None)
+            {
                 st.apply_selection = i == 1;
             }
             if d.icon_button([453.0, 82.0, 487.0, 119.0], crate::tl!("Select objects"), crate::icons::Icon::SelectObjects, true) {
@@ -271,9 +281,9 @@ fn sample_value(app: &CadApp, st: &QsState) -> Option<Value> {
     let d = app.session.doc().ok()?;
     let sel = app.session.selection();
     let pool: Vec<Handle> = if st.apply_selection && !sel.is_empty() { sel } else { d.model.iter().take(500).map(|e| e.handle).collect() };
-    pool.iter().filter_map(|h| d.entity(*h)).find_map(|e| {
-        cadcraft_engine::cmd::qselect::properties(d, e).into_iter().find(|(k, _)| *k == st.property).map(|(_, v)| v)
-    })
+    pool.iter()
+        .filter_map(|h| d.entity(*h))
+        .find_map(|e| cadcraft_engine::cmd::qselect::properties(d, e).into_iter().find(|(k, _)| *k == st.property).map(|(_, v)| v))
 }
 
 /// The Properties list box.
@@ -296,7 +306,13 @@ fn property_list(d: &mut crate::win32::Dlg<'_>, props: &[String], current: &mut 
             } else {
                 egui::Color32::BLACK
             };
-            ui.painter().text(egui::pos2(row.left() + 2.0, row.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(crate::win32::FONT), color);
+            ui.painter().text(
+                egui::pos2(row.left() + 2.0, row.center().y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::FontId::proportional(crate::win32::FONT),
+                color,
+            );
             if resp.clicked() {
                 current.clone_from(k);
             }

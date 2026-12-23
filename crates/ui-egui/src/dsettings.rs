@@ -440,7 +440,9 @@ fn object_snap_tab(app: &mut CadApp, d: &mut Dlg<'_>) {
     p.text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "i", FontId::proportional(15.0), Color32::WHITE);
     // Wrapped in the group, as AutoCAD's note is.
     let r = d.r(144.0, 500.0, 680.0, 565.0);
-    let note = crate::tl!("To track from an Osnap point, pause over the point while in a command.  A tracking vector appears when you move the cursor.  To stop tracking, pause over the point again.");
+    let note = crate::tl!(
+        "To track from an Osnap point, pause over the point while in a command.  A tracking vector appears when you move the cursor.  To stop tracking, pause over the point again."
+    );
     let galley = d.ui.fonts_mut(|f| f.layout(note.to_string(), FontId::proportional(win32::FONT), win32::TEXT, r.width()));
     let top = c.y - galley.size().y / 2.0;
     p.galley(pos2(r.left(), top), galley, win32::TEXT);

@@ -3,8 +3,8 @@
 //! frame first), Modify Selection Set adds to them or takes some away (Remove), and Rename Action
 //! renames it. The action is made again with its new objects, where it was, under its own name.
 
-use cadcraft_doc::dynblock::{ActionKind, ParamPoint, dynamic_block, erase_elements, rename_element};
 use cadcraft_doc::Handle;
+use cadcraft_doc::dynblock::{ActionKind, ParamPoint, dynamic_block, erase_elements, rename_element};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -73,7 +73,8 @@ fn existing(s: &Session, v: &Value) -> Result<(i32, Existing)> {
         ActionKind::Other { .. } => return Err(bad("bactionset", "this kind of action can't be changed here yet")),
     };
     let pnode = a.connections.first().map(|c| c.0).ok_or_else(|| bad("bactionset", "the action follows no parameter"))?;
-    let param = followable(d, &block, base).into_iter().find(|f| f.node() == pnode).ok_or_else(|| bad("bactionset", "its parameter can't be followed"))?;
+    let param =
+        followable(d, &block, base).into_iter().find(|f| f.node() == pnode).ok_or_else(|| bad("bactionset", "its parameter can't be followed"))?;
     // The point followed: which end each of its X and Y values come from.
     let from = |axis: char| a.connections.iter().map(|c| c.1.as_str()).find(|n| n.contains(axis)).map(|n| n.starts_with("Base"));
     let point = match (from('X'), from('Y')) {
@@ -114,7 +115,8 @@ fn remake(s: &mut Session, node: i32, e: &Existing, selection: &[Handle], frame:
     *s.doc_mut()? = d;
     let frame = matches!(e.kind, "stretch" | "polarstretch").then_some(frame);
     let made = add(s, &e.param, e.kind, e.point, selection, frame, Some(e.at), &e.opts).and_then(|r| {
-        let new = r.get("node").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bactionset", "the action wasn't made"))?;
+        let new =
+            r.get("node").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bactionset", "the action wasn't made"))?;
         rename_element(s.doc_mut()?, &block, new, &e.name).map_err(|why| bad("bactionset", why))?;
         Ok(json!({ "node": new, "name": e.name }))
     });
@@ -157,7 +159,9 @@ fn run_bactionset(s: &mut Session, p: &Value) -> Result<Value> {
     let frame = match (given, modify) {
         (Some(f), _) => f,
         (None, true) => e.frame.clone(),
-        (None, false) if matches!(e.kind, "stretch" | "polarstretch") => return Err(bad("bactionset", "a new stretch selection needs `frame` or `polygon`")),
+        (None, false) if matches!(e.kind, "stretch" | "polarstretch") => {
+            return Err(bad("bactionset", "a new stretch selection needs `frame` or `polygon`"));
+        }
         (None, false) => Vec::new(),
     };
     let add_ = handles(p, "handles")?;
@@ -179,7 +183,9 @@ fn run_rename(s: &mut Session, p: &Value) -> Result<Value> {
     let name = str_param(p, "name").ok_or_else(|| bad("bactionrename", "`name` is required"))?.trim().to_string();
     let node = match which {
         Value::Number(n) => n.as_i64().and_then(|n| i32::try_from(n).ok()),
-        Value::String(t) => dynamic_block(s.doc()?, &block).and_then(|m| m.actions.iter().find(|a| a.name.eq_ignore_ascii_case(t.trim())).map(|a| a.node)),
+        Value::String(t) => {
+            dynamic_block(s.doc()?, &block).and_then(|m| m.actions.iter().find(|a| a.name.eq_ignore_ascii_case(t.trim())).map(|a| a.node))
+        }
         _ => None,
     }
     .ok_or_else(|| bad("bactionrename", format!("no action {which} in the block")))?;
@@ -191,7 +197,11 @@ fn run_rename(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn run_rename_label(s: &mut Session, p: &Value) -> Result<Value> {
     let (block, _) = editing(s)?;
-    let node = p.get("parameter").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bparameterrename", "`parameter`: a graph id"))?;
+    let node = p
+        .get("parameter")
+        .and_then(Value::as_i64)
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(|| bad("bparameterrename", "`parameter`: a graph id"))?;
     let which = p.get("which").and_then(Value::as_u64).unwrap_or(0).min(1) as usize;
     let name = str_param(p, "name").ok_or_else(|| bad("bparameterrename", "`name` is required"))?.trim().to_string();
     let mut d = s.doc()?.clone();
@@ -205,7 +215,11 @@ fn run_rename_label(s: &mut Session, p: &Value) -> Result<Value> {
 fn run_values(s: &mut Session, p: &Value) -> Result<Value> {
     use cadcraft_doc::dynblock::{ParameterKind, ValueSet, set_value_set};
     let (block, _) = editing(s)?;
-    let node = p.get("parameter").and_then(Value::as_i64).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| bad("bparametervalues", "`parameter`: a graph id"))?;
+    let node = p
+        .get("parameter")
+        .and_then(Value::as_i64)
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(|| bad("bparametervalues", "`parameter`: a graph id"))?;
     let angle = dynamic_block(s.doc()?, &block)
         .and_then(|m| m.parameters.into_iter().find(|q| q.node == node))
         .is_some_and(|q| matches!(q.kind, ParameterKind::Rotation { .. }));
@@ -213,9 +227,16 @@ fn run_values(s: &mut Session, p: &Value) -> Result<Value> {
     let unit = |v: f64| if angle { v.to_radians() } else { v };
     let num = |k: &str| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite()).map(unit);
     let set = match str_param(p, "type").map(str::to_ascii_lowercase).as_deref() {
-        None | Some("none") => ValueSet { flags: if angle { 3 } else { 1 }, minimum: 0.0, maximum: if angle { std::f64::consts::TAU } else { 0.0 }, increment: 0.0, list: Vec::new() },
+        None | Some("none") => ValueSet {
+            flags: if angle { 3 } else { 1 },
+            minimum: 0.0,
+            maximum: if angle { std::f64::consts::TAU } else { 0.0 },
+            increment: 0.0,
+            list: Vec::new(),
+        },
         Some("increment") => {
-            let increment = num("increment").filter(|v| *v > 0.0).ok_or_else(|| bad("bparametervalues", "`increment` greater than zero is required"))?;
+            let increment =
+                num("increment").filter(|v| *v > 0.0).ok_or_else(|| bad("bparametervalues", "`increment` greater than zero is required"))?;
             let (minimum, maximum) = (num("minimum"), num("maximum"));
             if let (Some(a), Some(b)) = (minimum, maximum)
                 && a > b
@@ -319,8 +340,10 @@ impl Interactive for BactionsetM {
                 Some(c) => Prompt::new("Specify opposite corner", Accept::POINT).corner(*c),
                 None => Prompt::new("Specify opposite corner", Accept::POINT),
             },
-            Stage::Polygon => Prompt::new(if self.frame.is_empty() { "Specify first polygon point" } else { "Specify endpoint of line" }, Accept::POINT)
-                .base_opt(self.frame.last().copied()),
+            Stage::Polygon => {
+                Prompt::new(if self.frame.is_empty() { "Specify first polygon point" } else { "Specify endpoint of line" }, Accept::POINT)
+                    .base_opt(self.frame.last().copied())
+            }
             Stage::Objects => self.select.prompt(),
         }
     }

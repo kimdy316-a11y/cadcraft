@@ -329,7 +329,12 @@ fn unattached(m: &cadcraft_engine::doc::dynblock::DynamicBlock) -> Vec<i32> {
         .collect();
     m.parameters
         .iter()
-        .filter(|p| !matches!(p.kind, ParameterKind::Visibility { .. } | ParameterKind::Alignment { .. } | ParameterKind::BasePoint { .. } | ParameterKind::Other { .. }))
+        .filter(|p| {
+            !matches!(
+                p.kind,
+                ParameterKind::Visibility { .. } | ParameterKind::Alignment { .. } | ParameterKind::BasePoint { .. } | ParameterKind::Other { .. }
+            )
+        })
         .filter(|p| !used.contains(&p.node))
         .map(|p| p.node)
         .collect()
@@ -578,7 +583,13 @@ pub(super) fn parameter_menu(app: &mut CadApp, resp: &egui::Response) {
     let labels: Vec<String> = match &mark {
         Some(Mark::Polar { label, angle_label, .. }) => vec![label.clone(), angle_label.clone()],
         Some(Mark::Xy { x_label, y_label, .. }) => vec![x_label.clone(), y_label.clone()],
-        Some(Mark::Linear { label, .. } | Mark::Point { label, .. } | Mark::List { label, .. } | Mark::Rotation { label, .. } | Mark::Flip { label, .. }) => {
+        Some(
+            Mark::Linear { label, .. }
+            | Mark::Point { label, .. }
+            | Mark::List { label, .. }
+            | Mark::Rotation { label, .. }
+            | Mark::Flip { label, .. },
+        ) => {
             vec![label.clone()]
         }
         _ => Vec::new(),
@@ -642,13 +653,14 @@ fn marks_of(app: &CadApp) -> Vec<Mark> {
 /// Rename Action or Rename Label: the name to edit; OK renames it (BACTIONRENAME,
 /// BPARAMETERRENAME).
 pub(super) fn rename_dialog(app: &mut CadApp, ctx: &egui::Context) {
-    let (title, mut name, run): (&str, String, Box<dyn Fn(&str) -> (&'static str, Value)>) = if let Some((node, name)) = app.canvas.rename_action.take() {
-        (crate::tl!("Rename Action"), name, Box::new(move |n: &str| ("bactionrename", json!({ "action": node, "name": n }))))
-    } else if let Some((node, which, name)) = app.canvas.rename_label.take() {
-        (crate::tl!("Rename Label"), name, Box::new(move |n: &str| ("bparameterrename", json!({ "parameter": node, "which": which, "name": n }))))
-    } else {
-        return;
-    };
+    let (title, mut name, run): (&str, String, Box<dyn Fn(&str) -> (&'static str, Value)>) =
+        if let Some((node, name)) = app.canvas.rename_action.take() {
+            (crate::tl!("Rename Action"), name, Box::new(move |n: &str| ("bactionrename", json!({ "action": node, "name": n }))))
+        } else if let Some((node, which, name)) = app.canvas.rename_label.take() {
+            (crate::tl!("Rename Label"), name, Box::new(move |n: &str| ("bparameterrename", json!({ "parameter": node, "which": which, "name": n }))))
+        } else {
+            return;
+        };
     let label = title == crate::tl!("Rename Label");
     let (mut ok, mut cancel) = (false, false);
     crate::modal::instant(ctx, egui::Id::unique("cc_rename_element")).show(ctx, |ui| {
@@ -942,12 +954,7 @@ impl MarkStyle {
     /// The wide see-through band drawn under a highlighted mark, in `color`: its lines only.
     fn glow(color: Color32) -> MarkStyle {
         let none = Color32::TRANSPARENT;
-        MarkStyle {
-            line: Stroke::new(7.0, color.gamma_multiply(0.35)),
-            accent: none,
-            grip: none,
-            fill: none,
-        }
+        MarkStyle { line: Stroke::new(7.0, color.gamma_multiply(0.35)), accent: none, grip: none, fill: none }
     }
 }
 
@@ -970,7 +977,9 @@ fn paint_marks(app: &CadApp, ctx: &egui::Context, p: &Painter, xf: &Xf) {
         if let Some(r) = m.parameter_node().filter(|n| alerts.contains(n)).and_then(|_| alert_rect(m, xf)) {
             paint_alert(p, r);
             if pointer.is_some_and(|q| r.contains(q)) {
-                let tip = crate::tl!("No action has been associated with this parameter. To associate an action, use the BACTION command or the Actions tab of the Block Authoring Palettes.");
+                let tip = crate::tl!(
+                    "No action has been associated with this parameter. To associate an action, use the BACTION command or the Actions tab of the Block Authoring Palettes."
+                );
                 let g = p.layout(tip.to_string(), FontId::proportional(12.0), t.text, 280.0);
                 let tr = Rect::from_min_size(r.right_bottom() + vec2(6.0, 4.0), g.size() + vec2(10.0, 8.0));
                 p.rect_filled(tr, 3.0, t.cmd_bg);

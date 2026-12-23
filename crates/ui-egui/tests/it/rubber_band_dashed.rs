@@ -21,11 +21,8 @@ fn moves_rubber_band_is_dashed() {
     let mut app = CadApp::new(session, Services::default());
     app.canvas.zoom_pending = false;
     app.ui.start_tab = false;
-    let mut h = Harness::builder()
-        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
-        .with_size(vec2(1400.0, 900.0))
-        .wgpu()
-        .build_ui_state(
+    let mut h =
+        Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1400.0, 900.0)).wgpu().build_ui_state(
             |ui, app: &mut CadApp| {
                 app.logic(ui.ctx());
                 app.ui(ui);
@@ -73,11 +70,8 @@ fn started(cmd: &str, base: Vec2) -> (Harness<'static, CadApp>, egui::Pos2, egui
     let mut app = CadApp::new(session, Services::default());
     app.canvas.zoom_pending = false;
     app.ui.start_tab = false;
-    let mut h = Harness::builder()
-        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
-        .with_size(vec2(1400.0, 900.0))
-        .wgpu()
-        .build_ui_state(
+    let mut h =
+        Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1400.0, 900.0)).wgpu().build_ui_state(
             |ui, app: &mut CadApp| {
                 app.logic(ui.ctx());
                 app.ui(ui);

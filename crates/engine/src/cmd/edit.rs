@@ -296,7 +296,12 @@ impl Interactive for UndoM {
                 Control::None => "None",
                 Control::One => "One",
             };
-            let msg = format!("Current settings: Auto = {}, Control = {control}, Combine = {}, Layer = {}", on(c.auto), yes(c.combine_view), yes(c.combine_layer));
+            let msg = format!(
+                "Current settings: Auto = {}, Control = {control}, Combine = {}, Layer = {}",
+                on(c.auto),
+                yes(c.combine_view),
+                yes(c.combine_layer)
+            );
             s.echo(msg);
         }
         Ok(Step::Continue)

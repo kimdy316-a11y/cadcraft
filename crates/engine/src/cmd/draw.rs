@@ -23,9 +23,9 @@ mod spline;
 mod text;
 
 use circle::{CircleM, run_arc, run_circle};
+use ellipse::EllipseM;
 pub(crate) use ellipse::ellipse_machine;
 pub(crate) use ellipse::run_ellipse;
-use ellipse::EllipseM;
 use line_pline::{LineM, PlineM, run_line, run_pline};
 use point::{DonutM, PointM, RayM, run_donut, run_point, run_ray};
 use polygon::{PolygonM, run_polygon};

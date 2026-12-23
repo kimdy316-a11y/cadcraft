@@ -129,7 +129,13 @@ fn run_bparameter(s: &mut Session, p: &Value) -> Result<Value> {
                 None | Some(Value::Null) => 0.0,
                 Some(v) => v.as_f64().filter(|a| a.is_finite()).ok_or_else(|| bad("bparameter", "`baseAngle` is a number of degrees"))?.to_radians(),
             };
-            ParameterSpec::Rotation { base: to_block(at, base), end: to_block(end, base), base_angle, label, grips: grips_param("bparameter", p, 1, 1)? }
+            ParameterSpec::Rotation {
+                base: to_block(at, base),
+                end: to_block(end, base),
+                base_angle,
+                label,
+                grips: grips_param("bparameter", p, 1, 1)?,
+            }
         }
         Some("flip") => {
             let start = point_param(p, "base").ok_or_else(|| bad("bparameter", "`base` ([x, y]) is required"))?;
@@ -297,14 +303,22 @@ impl Followed {
             }
             Followed::Xy { base, end, .. } => {
                 let corner = Vec2::new(end.x, base.y);
-                [segment_distance(*base, corner, p), segment_distance(corner, *end, p), label((*base + corner) * 0.5), label((corner + *end) * 0.5), (Vec2::new(base.x, end.y) - p).len()]
-                    .into_iter()
-                    .fold(f64::INFINITY, f64::min)
+                [
+                    segment_distance(*base, corner, p),
+                    segment_distance(corner, *end, p),
+                    label((*base + corner) * 0.5),
+                    label((corner + *end) * 0.5),
+                    (Vec2::new(base.x, end.y) - p).len(),
+                ]
+                .into_iter()
+                .fold(f64::INFINITY, f64::min)
             }
             Followed::Point { at, label_at, .. } => (*at - p).len().min(segment_distance(*at, *label_at, p)).min(label(*label_at)),
             Followed::Lookup { at, .. } => (*at - p).len().min(label(*at)),
             // On the circle the radius sweeps, its radius line, or the base point.
-            Followed::Rotation { base, end, .. } => ((p - *base).len() - (*end - *base).len()).abs().min(segment_distance(*base, *end, p)).min((p - *base).len()),
+            Followed::Rotation { base, end, .. } => {
+                ((p - *base).len() - (*end - *base).len()).abs().min(segment_distance(*base, *end, p)).min((p - *base).len())
+            }
             Followed::Flip { base, end, label_at, .. } => segment_distance(*base, *end, p).min(label(*label_at)),
         }
     }
@@ -554,7 +568,9 @@ fn add(
             let frame = frame.iter().map(|p| *p + base).collect();
             ActionSpec::PolarStretch { parameter: param.node(), point, frame, selection, vertices, rotate_only: opts.rotate_only.clone(), at }
         }
-        _ => return Err(bad("baction", "`type` is \"move\", \"scale\", \"stretch\", \"polarstretch\", \"rotate\", \"flip\", \"array\" or \"lookup\"")),
+        _ => {
+            return Err(bad("baction", "`type` is \"move\", \"scale\", \"stretch\", \"polarstretch\", \"rotate\", \"flip\", \"array\" or \"lookup\""));
+        }
     };
     let node = add_action(s.doc_mut()?, &block, &spec).map_err(|e| bad("baction", e))?;
     // Active in the visibility state the editor shows, as a parameter added there is.
@@ -782,7 +798,15 @@ impl BparameterM {
 
     /// An XY parameter's preview: its two dimensions, each with extension lines and its label,
     /// out from the box `start`–`end` by `x_off` and `y_off`.
-    fn xy_preview(&self, end: Vec2, x_off: f64, y_off: f64, labels: [String; 2], h: f64, text: &dyn Fn(Vec2, String) -> EntityKind) -> Vec<EntityKind> {
+    fn xy_preview(
+        &self,
+        end: Vec2,
+        x_off: f64,
+        y_off: f64,
+        labels: [String; 2],
+        h: f64,
+        text: &dyn Fn(Vec2, String) -> EntityKind,
+    ) -> Vec<EntityKind> {
         use crate::cmd::helpers::line;
         let (b, e) = (self.start, end);
         let [hd, vd] = cadcraft_doc::dynblock::xy_dimensions(b, e, x_off, y_off);
@@ -819,7 +843,9 @@ impl Interactive for BparameterM {
     fn prompt(&self, s: &Session) -> Prompt {
         match self.stage {
             PStage::Type => Prompt::new("Enter parameter type", KW).kw(&TYPES.iter().map(|(k, _)| *k).collect::<Vec<_>>()),
-            PStage::Start if self.polar || self.xy => Prompt::new("Specify base point", Accept::POINT).kw(&["Name", "Label", "Chain", "Description", "Palette"]),
+            PStage::Start if self.polar || self.xy => {
+                Prompt::new("Specify base point", Accept::POINT).kw(&["Name", "Label", "Chain", "Description", "Palette"])
+            }
             PStage::XyX => Prompt::new("Specify location of the horizontal dimension", Accept::POINT),
             PStage::XyY => Prompt::new("Specify location of the vertical dimension", Accept::POINT),
             PStage::XyGrips => Prompt::new("Enter number of grips", KW).kw(&["0", "1", "2", "4"]).default("1"),
@@ -847,7 +873,9 @@ impl Interactive for BparameterM {
             PStage::Description => Prompt::new("Enter property description", Accept::TEXT),
             PStage::RotBase => Prompt::new("Specify base point", Accept::POINT).kw(&["Name", "Label", "Description", "Palette"]),
             PStage::RotRadius => Prompt::new("Specify radius of parameter", Accept::POINT).base(self.start),
-            PStage::RotAngle => Prompt::new("Specify default rotation angle", Accept::POINT_OR_NUMBER).kw(&["Base angle"]).default("0").base(self.start),
+            PStage::RotAngle => {
+                Prompt::new("Specify default rotation angle", Accept::POINT_OR_NUMBER).kw(&["Base angle"]).default("0").base(self.start)
+            }
             PStage::RotBaseAngle => Prompt::new("Specify base angle", Accept::POINT_OR_NUMBER).default("0").base(self.start),
             PStage::FlipBase => Prompt::new("Specify base point of reflection line", Accept::POINT).kw(&["Name", "Label", "Description", "Palette"]),
             PStage::FlipEnd => Prompt::new("Specify endpoint of reflection line", Accept::POINT).base(self.start),
@@ -996,20 +1024,22 @@ impl Interactive for BparameterM {
         use crate::cmd::helpers::{circle, line};
         let h = (s.pixel_size() * 12.0).max(1e-9);
         let label = |prefix: &str| self.label.clone().unwrap_or_else(|| next_name(s, prefix, true));
-        let text = |at: Vec2, value: String| EntityKind::Text(cadcraft_doc::Text {
-            insert: at.to3(0.0),
-            align_pt: None,
-            height: h,
-            value,
-            rotation: 0.0,
-            width_factor: 1.0,
-            oblique: 0.0,
-            style: "Standard".into(),
-            halign: Default::default(),
-            valign: Default::default(),
-            backwards: false,
-            upside_down: false,
-        });
+        let text = |at: Vec2, value: String| {
+            EntityKind::Text(cadcraft_doc::Text {
+                insert: at.to3(0.0),
+                align_pt: None,
+                height: h,
+                value,
+                rotation: 0.0,
+                width_factor: 1.0,
+                oblique: 0.0,
+                style: "Standard".into(),
+                halign: Default::default(),
+                valign: Default::default(),
+                backwards: false,
+                upside_down: false,
+            })
+        };
         // A dimension from `a` to `b`, its line `off` to the left, the label in the middle.
         let dimension = |a: Vec2, b: Vec2, off: f64, name: String| {
             let d = b - a;
@@ -1099,7 +1129,6 @@ impl Interactive for BparameterM {
         }
     }
 }
-
 
 impl BparameterM {
     /// Input at a rotation, flip, XY, alignment or base point parameter's own prompts.
@@ -1323,9 +1352,13 @@ impl BactionM {
             Some(Followed::Point { .. }) => &[("Move", "M", "move"), ("sTretch", "T", "stretch")],
             Some(Followed::Rotation { .. }) => &[("Rotate", "R", "rotate")],
             Some(Followed::Flip { .. }) => &[("Flip", "F", "flip")],
-            Some(Followed::Polar { .. }) => {
-                &[("Array", "A", "array"), ("Move", "M", "move"), ("Scale", "S", "scale"), ("sTretch", "T", "stretch"), ("Polar stretch", "P", "polarstretch")]
-            }
+            Some(Followed::Polar { .. }) => &[
+                ("Array", "A", "array"),
+                ("Move", "M", "move"),
+                ("Scale", "S", "scale"),
+                ("sTretch", "T", "stretch"),
+                ("Polar stretch", "P", "polarstretch"),
+            ],
             _ => &[("Array", "A", "array"), ("Move", "M", "move"), ("Scale", "S", "scale"), ("sTretch", "T", "stretch")],
         }
     }
@@ -1365,7 +1398,9 @@ impl Interactive for BactionM {
                     .base_opt(self.frame.last().copied())
             }
             AStage::Objects => self.select.prompt(),
-            AStage::Location if matches!(self.kind, "lookup" | "rotate" | "flip" | "scale" | "array") => Prompt::new("Specify action location", Accept::POINT),
+            AStage::Location if matches!(self.kind, "lookup" | "rotate" | "flip" | "scale" | "array") => {
+                Prompt::new("Specify action location", Accept::POINT)
+            }
             AStage::Location => Prompt::new("Specify action location", Accept::POINT).kw(&["Multiplier", "Offset"]),
         }
     }
@@ -1432,7 +1467,17 @@ impl Interactive for BactionM {
                         self.point = self.nearest_point(*p).map_or(ParamPoint::End, |q| q.0);
                     }
                     _ => match text_of(&i).and_then(|t| {
-                        keyword(t, &[("sTart point", "T"), ("Second point", "S"), ("Start", "Start"), ("Second", "Second"), ("Xcorner", "X"), ("Ycorner", "Y")])
+                        keyword(
+                            t,
+                            &[
+                                ("sTart point", "T"),
+                                ("Second point", "S"),
+                                ("Start", "Start"),
+                                ("Second", "Second"),
+                                ("Xcorner", "X"),
+                                ("Ycorner", "Y"),
+                            ],
+                        )
                     }) {
                         Some("sTart point" | "Start") => self.point = ParamPoint::Base,
                         Some("Xcorner") if xy => self.point = ParamPoint::EndXBaseY,

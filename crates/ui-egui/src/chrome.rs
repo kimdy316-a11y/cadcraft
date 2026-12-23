@@ -72,7 +72,9 @@ fn quick_access(ui: &mut egui::Ui) -> Option<&'static str> {
     small_arrow(ui.painter(), pos2(mark.right() + 7.0, badge.center().y), t.text_dim);
     icons::describe_control(ui, &resp, "Application Menu", None, false);
     egui::Popup::menu(&resp).show(|ui| {
-        for (cmd, label) in [("new", "New"), ("open", "Open"), ("qsave", "Save"), ("saveas", "Save As"), ("export", "Export"), ("plot", "Print"), ("close", "Close")] {
+        for (cmd, label) in
+            [("new", "New"), ("open", "Open"), ("qsave", "Save"), ("saveas", "Save As"), ("export", "Export"), ("plot", "Print"), ("close", "Close")]
+        {
             if ui.button(crate::i18n::t(label)).clicked() {
                 clicked = Some(cmd);
                 ui.close();
@@ -278,23 +280,131 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
     });
 }
 
-/// File tabs: switcher, "+", Start, open drawings.
+/// Room the + after the last tab takes.
+const PLUS_W: f32 = 26.0;
+
+/// The menu of the button at the left end of the file tabs: Start and every open drawing (the
+/// current one bold with a dot), then New Drawing, New..., Open..., Save All and Close All.
+fn file_tabs_menu(app: &mut CadApp, button: &egui::Response) {
+    let t = Tokens::get();
+    let titles: Vec<(Option<usize>, String, bool)> =
+        std::iter::once((None, crate::tl!("Start").to_string(), app.ui.start_tab || app.session.docs.is_empty()))
+            .chain(app.session.docs.iter().enumerate().map(|(i, d)| {
+                let mark = if d.is_dirty() { "*" } else { "" };
+                (Some(i), format!("{}{mark}", d.title), i == app.session.active && !app.ui.start_tab)
+            }))
+            .collect();
+    let mut pick: Option<Option<usize>> = None;
+    let mut command: Option<&str> = None;
+    egui::Popup::menu(button).width(300.0).show(|ui| {
+        let row = |ui: &mut egui::Ui, label: &str, icon: Option<Icon>, current: bool| -> bool {
+            let (rect, resp) = ui.allocate_exact_size(vec2(300.0, 24.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::MenuItem, true, current, label));
+            if resp.hovered() || current {
+                ui.painter().rect_filled(rect, 0.0, if resp.hovered() { t.control_hover } else { t.chrome_dark });
+            }
+            if current {
+                ui.painter().circle_filled(pos2(rect.left() + 12.0, rect.center().y), 2.5, t.text);
+            }
+            if let Some(icon) = icon {
+                icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(14.0, 14.0)), icon, false);
+            }
+            let at = pos2(rect.left() + 26.0, rect.center().y);
+            ui.painter().text(at, egui::Align2::LEFT_CENTER, label, crate::theme::body(), t.text);
+            if current {
+                // Bold: the name again a hair to the right.
+                ui.painter().text(at + vec2(0.6, 0.0), egui::Align2::LEFT_CENTER, label, crate::theme::body(), t.text);
+            }
+            resp.clicked()
+        };
+        for (index, title, current) in &titles {
+            if row(ui, title, None, *current) {
+                pick = Some(*index);
+            }
+        }
+        ui.separator();
+        for (label, icon, id) in [
+            ("New Drawing", Some(Icon::Plus), "new"),
+            ("New...", Some(Icon::New), "ui.newtemplate"),
+            ("Open...", Some(Icon::Open), "ui.open"),
+            ("Save All", Some(Icon::Save), "saveall"),
+            ("Close All", Some(Icon::Close), "closeall"),
+        ] {
+            if row(ui, crate::i18n::t(label), icon, false) {
+                command = Some(id);
+            }
+        }
+        if pick.is_some() || command.is_some() {
+            ui.close();
+        }
+    });
+    match pick {
+        Some(None) => app.ui.start_tab = true,
+        Some(Some(i)) => {
+            app.ui.start_tab = false;
+            if i != app.session.active {
+                let _ = app.run("document.switch", serde_json::json!({ "index": i }));
+            }
+        }
+        None => {}
+    }
+    match command {
+        Some("saveall") => save_all(app),
+        Some(id) => {
+            if id == "new" {
+                app.ui.start_tab = false;
+            }
+            app.start(id);
+        }
+        None => {}
+    }
+}
+
+/// Save every open drawing that has changes: those with a file are saved there; the first one
+/// without asks for its name as Save does.
+fn save_all(app: &mut CadApp) {
+    let back = app.session.active;
+    let mut unnamed = None;
+    for i in 0..app.session.docs.len() {
+        let Some(d) = app.session.docs.get(i) else { continue };
+        if !d.is_dirty() {
+            continue;
+        }
+        if d.path.is_none() {
+            unnamed.get_or_insert(i);
+            continue;
+        }
+        let _ = app.run("document.switch", serde_json::json!({ "index": i }));
+        app.start("qsave");
+    }
+    match unnamed {
+        Some(i) => {
+            let _ = app.run("document.switch", serde_json::json!({ "index": i }));
+            app.start("qsave");
+        }
+        None => {
+            let _ = app.run("document.switch", serde_json::json!({ "index": back }));
+        }
+    }
+}
+
+/// File tabs: the file tabs menu, Start, open drawings and the + for a new one.
 pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     egui::Panel::top("cc_file_tabs").exact_size(26.0).frame(egui::Frame::NONE.fill(t.strip)).show(ui, |ui| {
         let r = ui.max_rect();
         let mut x = r.left() + 4.0;
+        // The file tabs menu, as AutoCAD's: Start and every open drawing (the current one marked),
+        // then New Drawing, New..., Open..., Save All and Close All.
         let ib = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
-        icons::paint(ui.painter(), ib.shrink(1.0), Icon::Switcher, false);
-        x += 24.0;
-        let plus = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
-        let presp = ui.interact(plus, ui.scope_id().with("tab+"), Sense::click());
-        icons::paint(ui.painter(), plus.shrink(2.0), Icon::Plus, false);
-        icons::describe_control(ui, &presp, "New Drawing", None, false);
-        if presp.on_hover_text(crate::tl!("New Drawing")).clicked() {
-            app.start("new");
-            app.ui.start_tab = false;
+        let iresp = ui.interact(ib, ui.scope_id().with("tab_menu"), Sense::click());
+        if iresp.hovered() {
+            ui.painter().rect_filled(ib.expand(1.0), 3.0, t.control_hover.gamma_multiply(0.5));
         }
+        icons::paint(ui.painter(), ib.shrink(1.0), Icon::Switcher, false);
+        icons::describe_control(ui, &iresp, "File tabs menu", None, false);
+        let iresp = iresp.on_hover_text(crate::tl!("File tabs menu"));
+        file_tabs_menu(app, &iresp);
         x += 24.0;
         // `label` is the drawing's name; `dirty` adds the unsaved-changes mark, kept visible when a
         // long name is cut short.
@@ -348,19 +458,7 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
             ui.painter().vline(tr.right(), tr.y_range(), Stroke::new(1.0, t.border));
             (resp.clicked(), close, resp)
         };
-        let (c, _, _) = tab(
-            ui,
-            x,
-            crate::tl!("Start"),
-            false,
-            app.ui.start_tab || app.session.docs.is_empty(),
-            false,
-            START_TAB_W,
-            ui.scope_id().with("tab_start"),
-        );
-        if c {
-            app.ui.start_tab = true;
-        }
+        let start_x = x;
         x += START_TAB_W;
         let mut switch_to = None;
         let mut close = None;
@@ -381,12 +479,42 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
         let current = app.session.docs.get(app.session.active).map(|_| app.session.active);
         let uid = current.map(|i| app.session.docs[i].uid);
         let follow = !scrolled || prev_uid != uid;
-        let plan = file_tab_plan(titles.len(), current, bar_right - x, prev_start, follow);
+        let plan = file_tab_plan(titles.len(), current, bar_right - x - PLUS_W, prev_start, follow);
         ui.ctx().data_mut(|d| {
             d.insert_temp(run_id, (plan.shown.start, uid, !follow && plan.arrow_room > 0.0 && current.is_some_and(|c| !plan.shown.contains(&c))))
         });
-        let tabs_right = bar_right - plan.list_room - plan.arrow_room;
+        let tabs_right = bar_right - PLUS_W - plan.list_room - plan.arrow_room;
         let outer_clip = ui.clip_rect();
+        // The + and Start come first in the Tab order (before the scroll arrows and the drawings),
+        // wherever the + is drawn.
+        // The + for a new drawing sits just after the last tab, as AutoCAD's does (past the
+        // scroll arrow when the tabs overflow).
+        let tabs_end = x + plan.arrow_room + plan.shown.len() as f32 * plan.width;
+        let plus_x = if plan.arrow_room > 0.0 { tabs_right + plan.arrow_room } else { tabs_end };
+        let plus = Rect::from_min_size(pos2(plus_x + 4.0, r.top() + 4.0), vec2(18.0, 18.0));
+        let presp = ui.interact(plus, ui.scope_id().with("tab+"), Sense::click());
+        if presp.hovered() {
+            ui.painter().rect_filled(plus.expand(1.0), 3.0, t.control_hover.gamma_multiply(0.5));
+        }
+        icons::paint(ui.painter(), plus.shrink(2.0), Icon::Plus, false);
+        icons::describe_control(ui, &presp, "New Drawing", None, false);
+        if presp.on_hover_text(crate::tl!("New Drawing")).clicked() {
+            app.start("new");
+            app.ui.start_tab = false;
+        }
+        let (c, _, _) = tab(
+            ui,
+            start_x,
+            crate::tl!("Start"),
+            false,
+            app.ui.start_tab || app.session.docs.is_empty(),
+            false,
+            START_TAB_W,
+            ui.scope_id().with("tab_start"),
+        );
+        if c {
+            app.ui.start_tab = true;
+        }
         // The scroll arrows, one on each side of the run, dimmed and inert at its ends.
         let mut scroll = 0isize;
         if plan.arrow_room > 0.0 {

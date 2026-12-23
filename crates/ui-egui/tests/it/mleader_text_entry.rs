@@ -112,7 +112,17 @@ fn a_selected_multileader_shows_its_leader_and_text_properties() {
         std::fs::create_dir_all(&d).unwrap();
         h.render().unwrap().save(d.join("mleader-properties.png")).unwrap();
     }
-    for label in ["Multileader style", "Leader type", "Arrowhead size", "Horizontal landing", "Landing distance", "Text style", "Justify", "Line space factor", "Background mask"] {
+    for label in [
+        "Multileader style",
+        "Leader type",
+        "Arrowhead size",
+        "Horizontal landing",
+        "Landing distance",
+        "Text style",
+        "Justify",
+        "Line space factor",
+        "Background mask",
+    ] {
         assert!(h.query_by_label(label).is_some(), "{label}");
     }
 }

@@ -209,7 +209,11 @@ pub(crate) fn dropdown(
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text_color);
     if lit && enabled {
         let c = pos2(rect.right() - 10.0, rect.center().y);
-        ui.painter().add(Shape::convex_polygon(vec![pos2(c.x - 5.0, c.y - 2.5), pos2(c.x + 5.0, c.y - 2.5), pos2(c.x, c.y + 3.0)], t.text, Stroke::NONE));
+        ui.painter().add(Shape::convex_polygon(
+            vec![pos2(c.x - 5.0, c.y - 2.5), pos2(c.x + 5.0, c.y - 2.5), pos2(c.x, c.y + 3.0)],
+            t.text,
+            Stroke::NONE,
+        ));
     }
     resp.widget_info(|| {
         let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, shown);
@@ -245,40 +249,37 @@ pub(crate) fn dropdown(
     if let Some(h) = hl {
         ctx.data_mut(|d| d.insert_temp(hl_id, h));
     }
-    let area = egui::Area::new(id.with("list"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(pos2(rect.left(), rect.bottom() + 1.0))
-        .show(&ctx, |ui| {
-            egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).show(ui, |ui| {
-                ui.set_width(rect.width());
-                egui::ScrollArea::vertical().id_salt(id.with("scroll")).max_height(row_h * 12.0).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (i, label) in labels.iter().enumerate() {
-                        let (r, item) = ui.allocate_exact_size(vec2(rect.width(), row_h), Sense::click());
-                        let on = current == Some(i);
-                        if item.hovered() || hl == Some(i) {
-                            ui.painter().rect_filled(r, 0.0, t.control_hover);
-                        } else if on {
-                            ui.painter().rect_filled(r, 0.0, t.control);
-                        }
-                        let mut x = r.left() + 4.0;
-                        if sample_w > 0.0 {
-                            let sr = Rect::from_min_size(pos2(x, r.top() + 2.0), vec2(sample_w, r.height() - 4.0));
-                            paint(ui.painter(), sr, Some(i));
-                            x = sr.right() + 6.0;
-                        }
-                        ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), t.text);
-                        item.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, label));
-                        if (on && ctx.data(|d| d.get_temp::<bool>(id.with("scrolled"))).is_none()) || (moved && hl == Some(i)) {
-                            item.scroll_to_me(Some(egui::Align::Center));
-                        }
-                        if item.clicked() {
-                            chosen = Some(i);
-                        }
+    let area = egui::Area::new(id.with("list")).order(egui::Order::Foreground).fixed_pos(pos2(rect.left(), rect.bottom() + 1.0)).show(&ctx, |ui| {
+        egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).show(ui, |ui| {
+            ui.set_width(rect.width());
+            egui::ScrollArea::vertical().id_salt(id.with("scroll")).max_height(row_h * 12.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, label) in labels.iter().enumerate() {
+                    let (r, item) = ui.allocate_exact_size(vec2(rect.width(), row_h), Sense::click());
+                    let on = current == Some(i);
+                    if item.hovered() || hl == Some(i) {
+                        ui.painter().rect_filled(r, 0.0, t.control_hover);
+                    } else if on {
+                        ui.painter().rect_filled(r, 0.0, t.control);
                     }
-                });
+                    let mut x = r.left() + 4.0;
+                    if sample_w > 0.0 {
+                        let sr = Rect::from_min_size(pos2(x, r.top() + 2.0), vec2(sample_w, r.height() - 4.0));
+                        paint(ui.painter(), sr, Some(i));
+                        x = sr.right() + 6.0;
+                    }
+                    ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), t.text);
+                    item.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, label));
+                    if (on && ctx.data(|d| d.get_temp::<bool>(id.with("scrolled"))).is_none()) || (moved && hl == Some(i)) {
+                        item.scroll_to_me(Some(egui::Align::Center));
+                    }
+                    if item.clicked() {
+                        chosen = Some(i);
+                    }
+                }
             });
         });
+    });
     ctx.data_mut(|d| d.insert_temp(id.with("scrolled"), true));
     let outside = ctx.input(|i| i.pointer.any_pressed()) && !area.response.contains_pointer() && !resp.contains_pointer();
     if chosen.is_some() || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {

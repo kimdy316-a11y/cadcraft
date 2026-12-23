@@ -146,8 +146,16 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
         HatchPattern { name: "SOLID", description: "Solid fill", lines: vec![] },
         // More of the patterns drafters reach for, under their common names; the line families
         // are CADCraft's own (inches at scale 1).
-        HatchPattern { name: "ANGLE", description: "Angle steel", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.275), &[0.2, -0.075]), pl(90.0, (0.0, 0.0), (0.0, 0.275), &[0.2, -0.075])] },
-        HatchPattern { name: "AR-B816", description: "8x16 block elevation, stretcher bond", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 8.0), &[]), pl(90.0, (0.0, 0.0), (8.0, 16.0), &[8.0, -8.0])] },
+        HatchPattern {
+            name: "ANGLE",
+            description: "Angle steel",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.275), &[0.2, -0.075]), pl(90.0, (0.0, 0.0), (0.0, 0.275), &[0.2, -0.075])],
+        },
+        HatchPattern {
+            name: "AR-B816",
+            description: "8x16 block elevation, stretcher bond",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 8.0), &[]), pl(90.0, (0.0, 0.0), (8.0, 16.0), &[8.0, -8.0])],
+        },
         HatchPattern {
             name: "AR-BRELM",
             description: "Standard brick elevation, English bond",
@@ -158,7 +166,11 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
                 pl(90.0, (2.0, 2.667), (2.667, 8.0), &[2.667, -2.667]),
             ],
         },
-        HatchPattern { name: "AR-BRSTD", description: "Standard brick elevation", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 2.667), &[]), pl(90.0, (0.0, 0.0), (2.667, 8.0), &[2.667, -2.667])] },
+        HatchPattern {
+            name: "AR-BRSTD",
+            description: "Standard brick elevation",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 2.667), &[]), pl(90.0, (0.0, 0.0), (2.667, 8.0), &[2.667, -2.667])],
+        },
         HatchPattern {
             name: "AR-HBONE",
             description: "Standard brick, herringbone",
@@ -199,7 +211,11 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
                 pl(0.0, (0.0, 0.75), (0.0, 1.0), &[0.25, -0.75]),
             ],
         },
-        HatchPattern { name: "BRASS", description: "Brass material", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]), pl(0.0, (0.0, 0.125), (0.0, 0.25), &[0.125, -0.0625])] },
+        HatchPattern {
+            name: "BRASS",
+            description: "Brass material",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]), pl(0.0, (0.0, 0.125), (0.0, 0.25), &[0.125, -0.0625])],
+        },
         HatchPattern {
             name: "BRSTONE",
             description: "Brick and stone",
@@ -232,13 +248,27 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
                 pl(135.0, (0.125, -0.0625), (0.0, 0.353553), &[0.176777, -0.176777]),
             ],
         },
-        HatchPattern { name: "DOLMIT", description: "Geological rock layering", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]), pl(45.0, (0.0, 0.0), (0.0, std::f64::consts::FRAC_1_SQRT_2), &[0.353553, -std::f64::consts::FRAC_1_SQRT_2])] },
+        HatchPattern {
+            name: "DOLMIT",
+            description: "Geological rock layering",
+            lines: vec![
+                pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]),
+                pl(45.0, (0.0, 0.0), (0.0, std::f64::consts::FRAC_1_SQRT_2), &[0.353553, -std::f64::consts::FRAC_1_SQRT_2]),
+            ],
+        },
         HatchPattern {
             name: "FLEX",
             description: "Flexible material",
-            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[0.25, -0.25]), pl(45.0, (0.25, 0.0), (0.176777, 0.176777), &[0.0625, -0.229397, 0.0625, -0.353553])],
+            lines: vec![
+                pl(0.0, (0.0, 0.0), (0.0, 0.25), &[0.25, -0.25]),
+                pl(45.0, (0.25, 0.0), (0.176777, 0.176777), &[0.0625, -0.229397, 0.0625, -0.353553]),
+            ],
         },
-        HatchPattern { name: "GRATE", description: "Grated area", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.03125), &[]), pl(90.0, (0.0, 0.0), (0.0, 0.125), &[])] },
+        HatchPattern {
+            name: "GRATE",
+            description: "Grated area",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.03125), &[]), pl(90.0, (0.0, 0.0), (0.0, 0.125), &[])],
+        },
         HatchPattern {
             name: "HEX",
             description: "Hexagons",
@@ -248,19 +278,35 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
                 pl(60.0, (0.125, 0.0), (0.0, 0.216506), &[0.125, -0.25]),
             ],
         },
-        HatchPattern { name: "HOUND", description: "Houndstooth check", lines: vec![pl(0.0, (0.0, 0.0), (0.25, 0.0625), &[1.0, -0.5]), pl(90.0, (0.0, 0.0), (-0.25, 0.0625), &[1.0, -0.5])] },
+        HatchPattern {
+            name: "HOUND",
+            description: "Houndstooth check",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.25, 0.0625), &[1.0, -0.5]), pl(90.0, (0.0, 0.0), (-0.25, 0.0625), &[1.0, -0.5])],
+        },
         HatchPattern {
             name: "INSUL",
             description: "Insulation material",
-            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.375), &[]), pl(0.0, (0.0, 0.125), (0.0, 0.375), &[0.125, -0.125]), pl(0.0, (0.0, 0.25), (0.0, 0.375), &[0.125, -0.125])],
+            lines: vec![
+                pl(0.0, (0.0, 0.0), (0.0, 0.375), &[]),
+                pl(0.0, (0.0, 0.125), (0.0, 0.375), &[0.125, -0.125]),
+                pl(0.0, (0.0, 0.25), (0.0, 0.375), &[0.125, -0.125]),
+            ],
         },
-        HatchPattern { name: "MUDST", description: "Mud and sand", lines: vec![pl(0.0, (0.0, 0.0), (0.5, 0.25), &[0.25, -0.25, 0.0, -0.25, 0.0, -0.25])] },
+        HatchPattern {
+            name: "MUDST",
+            description: "Mud and sand",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.5, 0.25), &[0.25, -0.25, 0.0, -0.25, 0.0, -0.25])],
+        },
         HatchPattern {
             name: "PLAST",
             description: "Plastic material",
             lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]), pl(0.0, (0.0, 0.03125), (0.0, 0.25), &[]), pl(0.0, (0.0, 0.0625), (0.0, 0.25), &[])],
         },
-        HatchPattern { name: "SACNCR", description: "Concrete", lines: vec![pl(45.0, (0.0, 0.0), (0.0, 0.09375), &[]), pl(45.0, (0.066291, 0.0), (0.0, 0.09375), &[0.0, -0.09375])] },
+        HatchPattern {
+            name: "SACNCR",
+            description: "Concrete",
+            lines: vec![pl(45.0, (0.0, 0.0), (0.0, 0.09375), &[]), pl(45.0, (0.066291, 0.0), (0.0, 0.09375), &[0.0, -0.09375])],
+        },
         HatchPattern {
             name: "STARS",
             description: "Star of David",
@@ -270,7 +316,11 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
                 pl(120.0, (0.0625, 0.108253), (0.0, 0.216506), &[0.125, -0.125]),
             ],
         },
-        HatchPattern { name: "STEEL", description: "Steel material", lines: vec![pl(45.0, (0.0, 0.0), (0.0, 0.125), &[]), pl(45.0, (0.0, 0.0625), (0.0, 0.125), &[])] },
+        HatchPattern {
+            name: "STEEL",
+            description: "Steel material",
+            lines: vec![pl(45.0, (0.0, 0.0), (0.0, 0.125), &[]), pl(45.0, (0.0, 0.0625), (0.0, 0.125), &[])],
+        },
         HatchPattern {
             name: "SWAMP",
             description: "Swampy area",
@@ -281,7 +331,11 @@ pub fn standard_patterns() -> Vec<HatchPattern> {
                 pl(90.0, (0.046875, 0.0), (0.866025, 0.5), &[0.05, -1.682050]),
             ],
         },
-        HatchPattern { name: "TRANS", description: "Heat transfer material", lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]), pl(0.0, (0.0, 0.125), (0.0, 0.25), &[0.125, -0.125])] },
+        HatchPattern {
+            name: "TRANS",
+            description: "Heat transfer material",
+            lines: vec![pl(0.0, (0.0, 0.0), (0.0, 0.25), &[]), pl(0.0, (0.0, 0.125), (0.0, 0.25), &[0.125, -0.125])],
+        },
         HatchPattern {
             name: "TRIANG",
             description: "Equilateral triangles",

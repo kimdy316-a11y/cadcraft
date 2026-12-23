@@ -249,7 +249,15 @@ pub(super) fn field(d: &mut Dlg<'_>, r: [f32; 4], name: &str, current: &str, ena
 }
 
 /// A number field: the new value when it parses and lies in `range`.
-pub(super) fn number(d: &mut Dlg<'_>, r: [f32; 4], name: &str, current: f64, decimals: usize, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Option<f64> {
+pub(super) fn number(
+    d: &mut Dlg<'_>,
+    r: [f32; 4],
+    name: &str,
+    current: f64,
+    decimals: usize,
+    range: std::ops::RangeInclusive<f64>,
+    enabled: bool,
+) -> Option<f64> {
     let shown = format!("{current:.decimals$}");
     field(d, r, name, &shown, enabled).and_then(|t| t.parse::<f64>().ok()).filter(|v| range.contains(v))
 }

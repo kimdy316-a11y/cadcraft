@@ -397,7 +397,8 @@ fn fonts(app: &CadApp, ctx: &egui::Context, e: &mut Edits) -> Option<bool> {
         let families = ["Consolas", "Courier New", "Lucida Console", "Monospace"];
         let mut f = font.clone();
         d.edit([27.0, 99.0, 261.0, 126.0], &mut f, "Font", false);
-        if let Some(i) = list(d, [27.0, 128.0, 261.0, 230.0], "Font list", &families, families.iter().position(|x| *x == font).unwrap_or(usize::MAX)) {
+        if let Some(i) = list(d, [27.0, 128.0, 261.0, 230.0], "Font list", &families, families.iter().position(|x| *x == font).unwrap_or(usize::MAX))
+        {
             e.extras.push(("CMDFONT".into(), json!(families[i])));
         }
         let styles = ["Regular", "Italic", "Bold", "Bold Italic"];
@@ -517,18 +518,28 @@ fn area_picture(p: &egui::Painter, r: Rect, s: &cadcraft_engine::Settings) {
     let green = Color32::from_rgb(0x30, 0xE0, 0x30);
     let yellow = Color32::from_rgb(0xE0, 0xE0, 0x30);
     p.line_segment([pos2(r.left(), r.top() + r.height() * 0.8), pos2(r.right(), r.top() + r.height() * 0.8)], Stroke::new(1.0, green));
-    p.line_segment([pos2(r.left() + r.width() * 0.2, r.top()), pos2(r.left() + r.width() * 0.2, r.bottom())], Stroke::new(1.0, Color32::from_gray(200)));
+    p.line_segment(
+        [pos2(r.left() + r.width() * 0.2, r.top()), pos2(r.left() + r.width() * 0.2, r.bottom())],
+        Stroke::new(1.0, Color32::from_gray(200)),
+    );
     let frame = Rect::from_min_max(pos2(r.left() + r.width() * 0.43, r.top() + 6.0), pos2(r.right() - 4.0, r.bottom() - 20.0));
     p.rect_stroke(frame, 0.0, Stroke::new(1.0, Color32::from_rgb(0xD0, 0x20, 0x30)), egui::StrokeKind::Middle);
     for (fx, fy) in [(0.6, 0.25), (0.92, 0.25), (0.6, 0.65), (0.92, 0.65)] {
         p.circle_stroke(pos2(r.left() + r.width() * fx, r.top() + r.height() * fy), r.height() * 0.15, Stroke::new(1.0, yellow));
     }
-    let window = Rect::from_min_max(pos2(r.left() + 9.0, r.top() + r.height() * 0.23), pos2(r.left() + r.width() * 0.36, r.top() + r.height() * 0.77));
+    let window =
+        Rect::from_min_max(pos2(r.left() + 9.0, r.top() + r.height() * 0.23), pos2(r.left() + r.width() * 0.36, r.top() + r.height() * 0.77));
     if s.selectionarea {
         p.rect_filled(window, 0.0, fill(s.windowareacolor));
     }
-    p.extend(egui::Shape::dashed_line(&[window.left_top(), window.right_top(), window.right_bottom(), window.left_bottom(), window.left_top()], Stroke::new(1.0, Color32::WHITE), 3.0, 2.0));
-    let crossing = Rect::from_min_max(pos2(r.left() + r.width() * 0.59, r.top() + 10.0), pos2(r.left() + r.width() * 0.9, r.top() + r.height() * 0.65));
+    p.extend(egui::Shape::dashed_line(
+        &[window.left_top(), window.right_top(), window.right_bottom(), window.left_bottom(), window.left_top()],
+        Stroke::new(1.0, Color32::WHITE),
+        3.0,
+        2.0,
+    ));
+    let crossing =
+        Rect::from_min_max(pos2(r.left() + r.width() * 0.59, r.top() + 10.0), pos2(r.left() + r.width() * 0.9, r.top() + r.height() * 0.65));
     if s.selectionarea {
         p.rect_filled(crossing, 0.0, fill(s.crossingareacolor));
     }
@@ -539,7 +550,15 @@ fn area_picture(p: &egui::Painter, r: Rect, s: &cadcraft_engine::Settings) {
 fn contextual_tabs(app: &CadApp, ctx: &egui::Context, e: &mut Edits) -> Option<bool> {
     let shown = win32::window(ctx, "contextual_tabs", crate::tl!("Ribbon Contextual Tab State Options"), vec2(753.0, 224.0), |d| {
         d.offset(55.0, 148.0);
-        super::acad::extra_check(app, d, e, (80.0, 227.0), crate::tl!("Retain pickfirst selections when commands are invoked from a contextual tab"), "RIBBONRETAINPICK", true);
+        super::acad::extra_check(
+            app,
+            d,
+            e,
+            (80.0, 227.0),
+            crate::tl!("Retain pickfirst selections when commands are invoked from a contextual tab"),
+            "RIBBONRETAINPICK",
+            true,
+        );
         super::acad::extra_field(app, d, e, [80.0, 253.0, 147.0, 286.0], "RIBBONSELECTLIMIT", "2500");
         d.text(164.0, 270.0, crate::tl!("Object selection maximum for contextual tab display"), true);
         buttons(d, ("OK", [435.0, 307.0, 546.0, 338.0]), [555.0, 307.0, 666.0, 338.0], [674.0, 307.0, 785.0, 338.0])
@@ -551,7 +570,13 @@ fn contextual_tabs(app: &CadApp, ctx: &egui::Context, e: &mut Edits) -> Option<b
 fn signatures(ctx: &egui::Context) -> Option<bool> {
     let shown = win32::window(ctx, "digital_signatures", crate::tl!("Digital Signatures"), vec2(560.0, 330.0), |d| {
         let head = d.r(30.0, 60.0, 540.0, 110.0);
-        d.ui.painter().text(head.left_center(), Align2::LEFT_CENTER, crate::tl!("No digital ID was found on this computer."), FontId::proportional(14.0), Color32::from_rgb(0x00, 0x33, 0x99));
+        d.ui.painter().text(
+            head.left_center(),
+            Align2::LEFT_CENTER,
+            crate::tl!("No digital ID was found on this computer."),
+            FontId::proportional(14.0),
+            Color32::from_rgb(0x00, 0x33, 0x99),
+        );
         let body = d.r(30.0, 120.0, 530.0, 250.0);
         let galley = d.ui.fonts_mut(|f| {
             f.layout(

@@ -15,8 +15,8 @@ const MAX_TEXT: usize = 4 << 20;
 
 /// AutoCAD's standard lineweights (mm), used when a file has no lineweight table.
 const STANDARD_LINEWEIGHTS: [f64; 27] = [
-    0.0, 0.05, 0.09, 0.10, 0.13, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.53, 0.60, 0.65, 0.70, 0.80, 0.90, 1.00, 1.06, 1.20,
-    1.40, 1.58, 2.00, 2.11,
+    0.0, 0.05, 0.09, 0.10, 0.13, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.53, 0.60, 0.65, 0.70, 0.80, 0.90, 1.00, 1.06, 1.20, 1.40,
+    1.58, 2.00, 2.11,
 ];
 
 /// Read a `.ctb` file's bytes as the table `name` (such as `AF.ctb`).

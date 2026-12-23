@@ -12,7 +12,9 @@ fn items(app: &CadApp) -> Vec<(String, String, bool)> {
         for e in es {
             match e {
                 // Labels mark access keys with `&`; compare what the menu shows.
-                Entry::Item { label, id, enabled, .. } => out.push((format!("{prefix}{}", cadcraft_ui_egui::win32::plain(label).0), id.clone(), *enabled)),
+                Entry::Item { label, id, enabled, .. } => {
+                    out.push((format!("{prefix}{}", cadcraft_ui_egui::win32::plain(label).0), id.clone(), *enabled))
+                }
                 Entry::Sub { label, children } => walk(&format!("{prefix}{}/", cadcraft_ui_egui::win32::plain(label).0), children, out),
             }
         }

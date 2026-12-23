@@ -38,8 +38,8 @@ pub mod control;
 pub mod credits;
 pub mod dialogs;
 pub mod docking;
-pub mod dsettings;
 mod drawing_fonts;
+pub mod dsettings;
 pub mod fault;
 pub mod framework;
 // The Find and Replace window behind the FIND command.
@@ -60,10 +60,15 @@ pub mod xrefs;
 
 pub mod blocks_palette;
 
+pub mod authoring;
+pub mod bclose_dialog;
+pub mod blockdlg;
 pub mod dyngrips;
 pub mod dyninput;
 pub mod gpu;
 pub mod grip_dyn;
+pub mod homebar;
+pub mod homebar_props;
 pub mod i18n;
 pub mod icons;
 pub mod keys;
@@ -87,16 +92,12 @@ pub mod title_bar;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates_ui;
 pub mod viewcube;
-pub mod vpscale;
 mod vpgrip;
-pub mod authoring;
-pub mod blockdlg;
-pub mod bclose_dialog;
-pub mod homebar;
-pub mod homebar_props;
+pub mod vpscale;
 pub mod wblock;
 mod window_edges;
 
+pub mod edit_menu;
 pub mod exchange;
 mod file_provider_app;
 pub mod file_providers;
@@ -104,9 +105,8 @@ pub mod hatcheditor;
 pub mod mask_dialog;
 pub mod ribbon_rows;
 pub mod ribbon_tabs;
-pub mod xref_attach;
 pub mod win32;
-pub mod edit_menu;
+pub mod xref_attach;
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;

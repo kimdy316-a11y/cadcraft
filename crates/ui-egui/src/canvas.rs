@@ -1441,7 +1441,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         app.canvas.action_menu = blockedit::action_at(app, ui.ctx(), &xf, hover_pos);
         app.canvas.param_menu = if app.canvas.action_menu.is_none() { blockedit::parameter_at(app, ui.ctx(), &xf, hover_pos) } else { None };
     }
-    let enter = app.canvas.action_menu.is_none() && app.canvas.param_menu.is_none() && crate::context_menu::in_command(app, ui, inside, pressed_secondary);
+    let enter =
+        app.canvas.action_menu.is_none() && app.canvas.param_menu.is_none() && crate::context_menu::in_command(app, ui, inside, pressed_secondary);
     if enter {
         if right_click_cancels_placing(app) {
             crate::cmdline::escape(app);
@@ -1558,7 +1559,10 @@ fn press_takes(app: &mut CadApp, xf: &Xf, ctx: &egui::Context, pos: Pos2) -> boo
     if app.session.prompting() {
         return true;
     }
-    crate::vpgrip::at(app, xf, Some(pos)).is_none() && crate::dyngrips::at(app, xf, Some(pos)).is_none() && grip_at(app, xf, Some(pos)).is_none() && blockedit::target(app, ctx, xf, Some(pos)).is_none()
+    crate::vpgrip::at(app, xf, Some(pos)).is_none()
+        && crate::dyngrips::at(app, xf, Some(pos)).is_none()
+        && grip_at(app, xf, Some(pos)).is_none()
+        && blockedit::target(app, ctx, xf, Some(pos)).is_none()
 }
 
 /// Toggle the unsnapped vertex under the pointer, or submit the normal snapped point.
@@ -1638,7 +1642,10 @@ fn press_at(app: &mut CadApp, xf: &Xf, ctx: &egui::Context, pos: Pos2, mods: egu
 /// Whether the command `id` draws its objects segment by segment from the prompt's base point, so
 /// the line from it to the cursor is the next segment itself, not a rubber band.
 fn draws_segments(id: Option<&str>) -> bool {
-    matches!(id, Some("line" | "pline" | "3dpoly" | "trace" | "sketch" | "mline" | "leader" | "qleader" | "mleader" | "spline" | "revcloud" | "wipeout"))
+    matches!(
+        id,
+        Some("line" | "pline" | "3dpoly" | "trace" | "sketch" | "mline" | "leader" | "qleader" | "mleader" | "spline" | "revcloud" | "wipeout")
+    )
 }
 
 /// Whether the command `id` moves, copies, turns, scales or mirrors objects from a base point.
@@ -1859,7 +1866,8 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             // The base-to-cursor line is the rubber band: dashed, as drafters know it, so it
             // is not taken for an object being drawn.
             let base = app.session.current_prompt().and_then(|p| p.base);
-            let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) = extra.iter().partition(|e| rubber_band(e, base).is_some());
+            let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) =
+                extra.iter().partition(|e| rubber_band(e, base).is_some());
             let list = rebuilt_preview(&st.doc, objects, scale);
             draw_list(painter, &xf, &list, bg, false);
             for (a, b) in bands.into_iter().filter_map(|e| rubber_band(e, base)) {
@@ -1882,7 +1890,8 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             let id = app.session.active_command_id();
             let moving = moves_objects(id);
             let base = app.session.current_prompt().and_then(|p| p.base).filter(|_| moving || !draws_segments(id));
-            let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) = ents.iter().partition(|e| rubber_band(e, base).is_some());
+            let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) =
+                ents.iter().partition(|e| rubber_band(e, base).is_some());
             let list = rebuilt_preview(&st.doc, objects, scale);
             draw_list(painter, &xf, &list, bg, false);
             for e in bands {

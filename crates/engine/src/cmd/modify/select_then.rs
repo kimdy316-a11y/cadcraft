@@ -75,7 +75,10 @@ impl SelectThen {
     pub(super) fn new(op: Op) -> Self {
         // JOIN asks in its own words.
         let sel = if op == Op::Join {
-            SelectPhase { wording: Some(("Select source object or multiple objects to join at once", "Select objects to join")), ..SelectPhase::default() }
+            SelectPhase {
+                wording: Some(("Select source object or multiple objects to join at once", "Select objects to join")),
+                ..SelectPhase::default()
+            }
         } else {
             SelectPhase::default()
         };
@@ -451,11 +454,16 @@ impl SelectThen {
     fn scale_reference_prompt(&self, s: &Session) -> Prompt {
         let base = self.pts.first().copied();
         // The lengths' defaults are 1 in the drawing's units, as AutoCAD shows them.
-        let one = s.try_doc().map(|d| crate::units::format_distance(1.0, d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or_else(|| "1.0000".into());
+        let one = s
+            .try_doc()
+            .map(|d| crate::units::format_distance(1.0, d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4)))
+            .unwrap_or_else(|| "1.0000".into());
         match (self.ref_len, self.ref_points, self.ref_from) {
             (None, _, None) => Prompt::new("Specify reference length", Accept::POINT_OR_NUMBER).kw(&["Copy"]).default(one.clone()),
             (None, _, Some(p)) | (Some(_), true, Some(p)) => Prompt::new("Specify second point", Accept::POINT).base(p),
-            (Some(_), false, _) => Prompt::new("Specify new length", Accept::POINT_OR_NUMBER).kw(&["Points", "Copy"]).default(one.clone()).base_opt(base).distance(),
+            (Some(_), false, _) => {
+                Prompt::new("Specify new length", Accept::POINT_OR_NUMBER).kw(&["Points", "Copy"]).default(one.clone()).base_opt(base).distance()
+            }
             (Some(_), true, None) => Prompt::new("Specify first point", Accept::POINT),
         }
     }

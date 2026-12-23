@@ -15,11 +15,8 @@ fn harness() -> Harness<'static, CadApp> {
     let mut session = Session::empty();
     session.open_drawing(Drawing::new_imperial(), "Object snap list", None);
     let app = CadApp::new(session, Services::default());
-    let mut h = Harness::builder()
-        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
-        .with_size(vec2(1600.0, 1000.0))
-        .wgpu()
-        .build_ui_state(
+    let mut h =
+        Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1600.0, 1000.0)).wgpu().build_ui_state(
             |ui, app: &mut CadApp| {
                 app.logic(ui.ctx());
                 app.ui(ui);
@@ -52,7 +49,8 @@ fn the_list_turns_snaps_on_and_off_and_stays_open() {
     open_list(&mut h);
     shot(&mut h, "osnap-1-list");
     // Every running snap is listed, in AutoCAD's order, each showing whether it is on.
-    let rows: Vec<_> = h.query_all(by().role(Role::CheckBox)).filter(|n| mode::ALL.iter().any(|(_, m)| n.accesskit_node().label().as_deref() == Some(*m))).collect();
+    let rows: Vec<_> =
+        h.query_all(by().role(Role::CheckBox)).filter(|n| mode::ALL.iter().any(|(_, m)| n.accesskit_node().label().as_deref() == Some(*m))).collect();
     let names: Vec<String> = rows.iter().filter_map(|n| n.accesskit_node().label()).collect();
     let want: Vec<String> = mode::ALL.iter().map(|(_, n)| (*n).to_string()).collect();
     assert_eq!(names, want);

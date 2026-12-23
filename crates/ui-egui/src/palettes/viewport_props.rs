@@ -24,13 +24,14 @@ fn yes_no(b: bool) -> &'static str {
 pub(super) fn rows(ui: &mut egui::Ui, v: &Viewport, r: &Rows<'_>, bad: &mut Option<String>) -> Option<Value> {
     let mut out: Option<Value> = None;
     let h = &r.handle;
-    let field = |ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, label: &str, key: &str, shown: String, make: &dyn Fn(f64) -> Value| {
-        prop_row(ui, label, |ui| {
-            if let Some(f) = number(edit_field(ui, ui.scope_id().with(("vp", key, h)), shown), bad) {
-                *out = Some(make(f));
-            }
-        });
-    };
+    let field =
+        |ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, label: &str, key: &str, shown: String, make: &dyn Fn(f64) -> Value| {
+            prop_row(ui, label, |ui| {
+                if let Some(f) = number(edit_field(ui, ui.scope_id().with(("vp", key, h)), shown), bad) {
+                    *out = Some(make(f));
+                }
+            });
+        };
     let (cx, cy) = (v.center.x, v.center.y);
     field(ui, &mut out, bad, "Center X", "cx", (r.len)(cx), &|f| json!({ "handle": h, "paperCenter": [f, cy] }));
     field(ui, &mut out, bad, "Center Y", "cy", (r.len)(cy), &|f| json!({ "handle": h, "paperCenter": [cx, f] }));

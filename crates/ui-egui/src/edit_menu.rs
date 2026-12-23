@@ -154,7 +154,10 @@ pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
     ];
     push(&mut groups, vec![Entry::Sub { label: "Group".into(), children: group }]);
     push(&mut groups, vec![own(ADD_SELECTED, "A&dd Selected")]);
-    push(&mut groups, [("selectsimilar", "Selec&t Similar"), ("ai_deselect", "Deselect &All")].iter().filter_map(|(id, l)| item(id, Some(l), None)).collect());
+    push(
+        &mut groups,
+        [("selectsimilar", "Selec&t Similar"), ("ai_deselect", "Deselect &All")].iter().filter_map(|(id, l)| item(id, Some(l), None)).collect(),
+    );
     let mut tools: Vec<Entry> = item("qselect", Some("&Quick Select..."), None).into_iter().collect();
     tools.push(own("quickcalc", "QuickCalc"));
     if find_command("count").is_some() {
@@ -329,12 +332,7 @@ fn add_selected(app: &mut CadApp) {
         app.set_status(crate::tl!("Add Selected can't make this kind of object yet.").to_string());
         return;
     };
-    let wanted = [
-        json!(e.common.layer),
-        json!(e.common.color.name()),
-        json!(e.common.linetype),
-        json!(e.common.lineweight.to_dxf()),
-    ];
+    let wanted = [json!(e.common.layer), json!(e.common.color.name()), json!(e.common.linetype), json!(e.common.lineweight.to_dxf())];
     let mut saved = Saved::default();
     for (name, value) in CURRENT.iter().zip(wanted) {
         if let Some(before) = cadcraft_engine::sysvars::get(&app.session, name)

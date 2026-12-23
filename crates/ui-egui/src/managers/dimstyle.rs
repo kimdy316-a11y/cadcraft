@@ -506,9 +506,10 @@ fn new_page(ui: &mut egui::Ui, d: &Drawing, st: &mut State) {
             // Styles for one kind of dimension (a style family's children) are not modeled: a new
             // style is for every dimension.
             let use_label = ui.label(crate::tl!("Use for:"));
-            let use_for = egui::ComboBox::from_id_salt("dimstyle_use_for").selected_text(crate::tl!("All dimensions")).width(330.0).show_ui(ui, |ui| {
-                let _ = ui.selectable_label(true, crate::tl!("All dimensions"));
-            });
+            let use_for =
+                egui::ComboBox::from_id_salt("dimstyle_use_for").selected_text(crate::tl!("All dimensions")).width(330.0).show_ui(ui, |ui| {
+                    let _ = ui.selectable_label(true, crate::tl!("All dimensions"));
+                });
             use_for.response.labelled_by(use_label.id);
         });
         ui.add_space(16.0);
@@ -576,8 +577,12 @@ fn edit_page(ui: &mut egui::Ui, d: &Drawing, st: &mut State, actions: &mut Vec<(
 
 /// OK on an editing page: the commands that keep its edits.
 fn finish_edit(d: &Drawing, st: &mut State, actions: &mut Vec<(&'static str, Value)>) {
-    let changed: Map<String, Value> =
-        st.values.iter().filter(|(k, v)| k.as_str() != "name" && st.original.get(k.as_str()) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let changed: Map<String, Value> = st
+        .values
+        .iter()
+        .filter(|(k, v)| k.as_str() != "name" && st.original.get(k.as_str()) != Some(*v))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     match st.target {
         Target::Modify if !changed.is_empty() => {
             let mut p = changed;
@@ -628,14 +633,19 @@ fn compare_page(ui: &mut egui::Ui, d: &Drawing, st: &mut State, current: &str, o
     });
     ui.separator();
     let style = |n: &str| {
-        let st = if n == OVERRIDES { d.dim_style(current).cloned().unwrap_or_default().with_overrides(overrides) } else { d.dim_style(n).cloned().unwrap_or_default() };
+        let st = if n == OVERRIDES {
+            d.dim_style(current).cloned().unwrap_or_default().with_overrides(overrides)
+        } else {
+            d.dim_style(n).cloned().unwrap_or_default()
+        };
         Value::Object(style_json(&st))
     };
     let (a, b) = (style(&st.selected), style(&st.compare_with));
     let same = st.selected == st.compare_with;
     let rows: Vec<&DimProp> = DIM_PROPS.iter().filter(|p| same || dim_value(p, &a) != dim_value(p, &b)).collect();
     let var = |p: &DimProp| cadcraft_engine::doc::DIMVARS.iter().find(|(_, f)| *f == p.field).map_or("", |(v, _)| *v);
-    let mut rows: Vec<(String, &str, String, String)> = rows.into_iter().map(|p| (crate::i18n::t(p.label).to_string(), var(p), shown(p, &a), shown(p, &b))).collect();
+    let mut rows: Vec<(String, &str, String, String)> =
+        rows.into_iter().map(|p| (crate::i18n::t(p.label).to_string(), var(p), shown(p, &a), shown(p, &b))).collect();
     rows.sort_by_key(|r| r.0.to_lowercase());
     ui.horizontal(|ui| {
         ui.label(if same {
@@ -646,7 +656,8 @@ fn compare_page(ui: &mut egui::Ui, d: &Drawing, st: &mut State, current: &str, o
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // The table as text, for pasting elsewhere.
             if ui.button(crate::tl!("Copy")).on_hover_text(crate::tl!("Copy this report to the clipboard")).clicked() {
-                let text: Vec<String> = rows.iter().map(|(l, v, x, y)| if same { format!("{l}\t{v}\t{x}") } else { format!("{l}\t{v}\t{x}\t{y}") }).collect();
+                let text: Vec<String> =
+                    rows.iter().map(|(l, v, x, y)| if same { format!("{l}\t{v}\t{x}") } else { format!("{l}\t{v}\t{x}\t{y}") }).collect();
                 ui.ctx().copy_text(text.join("\n"));
             }
         });

@@ -7,7 +7,7 @@
 
 use cadcraft_engine::{EditorKind, Input, TextEditor};
 use egui::text::{CCursor, CCursorRange};
-use egui::{Color32, FontId, Key, LayerId, RichText, Stroke, pos2};
+use egui::{Color32, FontId, Key, LayerId, Stroke, pos2, vec2};
 
 use crate::CadApp;
 use crate::theme::Tokens;
@@ -26,8 +26,24 @@ struct State {
     /// across drawings, so a draft never goes to another drawing's object.
     drawing: Option<u64>,
     text: String,
+    /// What the box opened with: Esc after a change asks whether to keep it.
+    initial: String,
+    /// Esc after a change: the Unsaved Changes question is up.
+    asking: bool,
     /// The box has taken the keyboard once (typing goes into it, not the command line).
     focused: bool,
+}
+
+/// A dimension's text as it shows in the box: the measurement where `<>` stands (or alone when
+/// the text is the measurement), as AutoCAD shows the value rather than its placeholder.
+fn shown(contents: &str, measured: &str) -> String {
+    if contents.is_empty() { measured.to_string() } else { contents.replacen("<>", measured, 1) }
+}
+
+/// The text to keep for a dimension: the measurement, where it still stands whole, goes back to
+/// `<>` so the value keeps following the geometry.
+fn stored(text: &str, measured: &str) -> String {
+    if !measured.is_empty() && text.contains(measured) { text.replacen(measured, "<>", 1) } else { text.to_string() }
 }
 
 fn state_id() -> egui::Id {
@@ -51,6 +67,11 @@ enum Done {
     Cancel,
 }
 
+/// Whether the one-line editor is open: it reads its own Esc (it may ask to keep the text).
+pub fn open(app: &CadApp) -> bool {
+    current(app).is_some()
+}
+
 /// Show the editor while TEXTEDIT asks for one line of text; clears its state otherwise.
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let Some(ed) = current(app) else {
@@ -63,7 +84,14 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let kept = ctx.data_mut(|d| d.get_temp::<State>(state_id())).filter(|st| st.key == ed.key && st.drawing == drawing);
     // A click outside counts from the frame after the box opened (not the double-click itself).
     let armed = kept.is_some();
-    let mut st = kept.unwrap_or_else(|| State { key: ed.key.clone(), drawing, text: mt.contents.clone(), focused: false });
+    let measured = match &ed.kind {
+        EditorKind::Dimension { measured } => Some(measured.clone()),
+        _ => None,
+    };
+    let mut st = kept.unwrap_or_else(|| {
+        let text = measured.as_deref().map_or_else(|| mt.contents.clone(), |m| shown(&mt.contents, m));
+        State { key: ed.key.clone(), drawing, initial: text.clone(), text, asking: false, focused: false }
+    });
 
     let (rect, scale) = app.canvas.xf.map_or((ctx.content_rect(), 20.0), |x| (x.rect, x.scale.max(1e-6)));
     let height = if mt.height > 0.0 && mt.height.is_finite() { mt.height } else { 0.2 };
@@ -126,26 +154,57 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                         .frame(egui::Frame::NONE)
                         .desired_width(width)
                         .show(ui);
-                    // It opens with the whole text selected, as AutoCAD's does: typing replaces it.
+                    // A text opens with the whole of it selected, as AutoCAD's does: typing replaces
+                    // it. A dimension opens with the cursor before its value, which typing
+                    // leaves in place.
                     if !st.focused {
                         out.response.request_focus();
                         let mut s = out.state;
-                        s.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(st.text.chars().count()))));
+                        let end = if measured.is_some() { 0 } else { st.text.chars().count() };
+                        s.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(end))));
                         s.store(ui.ctx(), edit_id());
                         st.focused = true;
+                    }
+                    // The measured value shows as a field, shaded as AutoCAD shades it.
+                    if let Some(m) = measured.as_deref().filter(|m| !m.is_empty())
+                        && let Some(at) = st.text.find(m)
+                    {
+                        let from = st.text[..at].chars().count();
+                        let to = from + m.chars().count();
+                        let a = out.galley.pos_from_cursor(CCursor::new(from));
+                        let b = out.galley.pos_from_cursor(CCursor::new(to));
+                        let field = egui::Rect::from_min_max(out.galley_pos + a.min.to_vec2(), out.galley_pos + vec2(b.min.x, a.max.y));
+                        ui.painter().rect_filled(field, 0.0, Color32::from_rgba_unmultiplied(0x80, 0x80, 0xFF, 70));
                     }
                     if out.response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         done = Done::Ok;
                     }
-                    if let EditorKind::Dimension { measured } = &ed.kind {
-                        ui.label(RichText::new(format!("<> = {measured}")).small().color(t.text_dim));
-                    }
                 });
         });
     let outside = ctx.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p)));
-    // An Esc while a shortcut is being recorded is the recorder's.
-    if !crate::keys::recording(ctx) && crate::framework::escape_pressed(ctx) {
-        done = Done::Cancel;
+    if st.asking {
+        // The Unsaved Changes question: Yes keeps the change, No drops it, Cancel goes back.
+        match unsaved_changes(app, ctx) {
+            Some(Answer::Yes) => done = Done::Ok,
+            Some(Answer::No) => done = Done::Cancel,
+            Some(Answer::Back) => st.asking = false,
+            None => {}
+        }
+    } else if !crate::keys::recording(ctx) && crate::framework::escape_pressed(ctx) {
+        // An Esc while a shortcut is being recorded is the recorder's. After a change Esc asks
+        // whether to keep it, as AutoCAD's text editor does (or does what was chosen to always do).
+        done = if st.text == st.initial {
+            Done::Cancel
+        } else {
+            match app.ui.mtext_escape {
+                Some(true) => Done::Ok,
+                Some(false) => Done::Cancel,
+                None => {
+                    st.asking = true;
+                    Done::No
+                }
+            }
+        };
     } else if armed && outside {
         done = Done::Ok;
     }
@@ -158,8 +217,9 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             let new = st.text.replace(['\r', '\n'], " ");
             let dimension = matches!(ed.kind, EditorKind::Dimension { .. });
             // Emptied: a text keeps its value, a dimension shows its measurement again.
+            let new = if new == st.initial { mt.contents.clone() } else { measured.as_deref().map_or(new.clone(), |m| stored(&new, m)) };
             let answer = match new.as_str() {
-                "" if dimension => (mt.contents != "<>").then(|| "<>".to_string()),
+                "" if dimension => (mt.contents != "<>" && !mt.contents.is_empty()).then(|| "<>".to_string()),
                 "" => None,
                 s if s == mt.contents => None,
                 _ => Some(new),
@@ -175,6 +235,70 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             app.session.cancel();
         }
     }
+}
+
+/// The answer to the Unsaved Changes question: keep the change, drop it, or go back to editing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Yes,
+    No,
+    Back,
+}
+
+/// Multiline Text - Unsaved Changes, as AutoCAD asks it after Esc in its text editors: "Do you
+/// want to save your text changes?" with Yes (Enter), No and Cancel (Esc), and Always perform my
+/// current choice, which makes Esc give that answer from then on. `None` while it waits.
+pub(crate) fn unsaved_changes(app: &mut CadApp, ctx: &egui::Context) -> Option<Answer> {
+    use crate::win32;
+    let always_id = egui::Id::unique("text_unsaved_always");
+    let mut always = ctx.data(|d| d.get_temp::<bool>(always_id)).unwrap_or(false);
+    let mut answer = None;
+    win32::with_light(ctx, || {
+        let shown = win32::window(ctx, "text_unsaved", crate::tl!("Multiline Text - Unsaved Changes"), vec2(724.0, 201.0), |d| {
+            let body = d.r(0.0, 41.0, 724.0, 136.0);
+            d.ui.painter().rect_filled(body, 0.0, Color32::WHITE);
+            // The warning sign: a yellow triangle with a black "!".
+            let c = d.p(37.0, 81.0);
+            let tri = vec![c + vec2(0.0, -12.0), c + vec2(12.5, 10.0), c + vec2(-12.5, 10.0)];
+            d.ui.painter().add(egui::Shape::convex_polygon(
+                tri,
+                Color32::from_rgb(0xF8, 0xC9, 0x1E),
+                Stroke::new(1.0, Color32::from_rgb(0xC8, 0x95, 0x00)),
+            ));
+            d.ui.painter().text(c + vec2(0.0, 1.5), egui::Align2::CENTER_CENTER, "!", FontId::proportional(14.0), Color32::BLACK);
+            let question = crate::tl!("Do you want to save your text changes?");
+            let at = d.ui.painter().text(
+                d.p(77.0, 76.0),
+                egui::Align2::LEFT_CENTER,
+                question,
+                FontId::proportional(15.0),
+                Color32::from_rgb(0x1E, 0x3A, 0x8A),
+            );
+            let label = d.ui.interact(at, d.ui.scope_id().with("question"), egui::Sense::hover());
+            label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, question));
+            d.check(28.0, 172.0, "Always perform my current choice", &mut always, true);
+            for (x, label, a) in [(372.0, "Yes", Answer::Yes), (487.0, "No", Answer::No), (602.0, "Cancel", Answer::Back)] {
+                if d.button([x, 153.0, x + 104.0, 187.0], label, true, a == Answer::Yes) {
+                    answer = Some(a);
+                }
+            }
+        });
+        if let Some((_, true)) = shown {
+            answer = Some(Answer::Back);
+        }
+    });
+    if answer.is_none() {
+        if ctx.input(|i| i.key_pressed(Key::Enter)) {
+            answer = Some(Answer::Yes);
+        } else if crate::framework::escape_pressed(ctx) {
+            answer = Some(Answer::Back);
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(always_id, always));
+    if always && let Some(a @ (Answer::Yes | Answer::No)) = answer {
+        app.ui.mtext_escape = Some(a == Answer::Yes);
+    }
+    answer
 }
 
 #[cfg(test)]

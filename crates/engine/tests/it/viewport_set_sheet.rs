@@ -56,7 +56,8 @@ fn display_off_and_on_and_the_sheet_box_from_properties() {
     s.execute("viewport.set", &json!({ "handle": h.hex(), "on": true })).unwrap();
     assert!(vp(&s, h).on);
     let before = vp(&s, h);
-    s.execute("viewport.set", &json!({ "handle": h.hex(), "paperCenter": [150, 90], "height": before.height * 2.0, "width": before.width + 10.0 })).unwrap();
+    s.execute("viewport.set", &json!({ "handle": h.hex(), "paperCenter": [150, 90], "height": before.height * 2.0, "width": before.width + 10.0 }))
+        .unwrap();
     let v = vp(&s, h);
     assert_eq!((v.center.x, v.center.y), (150.0, 90.0));
     assert!(v.height > before.height && v.width > before.width);

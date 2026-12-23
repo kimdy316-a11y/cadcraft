@@ -262,7 +262,10 @@ fn ctb_files_in(dirs: &[std::path::PathBuf], warn: &mut Vec<String>) -> Vec<Plot
             if out.iter().any(|t| t.name.eq_ignore_ascii_case(&name)) || crate::file_access::check_read(&f).is_err() {
                 continue;
             }
-            match crate::capped_read::read_capped(&f, cadcraft_doc::MAX_TABLE_FILE).map_err(|e| e.to_string()).and_then(|b| cadcraft_doc::table_from_ctb(&name, &b)) {
+            match crate::capped_read::read_capped(&f, cadcraft_doc::MAX_TABLE_FILE)
+                .map_err(|e| e.to_string())
+                .and_then(|b| cadcraft_doc::table_from_ctb(&name, &b))
+            {
                 Ok(t) => out.push(t),
                 Err(e) => warn.push(format!("{}: {e}", f.display())),
             }

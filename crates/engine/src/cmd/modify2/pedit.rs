@@ -603,9 +603,7 @@ impl Interactive for PeditM {
         match self.phase {
             PPhase::MSelect | PPhase::MConvert | PPhase::MMain | PPhase::MWidth | PPhase::MFuzz => self.multi_prompt(),
             PPhase::Select => Prompt::new("Select polyline", Accept::POINT).kw(&["Multiple"]),
-            PPhase::Convert => {
-                Prompt::new("Do you want to turn it into one?", curves::KW).kw(&["Yes", "No"]).default("Y")
-            }
+            PPhase::Convert => Prompt::new("Do you want to turn it into one?", curves::KW).kw(&["Yes", "No"]).default("Y"),
             PPhase::Main => {
                 let closed = self.poly(s).is_some_and(|p| p.closed);
                 let first = if closed { "Open" } else { "Close" };

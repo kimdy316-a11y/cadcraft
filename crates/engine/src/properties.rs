@@ -162,7 +162,9 @@ pub fn mask_value(bg: Option<&cadcraft_doc::MTextBackground>) -> Value {
             "useBackground": b.mask & 2 != 0 || b.color.is_none(),
             "color": b.color.map_or_else(|| "Red".to_string(), |c| c.name()),
         }),
-        Some(b) => json!({ "on": false, "offset": b.scale, "useBackground": false, "color": b.color.map_or_else(|| "Red".to_string(), |c| c.name()) }),
+        Some(b) => {
+            json!({ "on": false, "offset": b.scale, "useBackground": false, "color": b.color.map_or_else(|| "Red".to_string(), |c| c.name()) })
+        }
         None => json!({ "on": false, "offset": 0.0, "useBackground": false, "color": "Red" }),
     }
 }

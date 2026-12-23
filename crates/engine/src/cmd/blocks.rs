@@ -370,7 +370,11 @@ fn run_block(s: &mut Session, p: &Value) -> Result<Value> {
     description::check_text("block", description)?;
     let units = match p.get("units") {
         None | Some(Value::Null) => 0,
-        Some(v) => v.as_u64().and_then(|u| u8::try_from(u).ok()).filter(|u| *u <= 24).ok_or_else(|| bad("block", "`units` must be an INSUNITS code from 0 to 24"))?,
+        Some(v) => v
+            .as_u64()
+            .and_then(|u| u8::try_from(u).ok())
+            .filter(|u| *u <= 24)
+            .ok_or_else(|| bad("block", "`units` must be an INSUNITS code from 0 to 24"))?,
     };
     let annotative = bool_or(p, "annotative", false);
     let base_z = p.get("base").and_then(|b| b.get(2)).and_then(Value::as_f64).filter(|z| z.is_finite()).unwrap_or(0.0);

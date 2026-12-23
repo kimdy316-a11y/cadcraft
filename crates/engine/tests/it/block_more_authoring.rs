@@ -297,7 +297,8 @@ fn action_selection_set_and_rename() {
     let (_, objs) = boxed(&mut s);
     let c = made(s.execute("circle", &json!({ "center": [5, 2], "radius": 1 })).unwrap());
     s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap();
-    s.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[8, -1], [11, 5]], "handles": objs, "at": [12, -2] })).unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[8, -1], [11, 5]], "handles": objs, "at": [12, -2] }))
+        .unwrap();
     let was = action(&s, "Stretch");
     // New: another frame, the circle with the box.
     let mut both: Vec<Value> = objs.iter().map(|h| json!(h)).collect();
@@ -366,8 +367,10 @@ fn stretch_frame_corner_grips_and_label_rename() {
     use cadcraft_engine::doc::dynblock::ElementPoint;
     let mut s = Session::new();
     let (_, objs) = boxed(&mut s);
-    let p = s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap()["node"].as_i64().unwrap();
-    s.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[8, -1], [11, 5]], "handles": objs, "at": [12, -2] })).unwrap();
+    let p =
+        s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap()["node"].as_i64().unwrap();
+    s.execute("baction", &json!({ "parameter": "Distance1", "type": "stretch", "frame": [[8, -1], [11, 5]], "handles": objs, "at": [12, -2] }))
+        .unwrap();
     let node = action(&s, "Stretch").node;
     s.pick_elements(&[node], false).unwrap();
     let grips = s.element_grips();
@@ -414,7 +417,8 @@ fn test_block_window() {
 fn value_sets() {
     let mut s = Session::new();
     boxed(&mut s);
-    let p = s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap()["node"].as_i64().unwrap();
+    let p =
+        s.execute("bparameter", &json!({ "type": "linear", "start": [0, 0], "end": [10, 0], "labelAt": [5, -3] })).unwrap()["node"].as_i64().unwrap();
     s.execute("bparametervalues", &json!({ "parameter": p, "type": "increment", "increment": 5, "minimum": 10, "maximum": 50 })).unwrap();
     let values = |s: &Session| match &dynamic_block(s.doc().unwrap(), "B").unwrap().parameters.iter().find(|q| i64::from(q.node) == p).unwrap().kind {
         ParameterKind::Linear { values, .. } => values.clone(),

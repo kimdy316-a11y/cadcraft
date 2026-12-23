@@ -214,7 +214,8 @@ fn left(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts, c: &mut Clicked) {
         group(ui, "Paper size", LEFT - 150.0, |ui, title| paper(ui, st, f, title));
         group(ui, "Number of copies", 126.0, |ui, title| {
             ui.add_enabled(f.printer, egui::DragValue::new(&mut st.copies).range(1..=999))
-                .labelled_by(title).on_disabled_hover_text(crate::tl!("A file holds one copy"));
+                .labelled_by(title)
+                .on_disabled_hover_text(crate::tl!("A file holds one copy"));
         });
     });
     ui.horizontal_top(|ui| {
@@ -286,18 +287,20 @@ fn printer(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
 fn paper(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts, title: egui::Id) {
     let device = f.choices.devices.iter().find(|dv| dv.name.eq_ignore_ascii_case(&st.page.device));
     let mut change = None;
-    let menu = egui::ComboBox::from_id_salt("plot_paper").selected_text(st.page.paper.as_str()).width(LEFT - 170.0).height(480.0).show_ui(ui, |ui| match device {
-        Some(dev) => {
-            for p in &dev.papers {
-                if ui.selectable_label(p.name == st.page.paper, &p.name).clicked() && p.name != st.page.paper {
-                    change = Some(json!(p.name));
+    let menu = egui::ComboBox::from_id_salt("plot_paper").selected_text(st.page.paper.as_str()).width(LEFT - 170.0).height(480.0).show_ui(ui, |ui| {
+        match device {
+            Some(dev) => {
+                for p in &dev.papers {
+                    if ui.selectable_label(p.name == st.page.paper, &p.name).clicked() && p.name != st.page.paper {
+                        change = Some(json!(p.name));
+                    }
                 }
             }
-        }
-        None => {
-            for p in cadcraft_render::PAPER_SIZES {
-                if ui.selectable_label(p.name == st.page.paper, p.name).clicked() && p.name != st.page.paper {
-                    change = Some(json!(p.name));
+            None => {
+                for p in cadcraft_render::PAPER_SIZES {
+                    if ui.selectable_label(p.name == st.page.paper, p.name).clicked() && p.name != st.page.paper {
+                        change = Some(json!(p.name));
+                    }
                 }
             }
         }
@@ -414,17 +417,17 @@ fn scale(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
     egui::Grid::new("plot_scale_values").num_columns(3).spacing(vec2(8.0, 6.0)).show(ui, |ui| {
         ui.add_enabled_ui(false, |ui| ui.label("1"));
         ui.add_enabled_ui(true, |ui| {
-            egui::ComboBox::from_id_salt("plot_scale_unit").selected_text(if inches { crate::tl!("inches") } else { crate::tl!("mm") }).width(80.0).show_ui(
-                ui,
-                |ui| {
+            egui::ComboBox::from_id_salt("plot_scale_unit")
+                .selected_text(if inches { crate::tl!("inches") } else { crate::tl!("mm") })
+                .width(80.0)
+                .show_ui(ui, |ui| {
                     if ui.selectable_label(inches, crate::tl!("inches")).clicked() {
                         st.inches = Some(true);
                     }
                     if ui.selectable_label(!inches, crate::tl!("mm")).clicked() {
                         st.inches = Some(false);
                     }
-                },
-            )
+                })
         });
         ui.label("=");
         ui.end_row();
@@ -459,21 +462,22 @@ fn right(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts, c: &mut Clicked) {
     group(ui, "Plot style table (pen assignments)", RIGHT, |ui, title| {
         ui.horizontal(|ui| {
             let mut change = None;
-            let menu = egui::ComboBox::from_id_salt("plot_ctb").selected_text(style_label(&st.page)).width(RIGHT - 70.0).height(360.0).show_ui(ui, |ui| {
-                if ui.selectable_label(style_label(&st.page) == "None", "None").clicked() && style_label(&st.page) != "None" {
-                    change = Some("None".to_string());
-                }
-                for name in &f.choices.styles {
-                    let on = name.eq_ignore_ascii_case(&st.page.plot_style_table);
-                    if ui.selectable_label(on, name).clicked() && !on {
-                        change = Some(name.clone());
+            let menu =
+                egui::ComboBox::from_id_salt("plot_ctb").selected_text(style_label(&st.page)).width(RIGHT - 70.0).height(360.0).show_ui(ui, |ui| {
+                    if ui.selectable_label(style_label(&st.page) == "None", "None").clicked() && style_label(&st.page) != "None" {
+                        change = Some("None".to_string());
                     }
-                }
-                ui.separator();
-                if ui.selectable_label(false, crate::tl!("New...")).clicked() {
-                    c.menu = Some((super::NEW_TABLE, Value::Null));
-                }
-            });
+                    for name in &f.choices.styles {
+                        let on = name.eq_ignore_ascii_case(&st.page.plot_style_table);
+                        if ui.selectable_label(on, name).clicked() && !on {
+                            change = Some(name.clone());
+                        }
+                    }
+                    ui.separator();
+                    if ui.selectable_label(false, crate::tl!("New...")).clicked() {
+                        c.menu = Some((super::NEW_TABLE, Value::Null));
+                    }
+                });
             menu.response.labelled_by(title);
             if let Some(name) = change {
                 apply_page_change(&mut st.page, "plotStyleTable", &json!(name));
@@ -546,7 +550,8 @@ fn options(ui: &mut egui::Ui, st: &mut PlotState) {
     let mut hide = false;
     ui.add_enabled(false, egui::Checkbox::new(&mut hide, crate::tl!("Hide paperspace objects")));
     let mut stamp = false;
-    ui.add_enabled(false, egui::Checkbox::new(&mut stamp, crate::tl!("Plot stamp on"))).on_disabled_hover_text(crate::tl!("Plot stamps are not available yet"));
+    ui.add_enabled(false, egui::Checkbox::new(&mut stamp, crate::tl!("Plot stamp on")))
+        .on_disabled_hover_text(crate::tl!("Plot stamps are not available yet"));
     ui.checkbox(&mut st.save_changes, crate::tl!("Save changes to layout"));
 }
 

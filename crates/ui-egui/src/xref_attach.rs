@@ -161,10 +161,21 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                     ui.painter().rect_filled(r, 0.0, egui::Color32::from_rgb(34, 41, 50));
                     match dlg.preview.as_ref().and_then(Option::as_ref) {
                         Some(tex) => {
-                            ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                            ui.painter().image(
+                                tex.id(),
+                                r,
+                                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                                egui::Color32::WHITE,
+                            );
                         }
                         None => {
-                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, crate::tl!("Preview not available"), egui::FontId::proportional(13.0), egui::Color32::GRAY);
+                            ui.painter().text(
+                                r.center(),
+                                egui::Align2::CENTER_CENTER,
+                                crate::tl!("Preview not available"),
+                                egui::FontId::proportional(13.0),
+                                egui::Color32::GRAY,
+                            );
                         }
                     }
                 });
@@ -200,13 +211,16 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             });
             ui.vertical(|ui| {
                 group(ui, "Path type", 220.0, |ui| {
-                    egui::ComboBox::from_id_salt("xref_path_type").width(200.0).selected_text(crate::i18n::t(PATH_TYPES[dlg.path_type])).show_ui(ui, |ui| {
-                        for (i, n) in PATH_TYPES.iter().enumerate() {
-                            ui.selectable_value(&mut dlg.path_type, i, crate::i18n::t(n));
-                        }
-                    })
-                    .response
-                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tl!("Path type")));
+                    egui::ComboBox::from_id_salt("xref_path_type")
+                        .width(200.0)
+                        .selected_text(crate::i18n::t(PATH_TYPES[dlg.path_type]))
+                        .show_ui(ui, |ui| {
+                            for (i, n) in PATH_TYPES.iter().enumerate() {
+                                ui.selectable_value(&mut dlg.path_type, i, crate::i18n::t(n));
+                            }
+                        })
+                        .response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tl!("Path type")));
                 });
                 group(ui, "Rotation", 220.0, |ui| {
                     ui.checkbox(&mut dlg.rotation_on_screen, crate::tl!("Specify On-screen"));
@@ -219,11 +233,16 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                 group(ui, "Block Unit", 220.0, |ui| {
                     ui.horizontal(|ui| {
                         let l = ui.label(crate::tl!("Unit:"));
-                        ui.add_enabled(false, egui::TextEdit::singleline(&mut crate::i18n::t(&dlg.unit.0).to_string()).desired_width(110.0)).labelled_by(l.id);
+                        ui.add_enabled(false, egui::TextEdit::singleline(&mut crate::i18n::t(&dlg.unit.0).to_string()).desired_width(110.0))
+                            .labelled_by(l.id);
                     });
                     ui.horizontal(|ui| {
                         let l = ui.label(crate::tl!("Factor:"));
-                        ui.add_enabled(false, egui::TextEdit::singleline(&mut format!("{}", (dlg.unit.1 * 10_000.0).round() / 10_000.0)).desired_width(110.0)).labelled_by(l.id);
+                        ui.add_enabled(
+                            false,
+                            egui::TextEdit::singleline(&mut format!("{}", (dlg.unit.1 * 10_000.0).round() / 10_000.0)).desired_width(110.0),
+                        )
+                        .labelled_by(l.id);
                     });
                 });
             });

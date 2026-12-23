@@ -193,7 +193,11 @@ fn arrow_menu(ui: &mut egui::Ui, name: &str, items: &[(&'static str, bool)]) -> 
     let t = crate::theme::Tokens::get();
     let (r, resp) = ui.allocate_exact_size(egui::vec2(14.0, 24.0), egui::Sense::click());
     let c = r.center();
-    ui.painter().add(egui::Shape::convex_polygon(vec![egui::pos2(c.x - 4.0, c.y - 2.0), egui::pos2(c.x + 4.0, c.y - 2.0), egui::pos2(c.x, c.y + 2.5)], t.text_dim, egui::Stroke::NONE));
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![egui::pos2(c.x - 4.0, c.y - 2.0), egui::pos2(c.x + 4.0, c.y - 2.0), egui::pos2(c.x, c.y + 2.5)],
+        t.text_dim,
+        egui::Stroke::NONE,
+    ));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(name)));
     let mut out = None;
     egui::Popup::menu(&resp).show(|ui| {
@@ -213,7 +217,10 @@ fn paint_attach(p: &egui::Painter, r: egui::Rect, enabled: bool) {
     let sheet = egui::Rect::from_min_max(egui::pos2(r.left() + 3.0, r.top()), egui::pos2(r.right() - 2.0, r.bottom()));
     p.rect_filled(sheet, 1.0, c);
     p.rect_filled(egui::Rect::from_min_max(egui::pos2(sheet.left(), sheet.center().y), sheet.max), 0.0, egui::Color32::from_rgb(240, 190, 60));
-    p.line_segment([egui::pos2(r.left() + 2.0, r.top() + 2.0), egui::pos2(r.left() + 2.0, r.bottom() - 4.0)], egui::Stroke::new(1.5, egui::Color32::WHITE));
+    p.line_segment(
+        [egui::pos2(r.left() + 2.0, r.top() + 2.0), egui::pos2(r.left() + 2.0, r.bottom() - 4.0)],
+        egui::Stroke::new(1.5, egui::Color32::WHITE),
+    );
 }
 
 /// The reload button's picture: two green arrows in a circle.
@@ -221,7 +228,9 @@ fn paint_reload(p: &egui::Painter, r: egui::Rect, enabled: bool) {
     let c = if enabled { egui::Color32::from_rgb(70, 200, 110) } else { egui::Color32::from_gray(110) };
     let ctr = r.center();
     let rad = r.width() * 0.4;
-    let arc = |from: f32, to: f32| -> Vec<egui::Pos2> { (0..=10).map(|i| from + (to - from) * i as f32 / 10.0).map(|a| ctr + egui::vec2(a.cos(), a.sin()) * rad).collect() };
+    let arc = |from: f32, to: f32| -> Vec<egui::Pos2> {
+        (0..=10).map(|i| from + (to - from) * i as f32 / 10.0).map(|a| ctr + egui::vec2(a.cos(), a.sin()) * rad).collect()
+    };
     p.add(egui::Shape::line(arc(0.3, 2.8), egui::Stroke::new(2.2, c)));
     p.add(egui::Shape::line(arc(3.4, 5.9), egui::Stroke::new(2.2, c)));
     let tip = |a: f32| ctr + egui::vec2(a.cos(), a.sin()) * rad;
@@ -276,16 +285,30 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     ui.painter().rect_filled(hrow, 0.0, t.panel);
     for (i, (name, _)) in cols.iter().enumerate() {
         let x = x_of(i, hrow.left());
-        ui.painter().text(egui::pos2(x + 8.0, hrow.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(name), egui::FontId::proportional(13.0), t.text);
+        ui.painter().text(
+            egui::pos2(x + 8.0, hrow.center().y),
+            egui::Align2::LEFT_CENTER,
+            crate::i18n::t(name),
+            egui::FontId::proportional(13.0),
+            t.text,
+        );
         if i > 0 {
             ui.painter().line_segment([egui::pos2(x, hrow.top() + 3.0), egui::pos2(x, hrow.bottom() - 3.0)], egui::Stroke::new(1.0, t.border));
         }
     }
     // Reference Name sorts (the arrow shows which way); a click turns it round.
-    let sort = ui.interact(egui::Rect::from_min_max(hrow.min, egui::pos2(x_of(1, hrow.left()), hrow.bottom())), ui.scope_id().with("xref-sort"), egui::Sense::click());
+    let sort = ui.interact(
+        egui::Rect::from_min_max(hrow.min, egui::pos2(x_of(1, hrow.left()), hrow.bottom())),
+        ui.scope_id().with("xref-sort"),
+        egui::Sense::click(),
+    );
     let ax = x_of(1, hrow.left()) - 14.0;
     let c = egui::pos2(ax, hrow.center().y);
-    let tri = if st.descending { vec![egui::pos2(c.x - 4.0, c.y - 2.0), egui::pos2(c.x + 4.0, c.y - 2.0), egui::pos2(c.x, c.y + 2.5)] } else { vec![egui::pos2(c.x - 4.0, c.y + 2.0), egui::pos2(c.x + 4.0, c.y + 2.0), egui::pos2(c.x, c.y - 2.5)] };
+    let tri = if st.descending {
+        vec![egui::pos2(c.x - 4.0, c.y - 2.0), egui::pos2(c.x + 4.0, c.y - 2.0), egui::pos2(c.x, c.y + 2.5)]
+    } else {
+        vec![egui::pos2(c.x - 4.0, c.y + 2.0), egui::pos2(c.x + 4.0, c.y + 2.0), egui::pos2(c.x, c.y - 2.5)]
+    };
     ui.painter().add(egui::Shape::convex_polygon(tri, t.text_dim, egui::Stroke::NONE));
     if sort.clicked() {
         st.descending = !st.descending;
@@ -311,7 +334,13 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     if !st.missing_only {
         icon(ui, y, false);
         let name_x = 22.0;
-        ui.painter().text(egui::pos2(list.left() + name_x, y + row_h / 2.0), egui::Align2::LEFT_CENTER, &current, egui::FontId::proportional(13.0), t.text);
+        ui.painter().text(
+            egui::pos2(list.left() + name_x, y + row_h / 2.0),
+            egui::Align2::LEFT_CENTER,
+            &current,
+            egui::FontId::proportional(13.0),
+            t.text,
+        );
         cell(ui, 1, y, crate::tl!("Opened"), t.text);
         cell(ui, 3, y, crate::tl!("Current"), t.text);
         y += row_h;
@@ -329,7 +358,13 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
         let indent = if st.tree { 16.0 } else { 0.0 };
         icon(ui, y, r.missing());
         let color = if r.missing() { t.warn } else { t.text };
-        ui.painter().text(egui::pos2(list.left() + 22.0 + indent, y + row_h / 2.0), egui::Align2::LEFT_CENTER, &r.name, egui::FontId::proportional(13.0), color);
+        ui.painter().text(
+            egui::pos2(list.left() + 22.0 + indent, y + row_h / 2.0),
+            egui::Align2::LEFT_CENTER,
+            &r.name,
+            egui::FontId::proportional(13.0),
+            color,
+        );
         cell(ui, 1, y, crate::i18n::t(&r.status), color);
         cell(ui, 2, y, &r.size.map(|k| format!("{k}KB")).unwrap_or_default(), t.text);
         cell(ui, 3, y, crate::i18n::t(if r.overlay { "Overlay" } else { "Attach" }), t.text);
@@ -373,7 +408,9 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
             ui.close();
         }
         ui.separator();
-        for (label, enabled) in [("Attach DWG...", true), ("Attach Image...", true), ("Attach DWF...", false), ("Attach DGN...", false), ("Attach PDF...", true)] {
+        for (label, enabled) in
+            [("Attach DWG...", true), ("Attach Image...", true), ("Attach DWF...", false), ("Attach DGN...", false), ("Attach PDF...", true)]
+        {
             if ui.add_enabled(enabled, egui::Button::new(crate::i18n::t(label))).clicked() {
                 act = Some(match label {
                     "Attach Image..." => Act::Start("imageattach"),
@@ -408,7 +445,12 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
             if st.preview == preview {
                 ui.painter().rect_filled(r, 2.0, t.control_hover);
             }
-            ui.painter().rect_stroke(r.shrink(3.0), 1.0, egui::Stroke::new(1.2, if preview { egui::Color32::from_rgb(110, 170, 230) } else { t.text }), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                r.shrink(3.0),
+                1.0,
+                egui::Stroke::new(1.2, if preview { egui::Color32::from_rgb(110, 170, 230) } else { t.text }),
+                egui::StrokeKind::Inside,
+            );
             b.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, st.preview == preview, crate::i18n::t(name)));
             if b.clicked() {
                 st.preview = preview;
@@ -419,7 +461,13 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
             let (pr, _) = ui.allocate_exact_size(egui::vec2(w, 140.0), egui::Sense::hover());
             ui.painter().rect_filled(pr, 0.0, egui::Color32::from_gray(90));
             if sel.len() == 1 {
-                ui.painter().text(pr.center(), egui::Align2::CENTER_CENTER, crate::tl!("Preview not available"), egui::FontId::proportional(13.0), t.text);
+                ui.painter().text(
+                    pr.center(),
+                    egui::Align2::CENTER_CENTER,
+                    crate::tl!("Preview not available"),
+                    egui::FontId::proportional(13.0),
+                    t.text,
+                );
             }
         } else if let Some(a) = details(ui, &sel) {
             act = Some(a);
@@ -480,13 +528,18 @@ fn app_rows<'a>(all: &'a [Row], selected: &[String]) -> Vec<&'a Row> {
     all.iter().filter(|r| selected.contains(&r.name)).collect()
 }
 
-
 /// A pane's title bar (File References, Details).
 fn pane_header(ui: &mut egui::Ui, title: &str) -> egui::Rect {
     let t = crate::theme::Tokens::get();
     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
     ui.painter().rect_filled(r, 0.0, t.chrome_dark);
-    ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(title), egui::FontId::proportional(14.0), t.text);
+    ui.painter().text(
+        egui::pos2(r.left() + 10.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::i18n::t(title),
+        egui::FontId::proportional(14.0),
+        t.text,
+    );
     r
 }
 
@@ -525,7 +578,8 @@ fn toolbar(app: &CadApp, ui: &mut egui::Ui, all: &[Row], st: &mut State, missing
         if tool(ui, "Attach DWG...", true, paint_attach).clicked() {
             act = Some(Act::Attach);
         }
-        let attach = [("Attach DWG...", true), ("Attach Image...", true), ("Attach DWF...", false), ("Attach DGN...", false), ("Attach PDF...", true)];
+        let attach =
+            [("Attach DWG...", true), ("Attach Image...", true), ("Attach DWF...", false), ("Attach DGN...", false), ("Attach PDF...", true)];
         match arrow_menu(ui, "Attach", &attach) {
             Some("Attach DWG...") => act = Some(Act::Attach),
             Some("Attach Image...") => act = Some(Act::Start("imageattach")),
@@ -536,13 +590,19 @@ fn toolbar(app: &CadApp, ui: &mut egui::Ui, all: &[Row], st: &mut State, missing
         if tool(ui, "Reload All References", !all.is_empty(), paint_reload).clicked() {
             act = Some(Act::Run("-xref", json!({ "option": "reload", "names": "*" })));
         }
-        if arrow_menu(ui, "Refresh/Reload All References", &[("Refresh", false), ("Reload All References", !all.is_empty())]) == Some("Reload All References") {
+        if arrow_menu(ui, "Refresh/Reload All References", &[("Refresh", false), ("Reload All References", !all.is_empty())])
+            == Some("Reload All References")
+        {
             act = Some(Act::Run("-xref", json!({ "option": "reload", "names": "*" })));
         }
         ui.add_space(6.0);
         let any = !st.selected.is_empty();
         tool(ui, "Change Path", any, paint_path);
-        if let Some(c) = arrow_menu(ui, "Change Path", &[("Make Absolute", any), ("Make Relative", any), ("Remove Path", any), ("Select New Path...", any), ("Find and Replace...", false)]) {
+        if let Some(c) = arrow_menu(
+            ui,
+            "Change Path",
+            &[("Make Absolute", any), ("Make Relative", any), ("Remove Path", any), ("Select New Path...", any), ("Find and Replace...", false)],
+        ) {
             act = path_act(app, all, &st.selected, c);
         }
         ui.add_space(6.0);
@@ -571,7 +631,8 @@ fn toolbar(app: &CadApp, ui: &mut egui::Ui, all: &[Row], st: &mut State, missing
 
 /// A Change Path choice for the selected references: the `-xref path` call that does it.
 fn path_act(app: &CadApp, all: &[Row], selected: &[String], choice: &str) -> Option<Act> {
-    let host_dir = app.session.state().ok().and_then(|st| st.path.clone()).and_then(|h| std::path::Path::new(&h).parent().map(std::path::Path::to_path_buf));
+    let host_dir =
+        app.session.state().ok().and_then(|st| st.path.clone()).and_then(|h| std::path::Path::new(&h).parent().map(std::path::Path::to_path_buf));
     let rows = app_rows(all, selected);
     let r = rows.first()?;
     let found = r.found.clone().unwrap_or_else(|| r.path.clone());
@@ -675,39 +736,41 @@ fn details(ui: &mut egui::Ui, sel: &[&Row]) -> Option<Act> {
         ("Found At", val(&|r| r.found.clone().unwrap_or_default())),
         ("Saved Path", val(&|r| r.path.clone())),
     ];
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 6, top: 4, bottom: 4 }).show(ui, |ui| egui::Grid::new("xref-details").num_columns(2).striped(false).spacing([12.0, 6.0]).show(ui, |ui| {
-        for (label, value) in rows {
-            ui.label(egui::RichText::new(crate::i18n::t(label)).color(t.text));
-            match (label, one) {
-                ("Type", Some(r)) => {
-                    let mut overlay = r.overlay;
-                    egui::ComboBox::from_id_salt("xref-detail-type").selected_text(value.clone()).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut overlay, false, crate::tl!("Attach"));
-                        ui.selectable_value(&mut overlay, true, crate::tl!("Overlay"));
-                    });
-                    if overlay != r.overlay {
-                        out = Some(Act::Run("-xref", json!({ "option": "type", "names": r.name, "exact": true, "overlay": overlay })));
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 6, top: 4, bottom: 4 }).show(ui, |ui| {
+        egui::Grid::new("xref-details").num_columns(2).striped(false).spacing([12.0, 6.0]).show(ui, |ui| {
+            for (label, value) in rows {
+                ui.label(egui::RichText::new(crate::i18n::t(label)).color(t.text));
+                match (label, one) {
+                    ("Type", Some(r)) => {
+                        let mut overlay = r.overlay;
+                        egui::ComboBox::from_id_salt("xref-detail-type").selected_text(value.clone()).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut overlay, false, crate::tl!("Attach"));
+                            ui.selectable_value(&mut overlay, true, crate::tl!("Overlay"));
+                        });
+                        if overlay != r.overlay {
+                            out = Some(Act::Run("-xref", json!({ "option": "type", "names": r.name, "exact": true, "overlay": overlay })));
+                        }
+                    }
+                    ("Saved Path", Some(r)) => {
+                        let id = egui::Id::unique(("xref-path-edit", &r.name));
+                        let mut text: String = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| r.path.clone());
+                        let edit = ui.add(egui::TextEdit::singleline(&mut text).desired_width(220.0));
+                        if edit.lost_focus() && text != r.path && !text.trim().is_empty() {
+                            out = Some(Act::Run("-xref", json!({ "option": "path", "names": r.name, "exact": true, "path": text.trim() })));
+                            ui.data_mut(|d| d.remove::<String>(id));
+                        } else if text != r.path {
+                            ui.data_mut(|d| d.insert_temp(id, text));
+                        } else {
+                            ui.data_mut(|d| d.remove::<String>(id));
+                        }
+                    }
+                    _ => {
+                        ui.label(egui::RichText::new(value).color(t.text_dim));
                     }
                 }
-                ("Saved Path", Some(r)) => {
-                    let id = egui::Id::unique(("xref-path-edit", &r.name));
-                    let mut text: String = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| r.path.clone());
-                    let edit = ui.add(egui::TextEdit::singleline(&mut text).desired_width(220.0));
-                    if edit.lost_focus() && text != r.path && !text.trim().is_empty() {
-                        out = Some(Act::Run("-xref", json!({ "option": "path", "names": r.name, "exact": true, "path": text.trim() })));
-                        ui.data_mut(|d| d.remove::<String>(id));
-                    } else if text != r.path {
-                        ui.data_mut(|d| d.insert_temp(id, text));
-                    } else {
-                        ui.data_mut(|d| d.remove::<String>(id));
-                    }
-                }
-                _ => {
-                    ui.label(egui::RichText::new(value).color(t.text_dim));
-                }
+                ui.end_row();
             }
-            ui.end_row();
-        }
-    }));
+        })
+    });
     out
 }

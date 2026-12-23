@@ -78,16 +78,19 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, height: f32) {
                             let l = ui.label(crate::tl!("Hatch type"));
                             let solid = pattern.eq_ignore_ascii_case("SOLID");
                             let mut pick = None;
-                            egui::ComboBox::from_id_salt("hatch_bar_type").width(120.0).selected_text(if solid { crate::tl!("Solid") } else { crate::tl!("Pattern") }).show_ui(ui, |ui| {
-                                if ui.selectable_label(!solid, crate::tl!("Pattern")).clicked() && solid {
-                                    pick = Some("ANSI31");
-                                }
-                                if ui.selectable_label(solid, crate::tl!("Solid")).clicked() {
-                                    pick = Some("SOLID");
-                                }
-                            })
-                            .response
-                            .labelled_by(l.id);
+                            egui::ComboBox::from_id_salt("hatch_bar_type")
+                                .width(120.0)
+                                .selected_text(if solid { crate::tl!("Solid") } else { crate::tl!("Pattern") })
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_label(!solid, crate::tl!("Pattern")).clicked() && solid {
+                                        pick = Some("ANSI31");
+                                    }
+                                    if ui.selectable_label(solid, crate::tl!("Solid")).clicked() {
+                                        pick = Some("SOLID");
+                                    }
+                                })
+                                .response
+                                .labelled_by(l.id);
                             if let Some(p) = pick {
                                 todo.push(Do::Set("HPNAME", json!(p)));
                             }
@@ -143,7 +146,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, height: f32) {
     for d in todo {
         let r = match d {
             Do::Keyword(k) => app.session.input(Input::Keyword(k.into())).map(|_| ()),
-            Do::Set(name, value) => app.run("setvar", json!({ "name": name, "value": value })).map(|_| ()).map_err(cadcraft_engine::EngineError::Other),
+            Do::Set(name, value) => {
+                app.run("setvar", json!({ "name": name, "value": value })).map(|_| ()).map_err(cadcraft_engine::EngineError::Other)
+            }
             Do::Close => app.session.input(Input::Enter).map(|_| ()),
         };
         if let Err(e) = r {
@@ -172,7 +177,8 @@ pub(crate) fn panel(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::U
     let title = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 20.0), rect.max);
     ui.painter().rect_filled(title, 0.0, t.chrome_dark);
     ui.painter().text(title.center(), Align2::CENTER_CENTER, crate::i18n::t(name), FontId::proportional(12.5), t.text_dim);
-    ui.painter().line_segment([pos2(rect.right() - 0.5, rect.top() + 4.0), pos2(rect.right() - 0.5, rect.bottom() - 4.0)], Stroke::new(1.0, t.border));
+    ui.painter()
+        .line_segment([pos2(rect.right() - 0.5, rect.top() + 4.0), pos2(rect.right() - 0.5, rect.bottom() - 4.0)], Stroke::new(1.0, t.border));
 }
 
 /// A tall button (icon over its name), filled while `on`; true when clicked.
@@ -246,25 +252,31 @@ pub(crate) fn color_combo(ui: &mut egui::Ui, id: &str, cur: &str, none: &str, la
             Some((v.to_string(), crate::i18n::t(&c.name()).to_string(), Some(c)))
         }))
         .collect();
-    let shown = colors.iter().find(|(v, _, _)| (cur.is_empty() && v == ".") || v.eq_ignore_ascii_case(cur)).map_or_else(|| cur.to_string(), |(_, l, _)| l.clone());
+    let shown = colors
+        .iter()
+        .find(|(v, _, _)| (cur.is_empty() && v == ".") || v.eq_ignore_ascii_case(cur))
+        .map_or_else(|| cur.to_string(), |(_, l, _)| l.clone());
     let mut out = None;
-    egui::ComboBox::from_id_salt(id).width(120.0).selected_text(shown).show_ui(ui, |ui| {
-        for (v, label, c) in colors {
-            let resp = ui
-                .horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                    if let Some(c) = c {
-                        crate::layers::swatch(ui.painter(), r, c);
-                    }
-                    ui.selectable_label(v.eq_ignore_ascii_case(cur) || (cur.is_empty() && v == "."), label)
-                })
-                .inner;
-            if resp.clicked() {
-                out = Some(v);
+    egui::ComboBox::from_id_salt(id)
+        .width(120.0)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (v, label, c) in colors {
+                let resp = ui
+                    .horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                        if let Some(c) = c {
+                            crate::layers::swatch(ui.painter(), r, c);
+                        }
+                        ui.selectable_label(v.eq_ignore_ascii_case(cur) || (cur.is_empty() && v == "."), label)
+                    })
+                    .inner;
+                if resp.clicked() {
+                    out = Some(v);
+                }
             }
-        }
-    })
-    .response
-    .labelled_by(label);
+        })
+        .response
+        .labelled_by(label);
     out
 }

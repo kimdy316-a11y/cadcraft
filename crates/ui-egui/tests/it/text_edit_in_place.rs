@@ -7,6 +7,7 @@ use cadcraft_engine::{EditorKind, Session};
 use cadcraft_ui_egui::{CadApp, Services};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
 struct Drawing {
@@ -82,6 +83,17 @@ fn press(h: &mut Harness<'_, CadApp>, key: Key) {
     h.run_steps(3);
 }
 
+fn click(h: &mut Harness<'_, CadApp>, label: &str) {
+    h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::Button).label(label)).click();
+    h.run_steps(4);
+}
+
+/// What the in-place box shows.
+fn box_text(h: &Harness<'_, CadApp>) -> String {
+    let node = h.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| n.is_focused()).expect("the box has the keyboard");
+    node.accesskit_node().value().unwrap_or_default()
+}
+
 const TEXT_AT: Vec2 = Vec2::new(4.0, 1.2);
 const ATTDEF_AT: Vec2 = Vec2::new(2.5, 11.2);
 const DIM_AT: Vec2 = Vec2::new(4.0, -14.0);
@@ -107,6 +119,8 @@ fn escape_and_an_emptied_box_leave_the_text_as_it_was() {
     double_click(&mut h, TEXT_AT);
     type_text(&mut h, "WORLD");
     press(&mut h, Key::Escape);
+    // After a change Esc asks whether to keep it, as AutoCAD does; No leaves the text as it was.
+    click(&mut h, "No");
     assert_eq!(value(&h, d.text), "HELLO");
     assert!(h.state().session.running.is_none(), "Esc ends the edit");
 
@@ -148,7 +162,8 @@ fn double_clicked_attribute_definition_is_edited_in_place() {
     double_click(&mut h, ATTDEF_AT);
     type_text(&mut h, "OTHER");
     press(&mut h, Key::Escape);
-    assert_eq!(value(&h, d.attdef), "D2", "Esc keeps it");
+    click(&mut h, "No");
+    assert_eq!(value(&h, d.attdef), "D2", "Esc and No keep it");
 }
 
 #[test]
@@ -158,16 +173,45 @@ fn double_clicked_dimension_edits_its_text_override() {
     let Some((EditorKind::Dimension { measured }, contents)) = editor(&h) else { panic!("no dimension editor: {:?}", editor(&h)) };
     assert_eq!(contents, "<>", "no override: the measured value");
     assert!(measured.starts_with("20"), "{measured}");
-    type_text(&mut h, "<> TYP");
+    // The box shows the value itself, not "<>" (AutoCAD shows the measurement as a field), with
+    // the cursor before it: typing goes in front and the value stays.
+    assert_eq!(box_text(&h), measured, "the box shows the measured value");
+    assert!(h.query_by_label_contains("<>").is_none(), "no <> anywhere in the editor");
+    type_text(&mut h, "TYP ");
     press(&mut h, Key::Enter);
-    assert_eq!(value(&h, d.dim), "<> TYP");
+    assert_eq!(value(&h, d.dim), "TYP <>", "the value is kept as the live measurement");
     h.state_mut().session.cancel();
 
     double_click(&mut h, DIM_AT);
-    assert_eq!(editor(&h).map(|e| e.1), Some("<> TYP".into()), "the editor shows the override");
-    type_text(&mut h, "<>");
+    assert_eq!(editor(&h).map(|e| e.1), Some("TYP <>".into()), "the editor edits the override");
+    assert_eq!(box_text(&h), format!("TYP {measured}"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(2);
+    press(&mut h, Key::Backspace);
     press(&mut h, Key::Enter);
-    assert_eq!(value(&h, d.dim), "", "<> alone is the measured value again");
+    assert_eq!(value(&h, d.dim), "", "an emptied box is the measured value again");
+}
+
+/// Esc after changing the text asks "Do you want to save your text changes?" with Yes, No and
+/// Cancel, as AutoCAD does; Esc with nothing changed just closes.
+#[test]
+fn escape_after_a_change_asks_whether_to_save_it() {
+    let (mut h, d) = harness();
+    double_click(&mut h, TEXT_AT);
+    press(&mut h, Key::Escape);
+    assert!(h.query_by_label("Yes").is_none(), "nothing changed: no question");
+    assert!(editor(&h).is_none());
+
+    double_click(&mut h, TEXT_AT);
+    type_text(&mut h, "WORLD");
+    press(&mut h, Key::Escape);
+    assert!(h.query_by_label("Yes").is_some() && h.query_by_label("Cancel").is_some(), "the question is up");
+    click(&mut h, "Cancel");
+    assert!(editor(&h).is_some(), "Cancel goes back to editing");
+    press(&mut h, Key::Escape);
+    click(&mut h, "Yes");
+    assert_eq!(value(&h, d.text), "WORLD", "Yes keeps the change");
+    assert!(editor(&h).is_none());
 }
 
 #[test]
@@ -228,4 +272,34 @@ fn undo_in_a_new_box_does_not_bring_back_another_objects_text() {
     press(&mut h, Key::Enter);
     assert_eq!(value(&h, d.attdef), "D1", "Ctrl+Z took another object's text");
     assert_eq!(value(&h, d.text), "WORLD");
+}
+
+/// Screenshots of the dimension box and the Unsaved Changes question (with CADCRAFT_TEXT_SHOTS).
+#[test]
+fn text_edit_screenshots() {
+    let Some(dir) = std::env::var_os("CADCRAFT_TEXT_SHOTS").map(std::path::PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = CadApp::new(Session::new(), Services::default());
+    app.run("dimlinear", json!({ "p1": [0, -10], "p2": [20, -10], "at": [10, -14] })).unwrap();
+    app.session.execute("view.set", &json!({ "center": [10, -12], "height": 20 })).unwrap();
+    app.canvas.zoom_pending = false;
+    let mut h = Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(vec2(1600.0, 1000.0))
+        .with_step_dt(1.0 / 60.0)
+        .wgpu()
+        .build_ui_state(
+            |ui, app: &mut CadApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            app,
+        );
+    h.run_steps(5);
+    double_click(&mut h, DIM_AT);
+    type_text(&mut h, "TYP ");
+    h.render().unwrap().save(dir.join("dim-box.png")).unwrap();
+    press(&mut h, Key::Escape);
+    h.run_steps(3);
+    h.render().unwrap().save(dir.join("unsaved.png")).unwrap();
 }
