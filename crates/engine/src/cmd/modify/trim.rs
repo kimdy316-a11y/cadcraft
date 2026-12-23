@@ -87,6 +87,77 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
     Ok(out)
 }
 
+/// The cutting or boundary edges of a drawing gathered once, object by object, for a preview
+/// that works out many trims at a time (TRIM's Crossing and Fence): gathering them from the
+/// drawing again for each pick made a crossing window over a crowded drawing take seconds.
+pub(crate) struct EdgeCache {
+    /// Each edge object's handle, the box round its segments and the segments.
+    per: Vec<(Handle, Bounds2, Vec<Segment>)>,
+    implied: bool,
+}
+
+impl EdgeCache {
+    /// The edges `edges` names (every visible object, or only the given ones), as
+    /// [`edge_segments`] gathers them.
+    pub(crate) fn new(s: &Session, edges: Edges) -> Result<EdgeCache> {
+        let d = s.doc()?;
+        let space = s.space();
+        let store = d.space(&space).ok_or(EngineError::NoDocument)?;
+        let mut budget = crate::snap::MAX_BLOCK_LEAVES;
+        let mut per = Vec::new();
+        let mut visit = |e: &Entity| {
+            if !d.is_visible(e) {
+                return;
+            }
+            let mut segs = Vec::new();
+            push_edge(&mut segs, d, &e.kind, edges.implied, None);
+            if let EntityKind::Insert(ins) = &e.kind {
+                crate::snap::reference_leaves(d, ins, &mut budget, &mut |part, place| push_edge(&mut segs, d, part, edges.implied, Some(place)));
+            }
+            let b = segs.iter().map(Segment::bounds).reduce(|a, b| a.union(&b)).unwrap_or(Bounds2::EMPTY);
+            per.push((e.handle, b, segs));
+        };
+        match edges.only {
+            Some(es) => {
+                let mut seen = std::collections::HashSet::new();
+                for e in es.iter().filter(|h| seen.insert(**h) && store.contains(**h)).filter_map(|h| d.entity(*h)) {
+                    visit(e);
+                }
+            }
+            None => {
+                for e in store.iter() {
+                    visit(e);
+                }
+            }
+        }
+        Ok(EdgeCache { per, implied: edges.implied })
+    }
+
+    /// [`edge_segments_over`] from the cache: the edges other than `exclude`, with the objects
+    /// `overlay` names in their pieces' place. `near`: only the edges that reach into this box
+    /// (a trim cuts its object only where an edge crosses it), unless the edges are implied.
+    pub(crate) fn segments(&self, s: &Session, edges: Edges, exclude: Handle, overlay: &Overlay, near: Option<Bounds2>) -> Result<Vec<Segment>> {
+        let d = s.doc()?;
+        let near = near.filter(|_| !self.implied);
+        let is_edge = |h: &Handle| edges.only.is_none_or(|es| es.contains(h));
+        let mut out = Vec::new();
+        for (h, b, segs) in &self.per {
+            match overlay.get(h) {
+                Some(pieces) => {
+                    for (ph, k) in pieces {
+                        if *ph != exclude && is_edge(ph) {
+                            push_edge(&mut out, d, k, edges.implied, None);
+                        }
+                    }
+                }
+                None if *h != exclude && near.is_none_or(|n| n.intersects(b)) => out.extend(segs.iter().cloned()),
+                None => {}
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// Adds to `out` the segments `kind` gives as a cutting or boundary edge (`implied`: EDGEMODE 1,
 /// [`implied_edge`]). `place`: the transform of the block reference that draws `kind`, for an
 /// object inside one; a circle or an arc under a non-uniform scale is then the ellipse it is

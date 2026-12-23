@@ -11,9 +11,7 @@ use serde_json::{Value, json};
 
 use super::curves::KW;
 use super::helpers::{line, lwpoly, rect_vertices};
-use super::modify::{
-    CUT_ONCE, Edges, Overlay, edge_segments, edge_segments_over, extend, extend_kind, extended, json_pick_error, trim, trim_kind, trimmed,
-};
+use super::modify::{CUT_ONCE, EdgeCache, Edges, Overlay, edge_segments, extend, extend_kind, extended, json_pick_error, trim, trim_kind, trimmed};
 use super::{bad, point_param, points_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -173,6 +171,8 @@ fn picks_preview(
     px: f64,
 ) -> Vec<(Handle, EntityKind)> {
     let Ok(d) = s.doc() else { return Vec::new() };
+    // The edges gathered once for all the picks.
+    let Ok(cache) = EdgeCache::new(s, edges) else { return Vec::new() };
     let mut overlay = Overlay::new();
     let mut out = Vec::new();
     // Handles for the pieces a trim makes, apart from any in the drawing.
@@ -199,7 +199,12 @@ fn picks_preview(
             let Some(i) = target else { continue };
             let Some((ph, piece)) = live.get(i).cloned() else { continue };
             overlay.insert(*h, live.clone());
-            let cut = match edge_segments_over(s, edges, ph, &overlay) {
+            // A trim cuts the piece only where an edge crosses it: edges away from it are left out.
+            let near = (!extending).then(|| {
+                let b = cadcraft_doc::entity_bounds(d, &entity(ph, &piece), 0);
+                b.expand(tol)
+            });
+            let cut = match cache.segments(s, edges, ph, &overlay, near) {
                 Ok(cut) => cut,
                 Err(e) => {
                     log::trace!("trim/extend: no edge segments for {ph:?}: {e}");
