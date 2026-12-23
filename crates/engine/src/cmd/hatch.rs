@@ -1450,6 +1450,16 @@ impl Interactive for HatchM {
     fn name(&self) -> &'static str {
         if self.gradient { "GRADIENT" } else { "HATCH" }
     }
+    /// Esc with areas already picked keeps their hatch, as AutoCAD's does: only the pick under
+    /// way is dropped. With nothing picked it adds nothing.
+    fn cancelled(&mut self, s: &mut Session) {
+        if !self.loops.is_empty() {
+            let settings = self.live(s);
+            if let Err(e) = add_hatches(s, &settings, std::mem::take(&mut self.loops)) {
+                s.echo(e.to_string());
+            }
+        }
+    }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         s.echo(format!(
             "Current pattern: {}  Scale: {:.4}  Angle: {:.0}",
@@ -1833,6 +1843,26 @@ mod tests {
         assert!(hatch.solid);
         assert!(hatch.gradient.is_none(), "SOLID is a plain fill, not the gradient");
         assert_eq!(hatch.loops, before.loops);
+    }
+
+    #[test]
+    fn esc_after_picking_an_area_keeps_its_hatch() {
+        let mut s = Session::new();
+        s.execute("rectang", &json!({ "p1": [0, 0], "p2": [10, 10] })).unwrap();
+        // Esc before any area is picked adds nothing.
+        s.start("hatch").unwrap();
+        s.cancel();
+        assert!(s.running.is_none());
+        let hatches = |s: &Session| s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, EntityKind::Hatch(_))).count();
+        assert_eq!(hatches(&s), 0);
+        // Picked, then Esc: the hatch stays, as Enter would have left it, and one Undo takes it away.
+        s.start("hatch").unwrap();
+        s.input(Input::Point(Vec2::new(5.0, 5.0))).unwrap();
+        s.cancel();
+        assert!(s.running.is_none(), "Esc ends HATCH");
+        assert_eq!(hatches(&s), 1, "the picked area keeps its hatch");
+        s.execute("u", &Value::Null).unwrap();
+        assert_eq!(hatches(&s), 0, "one Undo removes it");
     }
 
     #[test]

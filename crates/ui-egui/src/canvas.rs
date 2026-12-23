@@ -1953,10 +1953,17 @@ mod rebuild;
 mod refedit;
 
 /// The X on the polyline vertex the Properties palette's Current Vertex shows, while that
-/// polyline is the one object selected.
+/// polyline is the one object selected and its Current Vertex, Vertex X or Vertex Y has been
+/// used since it was selected (AutoCAD shows no mark on a polyline only selected).
 fn current_vertex_mark(app: &CadApp, painter: &egui::Painter, xf: &Xf) {
+    let marked = crate::palettes::object_rows::vertex_marked_id();
+    let Some(m) = painter.ctx().data(|d| d.get_temp::<Handle>(marked)) else { return };
+    if app.session.selection() != [m] {
+        painter.ctx().data_mut(|d| d.remove::<Handle>(marked));
+        return;
+    }
     let Some((h, i)) = painter.ctx().data(|d| d.get_temp::<(Handle, usize)>(crate::palettes::object_rows::current_vertex_id())) else { return };
-    if app.session.selection() != [h] {
+    if h != m {
         return;
     }
     let Some(cadcraft_doc::EntityKind::LwPolyline(p)) = app.session.doc().ok().and_then(|d| d.entity(h)).map(|e| e.kind.clone()) else { return };

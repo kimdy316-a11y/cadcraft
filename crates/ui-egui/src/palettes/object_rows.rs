@@ -21,6 +21,17 @@ pub(crate) fn current_vertex_id() -> egui::Id {
     egui::Id::unique("properties_current_vertex")
 }
 
+/// The id under which the palette keeps the polyline whose current vertex is being worked on:
+/// the canvas marks it only then, as AutoCAD marks it once Current Vertex or a vertex's X or Y
+/// is used, not on every selected polyline.
+pub(crate) fn vertex_marked_id() -> egui::Id {
+    egui::Id::unique("properties_current_vertex_marked")
+}
+
+fn mark_vertex(ctx: &egui::Context, h: Handle) {
+    ctx.data_mut(|d| d.insert_temp(vertex_marked_id(), h));
+}
+
 /// The vertex Current Vertex shows for polyline `h` (the first when another was shown).
 pub(crate) fn current_vertex(ctx: &egui::Context, h: Handle) -> usize {
     ctx.data(|d| d.get_temp::<(Handle, usize)>(current_vertex_id())).filter(|(k, _)| *k == h).map_or(0, |(_, i)| i)
@@ -50,6 +61,7 @@ fn spinner(ui: &mut egui::Ui, h: Handle, count: usize) {
         b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(name)));
         if b.clicked() {
             step = dir;
+            mark_vertex(ui.ctx(), h);
         }
     }
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, (i + 1).to_string()));
@@ -73,7 +85,11 @@ pub(super) fn polyline(ui: &mut egui::Ui, h: Handle, pl: &LwPolyline, r: &Rows<'
     let v = pl.vertices.get(i).copied().unwrap_or_default();
     let field = |ui: &mut egui::Ui, out: &mut Option<Value>, bad: &mut Option<String>, label: &str, key: &str, shown: f64| {
         prop_row(ui, label, |ui| {
-            if let Some(f) = number(edit_field(ui, ui.scope_id().with(("pline", key, i, ids)), len(shown)), bad) {
+            let id = ui.scope_id().with(("pline", key, i, ids));
+            if (key == "x" || key == "y") && ui.memory(|m| m.has_focus(id.with("te"))) {
+                mark_vertex(ui.ctx(), h);
+            }
+            if let Some(f) = number(edit_field(ui, id, len(shown)), bad) {
                 *out = Some(json!({ "handles": ids, "vertex": { "index": i, key: f } }));
             }
         });
