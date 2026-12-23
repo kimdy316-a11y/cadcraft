@@ -1,7 +1,8 @@
-//! A fast press-drag-release is a selection window (#2092): the button goes down on empty space,
-//! the pointer sweeps across the drawing in a few frames and the button comes up while it is still
-//! moving. The window closes where the button comes up, although the sweep is over well before the
-//! drag delay; a short twitch during a click stays a click, and click-move-click makes a window.
+//! A quick click made while the mouse moves fast is a click, as in AutoCAD: the button goes down on
+//! empty space, the pointer sweeps across the drawing in a few frames and the button comes up
+//! while it is still moving, sooner than the drag delay. The window it opened waits for the second
+//! click wherever the button came up, so the selection never closes part way; a short twitch
+//! during a click stays a click, and click-move-click makes a window.
 
 use cadcraft_engine::Session;
 use cadcraft_engine::doc::Drawing;
@@ -62,23 +63,19 @@ fn selected(h: &Harness<'_, CadApp>) -> usize {
     h.state().session.selection().len()
 }
 
-/// A window across the vertical line, dragged in 5 frames (about 0.08 s): the window closes where
-/// the button comes up and takes the line.
+/// A press swept across the vertical line in 5 frames (about 0.08 s), then a click: the sweep
+/// leaves the window open, and the second click closes it and takes the line.
 #[test]
-fn a_fast_press_drag_release_closes_the_window() {
-    let mut h = harness();
-    sweep(&mut h, Vec2::new(70.0, 20.0), Vec2::new(90.0, 80.0), 5);
-    assert!(h.state().session.pending_window.is_none(), "the window is still waiting for a second click");
-    assert_eq!(selected(&h), 1, "the vertical line is in the window");
-}
-
-/// The same drag over a single frame: press, one jump, release.
-#[test]
-fn a_one_frame_press_drag_release_closes_the_window() {
-    let mut h = harness();
-    sweep(&mut h, Vec2::new(70.0, 20.0), Vec2::new(90.0, 80.0), 1);
-    assert!(h.state().session.pending_window.is_none(), "the window is still waiting for a second click");
-    assert_eq!(selected(&h), 1, "the vertical line is in the window");
+fn a_fast_press_drag_release_waits_for_the_second_click() {
+    for frames in [5, 1] {
+        let mut h = harness();
+        sweep(&mut h, Vec2::new(70.0, 20.0), Vec2::new(90.0, 80.0), frames);
+        assert!(h.state().session.pending_window.is_some(), "{frames} frames: the window waits for its second click");
+        assert_eq!(selected(&h), 0, "{frames} frames: nothing selected part way");
+        sweep(&mut h, Vec2::new(95.0, 85.0), Vec2::new(95.0, 85.0), 1);
+        assert!(h.state().session.pending_window.is_none(), "{frames} frames: the second click closed it");
+        assert_eq!(selected(&h), 1, "{frames} frames: the vertical line is in the window");
+    }
 }
 
 /// A click made while the mouse moves drifts a few points while the button is down: it stays a

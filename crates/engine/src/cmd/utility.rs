@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .noundo()
             .interactive(|_| Ok(Box::<PickM>::default())),
         CommandSpec::new("find", "Find...", run_find).menu(&["Edit", "Find..."]).params(
-            "{find, replace?, matchCase?: bool, wholeWord?: bool, types?: [\"Text\", \"MText\", ...], handles?: [...]} → \
+            "{find, replace?, matchCase?: bool, wholeWord?: bool, wildcards?: bool, types?: [\"Text\", \"MText\", ...], handles?: [...]} → \
                  {matches: [{handle, type, count, snippet, hit, hitLen}], total, message}",
         ),
         CommandSpec::new("measuregeom", "Measure Geometry", run_measuregeom)
@@ -208,70 +208,94 @@ fn run_quickcalc_pick(s: &mut Session, p: &Value) -> Result<Value> {
 /// Characters of context kept on each side of a hit in the Find dialog's result list.
 const SNIPPET_CONTEXT: usize = 18;
 
-/// The text around the first hit of `find` in `text`, for the result list: at most
-/// [`SNIPPET_CONTEXT`] characters before the hit and as many after it, the hit's offset in the
-/// snippet (in characters) and its length (in characters).
-///
-/// The offset and length are character counts, not bytes: the dialog slices the snippet by
-/// character so a Chinese or Vietnamese drawing never splits a glyph. Lower-casing can change a
-/// string's character count in rare scripts, so every slice goes through `get` and a snippet that
-/// cannot be cut is reported as absent rather than guessed at.
-fn snippet_at(text: &str, find: &str, case: bool, whole: bool) -> Option<(String, usize, usize)> {
-    if find.is_empty() {
-        return None;
-    }
-    let (hay, needle) = if case { (text.to_string(), find.to_string()) } else { (text.to_lowercase(), find.to_lowercase()) };
-    let mut at = 0;
-    let pos = loop {
-        let rest = hay.get(at..)?;
-        let p = rest.find(&needle)? + at;
-        let end = p + needle.len();
-        let boundary = |i: usize| hay.get(..i).and_then(|s| s.chars().last()).is_none_or(|c| !c.is_alphanumeric());
-        let after = hay.get(end..).and_then(|s| s.chars().next()).is_none_or(|c| !c.is_alphanumeric());
-        if !whole || (boundary(p) && after) {
-            break p;
-        }
-        at = end.max(p + 1);
-        if at >= hay.len() {
-            return None;
-        }
-    };
-    let start = hay.get(..pos)?.chars().count();
-    let hit_len = needle.chars().count();
-    let chars: Vec<char> = text.chars().collect();
-    let from = start.saturating_sub(SNIPPET_CONTEXT);
-    let to = start.saturating_add(hit_len).saturating_add(SNIPPET_CONTEXT).min(chars.len());
-    let snippet: String = chars.get(from..to)?.iter().collect();
-    Some((snippet, start.saturating_sub(from), hit_len))
+/// Whether characters `a` and `b` are the same, ignoring case unless `case`.
+fn same_char(a: char, b: char, case: bool) -> bool {
+    a == b || (!case && a.to_lowercase().eq(b.to_lowercase()))
 }
 
-fn replace_in(text: &str, find: &str, rep: &str, case: bool, whole: bool) -> (String, usize) {
-    if find.is_empty() {
+/// Whether `pat` matches all of `t`: `*` any run of characters, `?` any one, `#` a digit, `@` a
+/// letter, `` ` `` takes the next character as it is, as FIND's wildcards do.
+fn wild_all(pat: &[char], t: &[char], case: bool) -> bool {
+    match pat.split_first() {
+        None => t.is_empty(),
+        Some(('*', rest)) => (0..=t.len()).any(|k| t.get(k..).is_some_and(|tail| wild_all(rest, tail, case))),
+        Some((&p, rest)) => {
+            let (p, rest) = if p == '`' { rest.split_first().map_or((p, rest), |(q, r)| (*q, r)) } else { (p, rest) };
+            let Some((&c, tail)) = t.split_first() else { return false };
+            let ok = match p {
+                '?' => true,
+                '#' => c.is_ascii_digit(),
+                '@' => c.is_alphabetic(),
+                _ => same_char(p, c, case),
+            };
+            ok && wild_all(rest, tail, case)
+        }
+    }
+}
+
+/// Where `find` occurs in `text`: the character ranges of its hits, left to right and not
+/// overlapping. `whole` keeps only hits with no letter or digit on either side; `wild` reads
+/// `*`, `?`, `#` and `@` in `find` as wildcards (the shortest run from each start matches).
+fn hits(text: &str, find: &str, case: bool, whole: bool, wild: bool) -> Vec<(usize, usize)> {
+    let t: Vec<char> = text.chars().collect();
+    let f: Vec<char> = find.chars().collect();
+    let mut out = Vec::new();
+    if f.is_empty() {
+        return out;
+    }
+    let wild = wild && f.iter().any(|c| matches!(c, '*' | '?' | '#' | '@'));
+    let word = |i: usize, j: usize| {
+        let before = i.checked_sub(1).and_then(|k| t.get(k)).is_none_or(|c| !c.is_alphanumeric());
+        let after = t.get(j).is_none_or(|c| !c.is_alphanumeric());
+        before && after
+    };
+    let mut i = 0;
+    while i < t.len() {
+        let end = if wild {
+            (i + 1..=t.len()).find(|&j| t.get(i..j).is_some_and(|run| wild_all(&f, run, case)))
+        } else {
+            let j = i + f.len();
+            t.get(i..j).filter(|run| run.iter().zip(&f).all(|(a, b)| same_char(*b, *a, case))).map(|_| j)
+        };
+        match end {
+            Some(j) if !whole || word(i, j) => {
+                out.push((i, j));
+                i = j.max(i + 1);
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+/// The text around the first hit of `find` in `text`, for the result list: at most
+/// [`SNIPPET_CONTEXT`] characters before the hit and as many after it, the hit's offset in the
+/// snippet and its length, all in characters (the dialog slices by character, so a Chinese or
+/// Vietnamese drawing never splits a glyph).
+fn snippet_at(text: &str, find: &str, case: bool, whole: bool, wild: bool) -> Option<(String, usize, usize)> {
+    let &(start, end) = hits(text, find, case, whole, wild).first()?;
+    let chars: Vec<char> = text.chars().collect();
+    let from = start.saturating_sub(SNIPPET_CONTEXT);
+    let to = end.saturating_add(SNIPPET_CONTEXT).min(chars.len());
+    let snippet: String = chars.get(from..to)?.iter().collect();
+    Some((snippet, start - from, end - start))
+}
+
+fn replace_in(text: &str, find: &str, rep: &str, case: bool, whole: bool, wild: bool) -> (String, usize) {
+    let found = hits(text, find, case, whole, wild);
+    if found.is_empty() {
         return (text.to_string(), 0);
     }
-    let hay = if case { text.to_string() } else { text.to_lowercase() };
-    let needle = if case { find.to_string() } else { find.to_lowercase() };
+    let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
-    let mut n = 0;
     let mut last = 0;
-    let mut start = 0;
-    while let Some(pos) = hay.get(start..).and_then(|h| h.find(&needle)).map(|p| p + start) {
-        let end = pos + needle.len();
-        let boundary = |i: usize| hay.get(..i).and_then(|s| s.chars().last()).is_none_or(|c| !c.is_alphanumeric());
-        let after = hay.get(end..).and_then(|s| s.chars().next()).is_none_or(|c| !c.is_alphanumeric());
-        if !whole || (boundary(pos) && after) {
-            out.push_str(text.get(last..pos).unwrap_or(""));
-            out.push_str(rep);
-            last = end;
-            n += 1;
-        }
-        start = end.max(pos + 1);
-        if start >= hay.len() {
-            break;
-        }
+    for &(i, j) in &found {
+        out.extend(chars.get(last..i).unwrap_or_default());
+        out.push_str(rep);
+        last = j;
     }
-    out.push_str(text.get(last..).unwrap_or(""));
-    (out, n)
+    out.extend(chars.get(last..).unwrap_or_default());
+    (out, found.len())
 }
 
 fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
@@ -279,6 +303,7 @@ fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
     let rep = str_param(p, "replace").map(str::to_string);
     let case = bool_or(p, "matchCase", false);
     let whole = bool_or(p, "wholeWord", false);
+    let wild = bool_or(p, "wildcards", false);
     // Only the named object types, when the dialog narrows the search; `type_name()` is the same
     // name the result list shows, so a caller never has to guess the spelling.
     let types: Option<Vec<String>> =
@@ -307,11 +332,11 @@ fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
         let mut snippet: Option<(String, usize, usize)> = None;
         let r = rep.as_deref().unwrap_or(&find);
         let mut apply = |t: &mut String| {
-            let (nt, n) = replace_in(t, &find, r, case, whole);
+            let (nt, n) = replace_in(t, &find, r, case, whole, wild);
             if n > 0 {
                 hits += n;
                 if snippet.is_none() {
-                    snippet = snippet_at(t, &find, case, whole);
+                    snippet = snippet_at(t, &find, case, whole, wild);
                 }
                 if rep.is_some() {
                     *t = nt;
@@ -651,22 +676,22 @@ mod tests {
 
     #[test]
     fn find_and_replace() {
-        assert_eq!(replace_in("Bolt bolt BOLTS", "bolt", "Pin", false, true), ("Pin Pin BOLTS".to_string(), 2));
-        assert_eq!(replace_in("aaa", "a", "b", true, false), ("bbb".to_string(), 3));
-        assert_eq!(replace_in("x", "", "y", true, false).1, 0);
+        assert_eq!(replace_in("Bolt bolt BOLTS", "bolt", "Pin", false, true, false), ("Pin Pin BOLTS".to_string(), 2));
+        assert_eq!(replace_in("aaa", "a", "b", true, false, false), ("bbb".to_string(), 3));
+        assert_eq!(replace_in("x", "", "y", true, false, false).1, 0);
     }
 
     /// `snippet_at` returns the whole text when the hit fills it, with the hit at offset 0.
     #[test]
     fn snippet_reports_the_hit_offset() {
-        assert_eq!(snippet_at("BOLT-01", "BOLT-01", true, false), Some(("BOLT-01".to_string(), 0, 7)));
+        assert_eq!(snippet_at("BOLT-01", "BOLT-01", true, false, false), Some(("BOLT-01".to_string(), 0, 7)));
     }
 
     /// Matching ignores case but the snippet keeps the text as it is written, so the result list
     /// shows the drawing's own spelling.
     #[test]
     fn snippet_keeps_the_original_case() {
-        assert_eq!(snippet_at("法兰 bolt-01 安装孔", "BOLT-01", false, false), Some(("法兰 bolt-01 安装孔".to_string(), 3, 7)));
+        assert_eq!(snippet_at("法兰 bolt-01 安装孔", "BOLT-01", false, false, false), Some(("法兰 bolt-01 安装孔".to_string(), 3, 7)));
     }
 
     /// A long text keeps [`SNIPPET_CONTEXT`] characters on each side of the hit, counted in
@@ -674,7 +699,7 @@ mod tests {
     #[test]
     fn snippet_is_windowed_in_characters() {
         let text = format!("{}命中{}", "前".repeat(30), "后".repeat(30));
-        let (snippet, hit, len) = snippet_at(&text, "命中", true, false).expect("a hit");
+        let (snippet, hit, len) = snippet_at(&text, "命中", true, false, false).expect("a hit");
         assert_eq!((hit, len), (SNIPPET_CONTEXT, 2));
         assert_eq!(snippet.chars().count(), SNIPPET_CONTEXT * 2 + 2);
     }
@@ -682,8 +707,19 @@ mod tests {
     /// A whole-word search skips an embedded hit, and text without a hit has no snippet.
     #[test]
     fn snippet_respects_whole_word() {
-        assert_eq!(snippet_at("BOLTS", "BOLT", true, true), None);
-        assert_eq!(snippet_at("a BOLT b", "BOLT", true, true).map(|s| s.1), Some(2));
-        assert_eq!(snippet_at("nothing", "BOLT", true, false), None);
+        assert_eq!(snippet_at("BOLTS", "BOLT", true, true, false), None);
+        assert_eq!(snippet_at("a BOLT b", "BOLT", true, true, false).map(|s| s.1), Some(2));
+        assert_eq!(snippet_at("nothing", "BOLT", true, false, false), None);
+    }
+
+    #[test]
+    fn find_wildcards_match_runs_inside_text() {
+        // `*` any run, `?` one character, `#` a digit; the shortest run from each start.
+        assert_eq!(replace_in("PANEL-01 PANEL-27", "PANEL-##", "P", true, false, true), ("P P".to_string(), 2));
+        assert_eq!(replace_in("door D1 and D22", "D?", "X", true, true, true), ("door X and D22".to_string(), 1));
+        assert_eq!(snippet_at("see S1DD here", "s?d", false, false, true).map(|s| s.2), Some(3));
+        // Off, the same characters are themselves.
+        assert_eq!(replace_in("A*B", "A*B", "C", true, false, false), ("C".to_string(), 1));
+        assert_eq!(replace_in("AxB", "A*B", "C", true, false, false).1, 0);
     }
 }

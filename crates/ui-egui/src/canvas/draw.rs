@@ -415,9 +415,11 @@ pub(crate) fn draw_highlight(p: &egui::Painter, xf: &Xf, list: &DisplayList, pri
                     screen_line(seg.to_vec(), 0.0, &mut shapes);
                 }
             }
+            // A dot (a point, or a hatch pattern's dots) lights up as a slightly bolder dot, as
+            // AutoCAD's do, not as a ring round it: a dotted hatch would fill with rings.
             Kind::Point => {
                 if let Some(q) = pts.first() {
-                    shapes.push(Shape::circle_stroke(xf.to_screen(*q), 3.0, Stroke::new(1.0, color)));
+                    shapes.push(Shape::circle_filled(xf.to_screen(*q), 1.5, color));
                 }
             }
             Kind::Tris if !look.dashed => {
