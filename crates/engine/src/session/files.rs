@@ -4,7 +4,15 @@ impl Session {
     /// Append a new untitled drawing (`DrawingN`, metric or imperial default view), end a running command, make it active, bump the document epoch and return its index.
     pub fn new_drawing(&mut self, metric: bool) -> usize {
         self.untitled_counter += 1;
-        let d = if metric { Drawing::new_metric() } else { Drawing::new_imperial() };
+        let mut d = if metric { Drawing::new_metric() } else { Drawing::new_imperial() };
+        // A new drawing's Standard text style is in Arial, as AutoCAD's template has it, where
+        // Arial is installed; elsewhere it keeps the built-in drafting font.
+        if cadcraft_fonts::ttf::find("Arial").is_some()
+            && let Some(st) = d.text_styles.by_name_mut("Standard")
+            && st.font == cadcraft_doc::TextStyle::default().font
+        {
+            st.font = "Arial".into();
+        }
         let mut st = DocState::new(d, &format!("Drawing{}", self.untitled_counter), None);
         st.set_view_quiet(crate::view::start_view(metric));
         self.end_running();
