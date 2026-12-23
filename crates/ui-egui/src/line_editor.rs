@@ -13,8 +13,8 @@ use crate::CadApp;
 use crate::theme::Tokens;
 
 /// Smallest and largest size of the text in the box, in points: readable at any zoom.
-const MIN_PX: f32 = 13.0;
-const MAX_PX: f32 = 36.0;
+const MIN_PX: f32 = 6.0;
+const MAX_PX: f32 = 600.0;
 /// The box's margin around the text, in points.
 const MARGIN: f32 = 3.0;
 
@@ -55,6 +55,25 @@ enum Done {
     Cancel,
 }
 
+/// The colour the object being edited is drawn in (its layer's when ByLayer; `white` for white).
+fn drawn_color(app: &CadApp, key: &str, white: Color32) -> Color32 {
+    use cadcraft_engine::doc::color::Color;
+    let Ok(d) = app.session.doc() else { return white };
+    let Some(e) = cadcraft_engine::doc::Handle::parse_hex(key).and_then(|h| d.entity(h)) else { return white };
+    let color = match e.common.color {
+        Color::ByLayer => d.layer(&e.common.layer).map_or(Color::Index(7), |l| l.color),
+        c => c,
+    };
+    match color {
+        Color::Index(i) if i != 7 => {
+            let rgb = cadcraft_color::aci_rgb(i);
+            Color32::from_rgb(rgb.0, rgb.1, rgb.2)
+        }
+        Color::True(rgb) => Color32::from_rgb(rgb.0, rgb.1, rgb.2),
+        _ => white,
+    }
+}
+
 /// Whether the one-line editor is open: it reads its own Esc (it may ask to keep the text).
 pub fn open(app: &CadApp) -> bool {
     current(app).is_some()
@@ -68,6 +87,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     };
     let t = Tokens::get();
     let mt = &ed.mtext;
+    let ink = drawn_color(app, &ed.key, t.text);
     let drawing = app.session.state().ok().map(|st| st.uid);
     let kept = ctx.data_mut(|d| d.get_temp::<State>(state_id())).filter(|st| st.key == ed.key && st.drawing == drawing);
     // A click outside counts from the frame after the box opened (not the double-click itself).
@@ -122,8 +142,10 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         .fixed_pos(pos2(x, y))
         .show(ctx, |ui| {
             egui::Frame::NONE
-                .fill(t.panel)
-                .stroke(Stroke::new(1.0, t.accent))
+                // On the drawing's own background, the text in its own colour and size: it is
+                // edited where it stands, as AutoCAD edits it.
+                .fill(t.canvas)
+                .stroke(Stroke::new(1.0, t.canvas.gamma_multiply(1.6)))
                 .inner_margin(egui::Margin::symmetric(MARGIN as i8, pad_y.round() as i8))
                 .show(ui, |ui| {
                     // As wide as worked out above (an area is otherwise narrower than a long text).
@@ -138,7 +160,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                     let out = egui::TextEdit::singleline(&mut st.text)
                         .id(edit_id())
                         .font(font)
-                        .text_color(t.text)
+                        .text_color(ink)
                         .frame(egui::Frame::NONE)
                         .desired_width(width)
                         .show(ui);

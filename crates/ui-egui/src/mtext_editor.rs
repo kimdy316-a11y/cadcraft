@@ -21,9 +21,9 @@ pub mod ribbon;
 /// Stacked fractions and tolerances: AutoStack, the lightning menu and Stack Properties.
 mod stack;
 
-/// Smallest and largest size of the text in the box, in points: the box stays readable at any zoom.
-const MIN_PX: f32 = 13.0;
-const MAX_PX: f32 = 36.0;
+/// The text is shown at its own size in the drawing, as AutoCAD shows it, within these.
+const SHOWN_MIN_PX: f32 = 6.0;
+const SHOWN_MAX_PX: f32 = 600.0;
 /// Families the font list offers besides the one set in the text.
 const FAMILIES: [&str; 6] = ["Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Calibri"];
 /// The standard colours (ACI 1..=7) of the colour menu.
@@ -146,6 +146,27 @@ struct State {
     stack_dialog: Option<stack::Dialog>,
     /// The stack AutoStack made last: its lightning button stays while typing goes on after it.
     last_stack: Option<usize>,
+    /// The colour the text is drawn in: the object's (black for white, on the light box).
+    ink: Color32,
+}
+
+/// The colour of the text being edited, as AutoCAD shows it in its editor: the object's colour
+/// (its layer's when ByLayer), white as black on the light box; a new text, the current colour.
+fn ink(app: &CadApp) -> Color32 {
+    use cadcraft_engine::doc::color::Color;
+    let Ok(d) = app.session.doc() else { return BOX_TEXT };
+    let handle = app.session.text_editor().and_then(|e| cadcraft_engine::doc::Handle::parse_hex(&e.key));
+    let common = handle.and_then(|h| d.entity(h)).map_or_else(|| app.session.current_common(), |e| e.common.clone());
+    let color = match common.color {
+        Color::ByLayer => d.layer(&common.layer).map_or(Color::Index(7), |l| l.color),
+        c => c,
+    };
+    let rgb = match color {
+        Color::Index(i) if i != 7 => cadcraft_color::aci_rgb(i),
+        Color::True(rgb) => rgb,
+        _ => return BOX_TEXT,
+    };
+    Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
 fn state_id() -> egui::Id {
@@ -231,11 +252,13 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             stack_size: 70,
             stack_dialog: None,
             last_stack: None,
+            ink: BOX_TEXT,
         }
     });
     st.stack_size = stack::default_size(app);
     let base_h = if mt.height > 0.0 { mt.height } else { 0.2 };
-    let px = ((base_h * scale) as f32).clamp(MIN_PX, MAX_PX);
+    let px = ((base_h * scale) as f32).clamp(SHOWN_MIN_PX, SHOWN_MAX_PX);
+    st.ink = ink(app);
     let width = if mt.width > 0.0 { ((mt.width * scale) as f32).clamp(280.0, rect.width().max(280.0) * 0.9) } else { 380.0 };
     // The box's top-left corner on screen, so the box sits at the text's attachment point (a
     // multileader's text left-middle at the end of its landing); its size is last pass's.
@@ -532,9 +555,10 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     }
     let fmt = st.fmt.clone();
     let measured = st.measured.clone();
-    // The box is light whatever the theme: the text is black on it, as AutoCAD shows it.
+    // The box is light whatever the theme; the text shows in its own colour on it, as AutoCAD
+    // shows it.
     let _ = t;
-    let default_color = BOX_TEXT;
+    let default_color = st.ink;
     let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap;
@@ -600,7 +624,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         .desired_width(width)
         .desired_rows(1)
         .frame(egui::Frame::NONE)
-        .text_color(BOX_TEXT)
+        .text_color(st.ink)
         .margin(egui::Margin::symmetric(3, 1))
         .lock_focus(true)
         .char_limit(cadcraft_engine::mtext_edit::MAX_CHARS)
@@ -673,7 +697,7 @@ fn paint_atoms(ui: &mut egui::Ui, st: &mut State, out: &egui::text_edit::TextEdi
         };
         let b = out.galley.pos_from_cursor(CCursor::new(i + 1));
         let r = Rect::from_min_max(out.galley_pos + vec2(b.min.x - w, b.min.y), out.galley_pos + b.max.to_vec2());
-        let color = run_color32(f.color, BOX_TEXT);
+        let color = run_color32(f.color, st.ink);
         match shown {
             Shown::Text(t) => {
                 // The measured value as a field, shaded as AutoCAD shades it.
@@ -723,6 +747,7 @@ mod tests {
             stack_size: 70,
             stack_dialog: None,
             last_stack: None,
+            ink: BOX_TEXT,
         }
     }
 
@@ -975,7 +1000,7 @@ mod tests {
         assert_eq!(ctx.data_mut(|d| d.get_temp::<State>(state_id())).expect("editor open").fmt.text(), thai);
         let mut missing = Vec::new();
         ctx.fonts_mut(|f| {
-            for font in [FontId::proportional(MIN_PX), FontId::monospace(MIN_PX)] {
+            for font in [FontId::proportional(13.0), FontId::monospace(13.0)] {
                 missing.extend(letters.iter().filter(|c| !f.has_glyph(&font, **c)).map(|c| format!("{:?} {c}", font.family)));
             }
         });
