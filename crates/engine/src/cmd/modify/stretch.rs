@@ -206,8 +206,11 @@ pub(super) struct StretchM {
 impl StretchM {
     fn add(&mut self, s: &mut Session, hs: Vec<Handle>, whole: bool) {
         let n = hs.len();
+        // Shift held while picking removes, as the Remove option does.
+        let removing = self.removing || s.shift_select;
+        let before = self.objs.len();
         for h in hs {
-            if self.removing {
+            if removing {
                 self.objs.retain(|o| *o != h);
                 self.whole.retain(|o| *o != h);
             } else {
@@ -219,7 +222,9 @@ impl StretchM {
                 }
             }
         }
-        if n > 0 {
+        if n > 0 && removing {
+            s.echo(format!("{n} found, {} removed, {} total", before - self.objs.len(), self.objs.len()));
+        } else if n > 0 {
             s.echo(format!("{n} found, {} total", self.objs.len()));
         } else {
             s.echo("0 found");
@@ -294,7 +299,7 @@ impl StretchM {
                     let bx = cadcraft_geom::Bounds2::new(c, p);
                     let space = s.space();
                     let mut hs = crate::select::select_window_in(s.doc()?, &space, s.viewport_frozen(), bx, p.x < c.x);
-                    if !self.removing {
+                    if !self.removing && !s.shift_select {
                         if p.x < c.x {
                             add_mline_vertex_hits(s, &StretchArea::Box(bx), &mut hs);
                         }

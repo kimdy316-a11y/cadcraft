@@ -1360,11 +1360,15 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     }
     let idle_double = dbl_primary && app.session.running.is_none();
     let grip_clicks = !hatch_dialog && !idle_double;
+    // Shift held while a click or window selects at a command's "Select objects" removes what it
+    // finds, as in AutoCAD; only these clicks carry it.
+    app.session.shift_select = mods.shift && app.session.running.is_some();
     let click_used = handle_presses(
         app,
         ui,
         &PressContext { rect, xf, inside, middle_down, mods, grip_clicks, layout_mode: app.canvas.layout.active(&app.session) },
     );
+    app.session.shift_select = false;
 
     let (raw_world, dyn_frame) = update_canvas_cursor(app, ui, &xf, inside, hover_pos);
     // Layout mode takes the pointer: the drawing's own objects are not picked meanwhile.

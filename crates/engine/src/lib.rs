@@ -211,6 +211,10 @@ pub struct Session {
     pub clipboard: Vec<Entity>,
     pub clipboard_base: Vec2,
     pub pending_window: Option<PendingWindow>,
+    /// Shift is held while the pointer picks or closes a window at "Select objects": what it
+    /// finds is removed from the selection instead of added, as in AutoCAD. Set by the window
+    /// for the clicks it sends, false otherwise.
+    pub shift_select: bool,
     /// A selection mode typed at "Select objects" (W, C, F, WP, CP) collecting its points.
     pub select_mode: Option<select::SelectMode>,
     /// SIngle typed at "Select objects": the next selection ends the prompt.
@@ -300,6 +304,7 @@ impl Session {
             clipboard: Vec::new(),
             clipboard_base: Vec2::ZERO,
             pending_window: None,
+            shift_select: false,
             select_mode: None,
             select_single: false,
             untitled_counter: 0,

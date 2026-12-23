@@ -60,7 +60,9 @@ impl SelectPhase {
     pub fn feed(&mut self, s: &mut Session, i: &Input) -> Result<SelOutcome> {
         match i {
             Input::Pick(hs) => {
-                let changed: Vec<Handle> = if self.removing {
+                // Shift held while picking removes, as the Remove option does.
+                let removing = self.removing || s.shift_select;
+                let changed: Vec<Handle> = if removing {
                     let gone: Vec<Handle> = self.picked.iter().copied().filter(|h| hs.contains(h)).collect();
                     self.picked.retain(|h| !hs.contains(h));
                     gone
@@ -79,10 +81,10 @@ impl SelectPhase {
                     if self.history.len() >= MAX_SELECT_HISTORY {
                         self.history.remove(0);
                     }
-                    self.history.push((changed, self.removing));
+                    self.history.push((changed, removing));
                 }
                 let n = hs.len();
-                if n > 0 && self.removing {
+                if n > 0 && removing {
                     s.echo(format!("{n} found, {changed_n} removed, {} total", self.picked.len()));
                 } else if n > 0 {
                     s.echo(format!("{n} found, {} total", self.picked.len()));

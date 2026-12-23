@@ -241,6 +241,7 @@ mod setbylayer;
 mod setvar_cecolor;
 mod setvar_coverage;
 mod shapes;
+mod shift_removes_from_selection;
 mod snap_annotations;
 mod snap_blocks;
 mod snap_center_on_curve;
