@@ -3,7 +3,7 @@
 //! area, offset and scale on the left; plot style table, shaded viewport options, plot options and
 //! drawing orientation on the right; Preview, Apply to Layout, OK and Cancel below.
 
-use egui::{RichText, Sense, Stroke, vec2};
+use egui::{RichText, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::{PageChoices, PlotState, apply_page_change, area_label, device_label, num_field, style_label};
@@ -273,6 +273,13 @@ fn printer(ui: &mut egui::Ui, st: &mut PlotState, f: &Facts) {
                 ui.end_row();
                 ui.label(crate::tl!("Description:"));
                 ui.label("");
+                ui.end_row();
+                // PDF Options... for a PDF device, as AutoCAD has it under the description.
+                let pdf = dev.is_some_and(|d| d.output == cadcraft_doc::PlotOutput::Pdf && !d.system);
+                ui.label("");
+                if ui.add_enabled(pdf, egui::Button::new(crate::tl!("PDF Options..."))).clicked() {
+                    st.pdf_draft = Some(st.pdf.clone());
+                }
                 ui.end_row();
                 let mut to_file = !f.printer;
                 ui.add_enabled(false, egui::Checkbox::new(&mut to_file, crate::tl!("Plot to file")))
@@ -657,4 +664,71 @@ fn add_setup_window(ctx: &egui::Context, st: &mut PlotState, c: &mut Clicked) {
     if keep {
         st.adding = Some(name);
     }
+}
+
+/// Vector and raster image quality choices (dpi), as AutoCAD lists them.
+const PDF_DPI: [u32; 9] = [150, 200, 300, 400, 600, 720, 1200, 2400, 4800];
+
+/// PDF Options, as AutoCAD lays it out: Show results in viewer; Quality (Vector quality, Raster
+/// image quality, Merge control); Data (Include layer information, Include hyperlinks, Create
+/// bookmarks) and Font Handling (Capture fonts used in the drawing, Convert all text to geometry).
+/// `Some(true)`: OK, `Some(false)`: Cancel (or Esc, or ×), `None` while it is open.
+pub(super) fn pdf_options(ctx: &egui::Context, o: &mut super::PdfOpts) -> Option<bool> {
+    use crate::win32;
+    let dpis: Vec<String> = PDF_DPI.iter().map(u32::to_string).collect();
+    let merges = [crate::i18n::t("Lines Overwrite").to_string(), crate::i18n::t("Lines Merge").to_string()];
+    let mut done = None;
+    win32::with_light(ctx, || {
+        let shown = win32::window_in(ctx, "pdf_options", crate::tl!("PDF Options"), vec2(1150.0, 816.0), egui::Order::Foreground, |d| {
+            d.check(62.0, 122.0, "Show results in viewer", &mut o.show_results, true);
+            d.group(27.0, 176.0, 1122.0, 441.0, "Quality");
+            d.text(60.0, 239.0, "Vector quality", true);
+            let note = crate::tl!("CADCraft writes a PDF's lines at full precision whatever this says");
+            if let Some(i) = d.combo([342.0, 218.0, 578.0, 258.0], "Vector quality", &o.vector_dpi.to_string(), &dpis, true, None) {
+                o.vector_dpi = PDF_DPI[i];
+            }
+            d.text(603.0, 239.0, "dpi", true);
+            d.text(60.0, 311.0, "Raster image quality", true);
+            if let Some(i) = d.combo([342.0, 288.0, 578.0, 327.0], "Raster image quality", &o.raster_dpi.to_string(), &dpis, true, None) {
+                o.raster_dpi = PDF_DPI[i];
+            }
+            d.text(603.0, 311.0, "dpi", true);
+            d.text(63.0, 381.0, "Merge control", true);
+            let merge = &merges[usize::from(o.merge_lines)];
+            if let Some(i) = d.combo([342.0, 360.0, 578.0, 401.0], "Merge control", merge, &merges, true, None) {
+                o.merge_lines = i == 1;
+            }
+            // The merge picture: two crossing strokes, the top one over the other (Overwrite) or
+            // blended with it (Merge).
+            let c = d.r(600.0, 351.0, 666.0, 420.0);
+            let p = d.ui.painter();
+            let pink = egui::Color32::from_rgb(0xC8, 0x1E, 0x7A);
+            let cyan = egui::Color32::from_rgb(0x2E, 0xC4, 0xC8);
+            let yellow = egui::Color32::from_rgb(0xE8, 0xD8, 0x30);
+            p.line_segment([c.left_top() + vec2(4.0, 10.0), c.right_bottom() - vec2(6.0, 4.0)], egui::Stroke::new(5.0, yellow));
+            p.line_segment([pos2(c.center().x, c.top() + 2.0), pos2(c.center().x, c.bottom() - 4.0)], egui::Stroke::new(5.0, cyan));
+            let bar = if o.merge_lines { pink.gamma_multiply(0.6) } else { pink };
+            p.line_segment([pos2(c.left() + 2.0, c.top() + 18.0), pos2(c.right() - 2.0, c.top() + 18.0)], egui::Stroke::new(5.0, bar));
+            d.ui.interact(c, d.id("merge_note"), egui::Sense::hover()).on_hover_text(note);
+            d.group(27.0, 485.0, 1122.0, 705.0, "Data");
+            d.check(62.0, 549.0, "Include layer information", &mut o.layers, true);
+            d.check(62.0, 606.0, "Include hyperlinks", &mut o.hyperlinks, true);
+            d.check(62.0, 666.0, "Create bookmarks", &mut o.bookmarks, true);
+            d.text(562.0, 536.0, "Font Handling", true);
+            d.check(603.0, 599.0, "Capture fonts used in the drawing", &mut o.capture_fonts, true);
+            let capture = o.capture_fonts;
+            d.check(603.0, 663.0, "Convert all text to geometry", &mut o.text_to_geometry, !capture);
+            if d.button([537.0, 735.0, 702.0, 780.0], "OK", true, true) {
+                done = Some(true);
+            }
+            if d.button([735.0, 735.0, 900.0, 780.0], "Cancel", true, false) {
+                done = Some(false);
+            }
+            d.button([942.0, 735.0, 1107.0, 780.0], "&Help", false, false);
+        });
+        if let Some((_, true)) = shown {
+            done = done.or(Some(false));
+        }
+    });
+    done
 }

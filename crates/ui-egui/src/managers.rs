@@ -1217,6 +1217,76 @@ struct PlotState {
     adding: Option<String>,
     /// A window has been picked or typed (choosing Window again does not ask for one).
     window_picked: bool,
+    /// PDF Options of a PDF device.
+    pdf: PdfOpts,
+    /// The PDF Options dialog's settings while it is open.
+    pdf_draft: Option<PdfOpts>,
+}
+
+/// The PDF Options of a plot to a PDF device, as AutoCAD's dialog has them.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct PdfOpts {
+    /// Open the PDF in the system's PDF viewer once it is written.
+    pub show_results: bool,
+    /// Vector and raster image quality (dpi) and merge control: kept as settings; CADCraft writes
+    /// a PDF's lines at full precision and its images at their own resolution whatever they say.
+    pub vector_dpi: u32,
+    pub raster_dpi: u32,
+    pub merge_lines: bool,
+    /// Drawing layers become PDF layers.
+    pub layers: bool,
+    /// Hyperlinks become PDF links.
+    pub hyperlinks: bool,
+    /// Kept as a setting: CADCraft writes no bookmarks yet.
+    pub bookmarks: bool,
+    /// Text in TrueType fonts is written as text in the font (off: as geometry when Convert all
+    /// text to geometry is on).
+    pub capture_fonts: bool,
+    pub text_to_geometry: bool,
+}
+
+impl Default for PdfOpts {
+    fn default() -> Self {
+        PdfOpts {
+            show_results: true,
+            vector_dpi: 600,
+            raster_dpi: 400,
+            merge_lines: false,
+            layers: true,
+            hyperlinks: true,
+            bookmarks: true,
+            capture_fonts: true,
+            text_to_geometry: false,
+        }
+    }
+}
+
+impl PdfOpts {
+    fn to_json(&self) -> Value {
+        json!({
+            "showResults": self.show_results, "vectorDpi": self.vector_dpi, "rasterDpi": self.raster_dpi,
+            "mergeLines": self.merge_lines, "layers": self.layers, "hyperlinks": self.hyperlinks,
+            "bookmarks": self.bookmarks, "captureFonts": self.capture_fonts, "textToGeometry": self.text_to_geometry,
+        })
+    }
+    fn from_json(v: &Value) -> PdfOpts {
+        let d = PdfOpts::default();
+        let b = |k: &str, or: bool| v.get(k).and_then(Value::as_bool).unwrap_or(or);
+        let dpi = |k: &str, or: u32| {
+            v.get(k).and_then(Value::as_u64).and_then(|x| u32::try_from(x).ok()).filter(|x| (50..=48_000).contains(x)).unwrap_or(or)
+        };
+        PdfOpts {
+            show_results: b("showResults", d.show_results),
+            vector_dpi: dpi("vectorDpi", d.vector_dpi),
+            raster_dpi: dpi("rasterDpi", d.raster_dpi),
+            merge_lines: b("mergeLines", d.merge_lines),
+            layers: b("layers", d.layers),
+            hyperlinks: b("hyperlinks", d.hyperlinks),
+            bookmarks: b("bookmarks", d.bookmarks),
+            capture_fonts: b("captureFonts", d.capture_fonts),
+            text_to_geometry: b("textToGeometry", d.text_to_geometry),
+        }
+    }
 }
 
 impl PlotState {
@@ -1240,6 +1310,8 @@ impl PlotState {
             ask_assign: None,
             adding: None,
             window_picked: false,
+            pdf: PdfOpts::default(),
+            pdf_draft: None,
         }
     }
 
@@ -1257,6 +1329,7 @@ impl PlotState {
             "inches": self.inches,
             "shade": self.shade,
             "quality": self.quality,
+            "pdf": self.pdf.to_json(),
         })
     }
 
@@ -1282,6 +1355,9 @@ impl PlotState {
             st.quality = q.to_string();
         }
         st.window_picked = st.page.plot_area == "window";
+        if let Some(pdf) = v.get("pdf") {
+            st.pdf = PdfOpts::from_json(pdf);
+        }
         Some(st)
     }
 
@@ -1387,6 +1463,14 @@ fn plot_params(st: &PlotState, preview_dpi: Option<f64>) -> Value {
         }
         if st.upside_down {
             o.insert("upsideDown".into(), json!(true));
+        }
+        // PDF Options.
+        if output == "pdf" && preview_dpi.is_none() {
+            o.insert("layers".into(), json!(st.pdf.layers));
+            o.insert("hyperlinks".into(), json!(st.pdf.hyperlinks));
+            if !st.pdf.capture_fonts && st.pdf.text_to_geometry {
+                o.insert("text".into(), json!("geometry"));
+            }
         }
         // Model space, and a layout plotted by its extents, display or a window, are placed on
         // the paper; a layout's sheet plots as it is, at its scale.
@@ -1537,6 +1621,14 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                 ui.ctx().accesskit_node_builder(shown.id, |node| node.set_live(egui::accesskit::Live::Polite));
             }
         });
+    // PDF Options, over the Plot dialog.
+    if let Some(mut draft) = st.pdf_draft.take() {
+        match plot_ui::pdf_options(ctx, &mut draft) {
+            Some(true) => st.pdf = draft,
+            Some(false) => {}
+            None => st.pdf_draft = Some(draft),
+        }
+    }
     if let Some(name) = clicked.setup.take() {
         let found = if name == plot_ui::PREVIOUS { previous } else { setups.iter().find(|(n, _)| *n == name).map(|(_, s)| s.clone()) };
         // Settings from another sheet apply too, with a plot area this sheet has.
@@ -1672,6 +1764,7 @@ fn apply_to_layout(st: &PlotState) -> (&'static str, Value) {
 fn start_plot(app: &mut CadApp, st: &PlotState) {
     let mut params = plot_params(st, None);
     let target = st.target.clone();
+    let show = st.pdf.show_results;
     // The device as it is now, not as the dialog's device list (kept a while) last saw it.
     let found = cadcraft_engine::cmd::plotters::find_device(&st.page.device);
     let printer = found.as_ref().is_some_and(|d| d.system);
@@ -1680,7 +1773,7 @@ fn start_plot(app: &mut CadApp, st: &PlotState) {
         if let Some(o) = params.as_object_mut() {
             o.insert("copies".into(), json!(st.copies.max(1)));
         }
-        run_plot(app, params, &target);
+        run_plot(app, params, &target, show);
     } else if app.services.pick_save.is_some() {
         let title = app.session.state().map(|s| s.title.clone()).unwrap_or_default();
         let stem = std::path::Path::new(&title).file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty());
@@ -1691,16 +1784,16 @@ fn start_plot(app: &mut CadApp, st: &PlotState) {
             if let Some(o) = params.as_object_mut() {
                 o.insert("path".into(), json!(path));
             }
-            run_plot(app, params, &target);
+            run_plot(app, params, &target, show);
             Ok(Value::Null)
         });
     } else {
-        run_plot(app, params, &target);
+        run_plot(app, params, &target, show);
     }
 }
 
 /// Plot with the Plot dialog's settings: it closes, and opens again when the plot fails.
-fn run_plot(app: &mut CadApp, params: Value, target: &str) {
+fn run_plot(app: &mut CadApp, params: Value, target: &str, show_results: bool) {
     if app.ui.dialog.as_deref() == Some("plot") {
         app.ui.dialog = None;
     }
@@ -1716,7 +1809,7 @@ fn run_plot(app: &mut CadApp, params: Value, target: &str) {
                 (None, Some(path)) => {
                     // A PDF opens in the PDF viewer when it is written, as plotting to PDF does elsewhere.
                     let pdf = std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-                    match app.services.open_file.as_ref().filter(|_| pdf).map(|open| open(path)) {
+                    match app.services.open_file.as_ref().filter(|_| pdf && show_results).map(|open| open(path)) {
                         Some(Err(e)) => format!("Plotted {target} to {path} (it could not be opened: {e})"),
                         _ => format!("Plotted {target} to {path}"),
                     }
@@ -1866,6 +1959,26 @@ mod plot_dialog_tests {
         assert_eq!(plot_params(&st, None)["plotStyleTable"], json!("None"));
         st.target = "Layout1".into();
         assert!(plot_params(&st, None).get("plotStyleTable").is_none());
+    }
+
+    /// PDF Options reach a PDF plot: layers, hyperlinks and text as geometry (only with Capture
+    /// fonts off), and are kept with the previous plot's settings.
+    #[test]
+    fn pdf_options_reach_the_plot_and_are_kept() {
+        let mut st = state("Model");
+        apply_page_change(&mut st.page, "device", &json!("DWG To PDF.pc3"));
+        let p = plot_params(&st, None);
+        assert_eq!((p["layers"].clone(), p["hyperlinks"].clone(), p.get("text").cloned()), (json!(true), json!(true), None), "{p}");
+        st.pdf.layers = false;
+        st.pdf.hyperlinks = false;
+        st.pdf.text_to_geometry = true;
+        assert!(plot_params(&st, None).get("text").is_none(), "fonts captured: text stays text");
+        st.pdf.capture_fonts = false;
+        let p = plot_params(&st, None);
+        assert_eq!((p["layers"].clone(), p["hyperlinks"].clone(), p["text"].clone()), (json!(false), json!(false), json!("geometry")));
+        st.pdf.raster_dpi = 1200;
+        let back = PlotState::from_json(&st.to_json()).unwrap();
+        assert_eq!(back.pdf, st.pdf);
     }
 
     #[test]
