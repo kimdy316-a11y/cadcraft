@@ -46,11 +46,13 @@ fn drafting_settings_scrolls_on_a_short_screen() {
     assert!(w.contains_rect(o), "Ortho (F8) doesn't scroll into the dialog: {o:?} outside {w:?}");
 }
 
-/// The dialog shows every option, ending just below the last one.
+/// The dialog shows every option without scrolling, and all of it is on screen. It keeps
+/// AutoCAD's fixed size, so its buttons sit below the tab page rather than just under the last
+/// option.
 fn assert_fits_contents(h: &Harness<'_, CadApp>, when: &str) {
     let (w, o) = (window(h), ortho(h));
     assert!(w.contains_rect(o), "{when}: the dialog scrolls although the screen has room: {o:?} outside {w:?}");
-    assert!(w.bottom() - o.bottom() < 40.0, "{when}: the dialog is taller than its contents: {o:?} at the end of {w:?}");
+    assert!(w.bottom() <= TALL.y && w.top() >= 0.0, "{when}: the dialog runs off the screen: {w:?}");
 }
 
 #[test]

@@ -38,7 +38,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "layers" => crate::layers::dialog(app, ctx, &mut open),
         "qselect" => crate::quick::qselect_dialog(app, ctx, &mut open),
         "parameters" => crate::parametric::parameters_dialog(app, ctx, &mut open),
-        "dsettings" => dsettings(app, ctx, &mut open),
+        "dsettings" => crate::dsettings::show(app, ctx, &mut open),
         "units" => units(app, ctx, &mut open),
         "hatch" => crate::hatchdlg::dialog(app, ctx, &mut open),
         "rename" => crate::renamedlg::dialog(app, ctx, &mut open),
@@ -70,33 +70,13 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     }
 }
 
-/// Drafting Settings window: snap/grid modes and spacing, isometric snap, polar tracking and object snaps, editing the session settings directly.
-/// The Drafting Settings tab shown (0 Snap and Grid, 1 Polar Tracking, 2 Object Snap, 3 Dynamic Input).
-pub(crate) const DSETTINGS_TAB: &str = "dsettings_tab";
-
-fn dsettings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
+/// The Drafting Settings tabs other than Object Snap, drawn on the page of the light dialog
+/// ([`crate::dsettings`]): 0 Snap and Grid, 1 Polar Tracking, 3 Dynamic Input. Settings change as
+/// they are edited; the dialog's Cancel puts them back.
+pub(crate) fn classic_tab(app: &mut CadApp, ui: &mut egui::Ui, tab: u8) {
     let settings = app.session.drafting_settings();
     let (mut snapunit, mut gridunit) = (settings.snapunit, settings.gridunit);
-    let window = egui::Window::new(crate::tl!("Drafting Settings")).id(egui::Id::unique("Drafting Settings")).open(open).resizable(false);
-    // Taller than a short screen, so the options scroll to keep the window on screen and every one
-    // reachable (#2339). Asking for the screen's height every frame (egui caps it to the screen)
-    // gives the scroll area all of it, not the 420-point default or a height kept from a shorter
-    // screen; the window still takes the height of its contents when they fit.
-    let window = window.min_height(ctx.content_rect().height());
-    // The tabs of the reference dialog; OSNAP opens it on Object Snap.
-    let tab_id = egui::Id::unique(DSETTINGS_TAB);
-    let mut tab: u8 = app.ui.dsettings_tab.take().or_else(|| ctx.data(|d| d.get_temp(tab_id))).unwrap_or(0);
-    window.show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            for (i, name) in ["Snap and Grid", "Polar Tracking", "Object Snap", "Dynamic Input"].iter().enumerate() {
-                let i = i as u8;
-                if ui.selectable_label(tab == i, crate::i18n::t(name)).clicked() {
-                    tab = i;
-                }
-            }
-        });
-        ui.separator();
-        egui::ScrollArea::vertical().show(ui, |ui| {
+    {
             let s = &mut app.session.settings;
             if tab == 0 {
             ui.checkbox(&mut s.snapmode, crate::tl!("Snap On (F9)"));
@@ -152,43 +132,6 @@ fn dsettings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             }
             tracking_options(ui, s);
             }
-            if tab == 2 {
-            let mut on = s.osmode & cadcraft_engine::snap::mode::OFF == 0;
-            if ui.checkbox(&mut on, crate::tl!("Object Snap On (F3)")).changed() {
-                if on {
-                    s.osmode &= !cadcraft_engine::snap::mode::OFF;
-                } else {
-                    s.osmode |= cadcraft_engine::snap::mode::OFF;
-                }
-            }
-            egui::Grid::new("osnap_grid").num_columns(2).show(ui, |ui| {
-                for (i, (bit, name)) in cadcraft_engine::snap::mode::ALL.iter().enumerate() {
-                    let mut v = s.osmode & bit != 0;
-                    if ui.checkbox(&mut v, crate::i18n::t(name)).changed() {
-                        if v {
-                            s.osmode |= bit;
-                        } else {
-                            s.osmode &= !bit;
-                        }
-                    }
-                    if i % 2 == 1 {
-                        ui.end_row();
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                if ui.button(crate::tl!("Select All")).clicked() {
-                    for (bit, _) in cadcraft_engine::snap::mode::ALL {
-                        s.osmode |= bit;
-                    }
-                }
-                if ui.button(crate::tl!("Clear All")).clicked() {
-                    for (bit, _) in cadcraft_engine::snap::mode::ALL {
-                        s.osmode &= !bit;
-                    }
-                }
-            });
-            }
             if tab == 3 {
             ui.checkbox(&mut s.dynmode, crate::tl!("Enable Dynamic Input (F12)"));
             // Pointer input format for second and next points (DYNPIFORMAT, DYNPICOORDS).
@@ -208,9 +151,7 @@ fn dsettings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 });
             });
             }
-        })
-    });
-    ctx.data_mut(|d| d.insert_temp(tab_id, tab));
+    }
     // Drawing edits go through the same command as the CLI, including dirty state and undo.
     for (name, before, after) in [("SNAPUNIT", settings.snapunit, snapunit), ("GRIDUNIT", settings.gridunit, gridunit)] {
         if before != after {

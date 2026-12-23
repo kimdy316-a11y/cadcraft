@@ -580,6 +580,9 @@ fn visible_tabs(widths: &[f32], active: Option<usize>, room: f32) -> std::ops::R
     start..active + 1
 }
 
+/// The width of the arrow beside the Object Snap button.
+const OSNAP_ARROW: f32 = 12.0;
+
 fn draw_status_toggles(
     app: &mut CadApp,
     ui: &mut egui::Ui,
@@ -608,6 +611,22 @@ fn draw_status_toggles(
             toggle_cmd = Some(cmd);
         }
         rx += size + 4.0;
+        if cmd == "osnap" {
+            // The arrow that lists the running snaps, as AutoCAD's status bar has.
+            let ar = Rect::from_min_size(pos2(rx - 3.0, br.top()), vec2(OSNAP_ARROW + 2.0, size));
+            let aresp = ui.interact(ar, ui.scope_id().with("osnap_list"), Sense::click());
+            let open = crate::dsettings::list_open(ui.ctx());
+            if aresp.hovered() || open {
+                painter.rect_filled(ar, 3.0, t.control_hover.gamma_multiply(0.5));
+            }
+            let c = ar.center();
+            let tri = vec![c + vec2(-3.5, -1.5), c + vec2(3.5, -1.5), c + vec2(0.0, 2.5)];
+            painter.add(egui::Shape::convex_polygon(tri, t.text, Stroke::NONE));
+            icons::describe_control(ui, &aresp, "Object Snap list", Some(open), false);
+            let aresp = aresp.on_hover_text(crate::tl!("Object Snap list"));
+            crate::dsettings::status_list(app, &aresp, br);
+            rx += OSNAP_ARROW;
+        }
     }
     // The toggles don't cancel the active command (#1108); the dialog buttons start theirs.
     match toggle_cmd {
@@ -698,7 +717,8 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             (Icon::Gear, false, "ui.dialog.dsettings", "Drafting Settings"),
         ];
         let size = 20.0;
-        let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
+        // The arrow beside Object Snap takes a little room too.
+        let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0) - OSNAP_ARROW;
         // Coordinates, in the current UCS.
         let coord = app.canvas.cursor.map(|c| {
             let c = app.session.ucs_point(c);

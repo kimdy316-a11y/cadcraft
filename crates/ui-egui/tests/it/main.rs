@@ -62,6 +62,7 @@ mod native_windows;
 mod offset_clicks;
 mod options_dialog;
 mod options_right_click;
+mod osnap_status_list;
 mod page_setup_custom_size;
 mod page_setup_paper_units;
 mod lasso_select;
