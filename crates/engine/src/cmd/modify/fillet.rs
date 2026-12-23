@@ -208,6 +208,32 @@ impl FilletM {
     }
 }
 
+/// What a fillet (or chamfer) of `h1`, picked at `p1`, with the object under `cursor` would leave:
+/// worked out on a drawing holding only the two objects, so the drawing itself is not touched
+/// and the preview costs the same in any drawing. `None`: nothing there, or no corner.
+fn corner_preview(s: &Session, h1: Handle, p1: Vec2, cursor: Vec2, chamfer: bool) -> Option<Vec<Entity>> {
+    let d = s.doc().ok()?;
+    let aperture = s.pixel_size() * s.settings.pickbox.max(1.0) * 1.5;
+    let h2 = s.pick_object(&s.space(), cursor, aperture).ok()??;
+    let mut mini = cadcraft_doc::Drawing::new_imperial();
+    mini.header = d.header.clone();
+    mini.layers = d.layers.clone();
+    mini.linetypes = d.linetypes.clone();
+    mini.handseed = d.handseed;
+    for h in [h1, h2] {
+        if mini.model.iter().all(|e| e.handle != h) {
+            mini.model.push((**d.entity(h)?).clone());
+        }
+    }
+    let mut t = Session::empty();
+    t.open_drawing_unsaid(mini, "preview", None);
+    let r = t.doc().ok()?.header.f64("FILLETRAD", 0.0);
+    let cut = if chamfer { Some(chamfer_cut(&t).ok()?) } else { None };
+    let trim = trim_mode(&t);
+    fillet_corner(&mut t, h1, p1, h2, cursor, r, cut, trim).ok()?;
+    Some(t.doc().ok()?.model.iter().map(|e| (**e).clone()).collect())
+}
+
 /// TRIMMODE: FILLET and CHAMFER trim or extend the selected objects to the new corner (default).
 fn trim_mode(s: &Session) -> bool {
     s.try_doc().map(|d| d.header.i64("TRIMMODE", 1) != 0).unwrap_or(true)
@@ -290,6 +316,15 @@ impl Interactive for FilletM {
             (Some(_), false) => Prompt::new("Select second object or shift-select to apply corner", Accept::POINT).kw(&["Radius"]),
             (Some(_), true) => Prompt::new("Select second line or shift-select to apply corner", Accept::POINT).kw(&["Distance", "Angle", "Method"]),
         }
+    }
+    /// With the first object picked, the object under the cursor as the second: the fillet or
+    /// chamfer a click there makes, shown before the click, as AutoCAD previews it.
+    fn preview_objects(&self, s: &Session, cursor: Vec2) -> Vec<Entity> {
+        let Some((h1, p1)) = self.first else { return Vec::new() };
+        if self.asking > 0 || self.ask.is_some() || self.polyline {
+            return Vec::new();
+        }
+        corner_preview(s, h1, p1, cursor, self.chamfer).unwrap_or_default()
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         if self.asking > 0 {

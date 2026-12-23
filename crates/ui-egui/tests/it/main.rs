@@ -35,6 +35,7 @@ mod file_tab_close;
 mod file_tab_overflow;
 mod file_tab_titles;
 mod file_tabs_menu;
+mod fillet_joined;
 mod find_replace_dialog;
 mod flatpak_updates;
 mod gpu_origin_stability;
