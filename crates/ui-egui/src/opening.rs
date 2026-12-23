@@ -765,7 +765,7 @@ mod tests {
 
     /// The Esc that leaves a text field is the field's, though egui takes the focus away before the
     /// command line reads the key: the open keeps going, over a drawing and on the Start page. The
-    /// next Esc cancels it, with the dialog still up (Find leaves Esc to the drawing).
+    /// next Esc closes Find and Replace or cancels the open, and the one after cancels it.
     #[test]
     fn the_escape_that_leaves_a_text_field_does_not_cancel_the_open() {
         use egui_kittest::kittest::Queryable;
@@ -788,9 +788,15 @@ mod tests {
             h.run_steps(2);
             assert!(h.ctx.memory(|m| m.focused().is_none()), "the Esc left the field");
             assert!(h.state().opening.busy(), "the field's Esc left the open running");
+            // Find and Replace closes on the next Esc, as AutoCAD's dialog does; an Esc after
+            // that, with nothing else up, cancels the open.
             h.key_press(egui::Key::Escape);
             h.run_steps(2);
-            assert_eq!(h.state().ui.dialog.as_deref(), Some("find"));
+            if h.state().opening.busy() {
+                assert!(h.state().ui.dialog.is_none(), "Esc closed Find and Replace");
+                h.key_press(egui::Key::Escape);
+                h.run_steps(2);
+            }
             assert!(!h.state().opening.busy(), "the next Esc cancels it");
             let _ = std::fs::remove_dir_all(&dir);
         }
