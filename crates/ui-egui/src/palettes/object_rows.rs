@@ -347,8 +347,9 @@ pub(super) fn line(ui: &mut egui::Ui, l: &cadcraft_doc::Line, r: &Rows<'_>, bad:
     for (label, v) in [("Delta X", d.x), ("Delta Y", d.y), ("Delta Z", d.z)] {
         prop_row(ui, label, |ui| read_only(ui, &(r.len)(v)));
     }
-    // Length and angle keep the start point and move the end point.
-    length(ui, &mut out, bad, r, ("Length", "length"), d.xy().len(), &|f| json!({ "handles": ids, "length": f }));
+    // Length (in 3D, as AutoCAD reports a sloped line's) and angle keep the start point and move
+    // the end point.
+    length(ui, &mut out, bad, r, ("Length", "length"), d.len(), &|f| json!({ "handles": ids, "length": f }));
     degrees(ui, &mut out, bad, r, "Angle", "angle", d.xy().angle());
     out
 }

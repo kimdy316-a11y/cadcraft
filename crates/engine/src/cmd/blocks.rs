@@ -420,7 +420,9 @@ fn run_block(s: &mut Session, p: &Value) -> Result<Value> {
     // block, as in AutoCAD) and whether its references may be exploded.
     {
         let d = s.doc_mut()?;
-        if let Some(b) = d.blocks.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(&name)).map(|(_, b)| b) {
+        // The definition of this spelling, not another block whose name differs only by case.
+        let key = block_entry(d, &name).map(|(key, _)| key.clone());
+        if let Some(b) = key.and_then(|key| d.blocks.get_mut(&key)) {
             let b = Arc::make_mut(b);
             b.units = units;
             b.scale_uniformly = annotative || bool_or(p, "scaleUniformly", false);

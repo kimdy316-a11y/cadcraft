@@ -171,7 +171,8 @@ fn the_properties_palette_lists_a_definitions_rows() {
         "Prompt",
         "Default",
         "Style",
-        "Justification",
+        // The Properties palette's label, as AutoCAD's.
+        "Justify",
         "Height",
         "Rotation",
         "Width factor",

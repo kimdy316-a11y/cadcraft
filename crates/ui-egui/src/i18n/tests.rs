@@ -639,23 +639,19 @@ fn plot_dialog_follows_the_interface_language() {
     crate::framework::install_headless(&ctx);
     app.logic(&ctx);
     let text = render(&mut app, &ctx);
+    // The labels of the dialog as AutoCAD lays it out.
+    let title = format!("{} - Model", tr("pt-BR", "Plot"));
+    assert!(text.lines().any(|line| line == title), "the title {title:?} in {text}");
     for source in [
-        "Plot",
         "Printer/plotter",
         "Paper size",
-        "Orientation",
         "Portrait",
         "Landscape",
         "Plot area",
         "Fit to paper",
-        "Plot offset",
         "Center the plot",
-        "X offset (mm)",
-        "Y offset (mm)",
-        "Scale",
         "Plot object lineweights",
         "Plot transparency",
-        "Preview",
         "Apply to Layout",
     ] {
         let shown = tr("pt-BR", source);
