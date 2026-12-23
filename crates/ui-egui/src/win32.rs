@@ -139,7 +139,11 @@ pub fn window_in<R>(
             let close = d.title_bar(title, size.x);
             (add(&mut d), close)
         });
-    r.and_then(|r| r.inner)
+    // Esc closes the dialog on top, as the window's × does (a list or menu open in it takes
+    // the Esc first), as Windows dialogs close.
+    let on_top = r.as_ref().is_some_and(|r| ctx.memory(|m| m.areas().top_layer_id(order)) == Some(r.response.layer_id));
+    let esc = on_top && !egui::Popup::is_any_open(ctx) && crate::framework::escape_pressed(ctx);
+    r.and_then(|r| r.inner).map(|(v, close)| (v, close || esc))
 }
 
 /// Absolute layout of one dialog in capture pixels.

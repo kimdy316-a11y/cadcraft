@@ -337,3 +337,25 @@ fn the_ai_agents_tab_shows_the_launchers_switch() {
     }
     assert!(!text.contains("Allow Agent Control"), "the launcher's switch decides: {text}");
 }
+
+/// Esc closes the Options dialog, as it closes AutoCAD's (the light dialogs close on Esc as on
+/// their ×).
+#[test]
+fn escape_closes_the_dialog() {
+    let mut a = app();
+    let ctx = egui::Context::default();
+    cadcraft_ui_egui::framework::install_headless(&ctx);
+    menus::activate(&mut a, "options");
+    render(&mut a, &ctx);
+    assert_eq!(a.ui.dialog.as_deref(), Some("options"));
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))),
+        events: vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
+        ..Default::default()
+    };
+    a.logic(&ctx);
+    let mut out = ctx.run_ui(input, |ui| a.ui(ui));
+    out.textures_delta.clear();
+    render(&mut a, &ctx);
+    assert!(a.ui.dialog.is_none(), "Esc closed it");
+}

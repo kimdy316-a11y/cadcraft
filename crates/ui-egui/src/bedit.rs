@@ -197,6 +197,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         save_question(app, ctx, open);
         return;
     }
+    // Esc is Cancel, as in AutoCAD's dialog.
+    if crate::framework::escape_pressed(ctx) && !egui::Popup::is_any_open(ctx) {
+        *open = false;
+        return;
+    }
     egui::Window::new(crate::tl!("Edit Block Definition"))
         .id(egui::Id::unique("Edit Block Definition"))
         .open(open)
