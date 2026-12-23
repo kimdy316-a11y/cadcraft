@@ -4,6 +4,7 @@
 //! JSON form copies every property unless `properties` names some.
 
 use cadcraft_doc::{Entity, EntityKind, Handle};
+use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
 use super::super::{bad, targets};
@@ -295,7 +296,8 @@ impl MatchPropM {
     fn source(&mut self, s: &mut Session, h: Handle) -> Step {
         self.source = Some(h);
         self.stage = Stage::Dest;
-        s.set_selection(Vec::new());
+        // The source stays highlighted while destinations are picked, as in AutoCAD.
+        s.set_selection(vec![h]);
         Self::echo_settings(s);
         Step::Continue
     }
@@ -348,6 +350,27 @@ impl Interactive for MatchPropM {
             }
         }
     }
+    fn cancelled(&mut self, s: &mut Session) {
+        if self.source.is_some() {
+            s.set_selection(Vec::new());
+        }
+    }
+    /// The object under the cursor as a pick there would leave it: drawn with the source's
+    /// properties before it is clicked, as AutoCAD previews a match.
+    fn preview_objects(&self, s: &Session, cursor: Vec2) -> Vec<Entity> {
+        let (Stage::Dest, Some(src)) = (self.stage, self.source) else { return Vec::new() };
+        let Ok(d) = s.doc() else { return Vec::new() };
+        let aperture = s.pixel_size() * s.settings.pickbox.max(1.0) * 1.5;
+        let Ok(Some(h)) = s.pick_object(&s.space(), cursor, aperture) else { return Vec::new() };
+        let (Some(source), Some(target)) = (d.entity(src), d.entity(h)) else { return Vec::new() };
+        let locked = d.layer(&target.common.layer).is_some_and(|l| l.locked);
+        if h == src || locked {
+            return Vec::new();
+        }
+        let mut e = (**target).clone();
+        copy_props(source, &mut e, &s.last_used.matchprop);
+        vec![e]
+    }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         match self.stage {
             Stage::Source => match i {
@@ -367,10 +390,13 @@ impl Interactive for MatchPropM {
                     let Some(src) = self.source else { return Ok(Step::Done) };
                     let m = s.last_used.matchprop;
                     match_onto(s, src, &hs, &m)?;
-                    s.set_selection(Vec::new());
+                    s.set_selection(vec![src]);
                     Ok(Step::Continue)
                 }
-                Input::Enter => Ok(Step::Done),
+                Input::Enter => {
+                    s.set_selection(Vec::new());
+                    Ok(Step::Done)
+                }
                 Input::Text(_) | Input::Keyword(_) => {
                     s.echo("*Invalid selection*");
                     Ok(Step::Continue)

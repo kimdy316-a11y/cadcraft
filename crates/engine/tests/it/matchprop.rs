@@ -168,3 +168,25 @@ fn matchprop_copies_a_leaders_style_overrides() {
     assert_eq!(overrides_of(&s, dst), overrides_of(&s, src));
     assert!(!overrides_of(&s, dst).is_empty());
 }
+
+/// As AutoCAD: the source stays highlighted while destinations are picked, the object under the
+/// cursor is shown as a pick would leave it before it is clicked, and Enter ends the command
+/// with nothing left highlighted.
+#[test]
+fn matchprop_keeps_the_source_highlighted_and_previews_the_destination() {
+    let (mut s, src, a, _) = setup();
+    s.start("matchprop").unwrap();
+    s.input(Input::Pick(vec![src])).unwrap();
+    assert_eq!(s.selection(), vec![src], "the source stays highlighted");
+    let over = s.preview(cadcraft_engine::geom::Vec2::new(5.0, 5.0));
+    let shown = over.iter().find(|e| e.handle == a).expect("the object under the cursor is previewed");
+    assert_eq!((shown.common.layer.as_str(), shown.common.color), ("A", props(&s, src).1), "with the source's properties");
+    assert_ne!(props(&s, a).0, "A", "nothing changes before the click");
+    assert!(s.preview(cadcraft_engine::geom::Vec2::new(5.0, 0.0)).iter().all(|e| e.handle != src), "the source itself is not previewed");
+    s.input(Input::Pick(vec![a])).unwrap();
+    assert_eq!(props(&s, a).0, "A");
+    assert_eq!(s.selection(), vec![src]);
+    s.input(Input::Enter).unwrap();
+    assert!(s.running.is_none());
+    assert!(s.selection().is_empty());
+}
