@@ -68,13 +68,47 @@ impl Table {
     }
 }
 
+/// The `Fonts` folders of CAD programs installed on this computer (Windows): each program folder
+/// under `Program Files\Autodesk` that has one, newest name first. Only the folder names are
+/// listed here; a font in them is read when a drawing asks for it by name.
+#[cfg(not(target_arch = "wasm32"))]
+fn installed_cad_font_dirs() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if !cfg!(windows) {
+        return out;
+    }
+    for var in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
+        let Some(root) = std::env::var_os(var).map(|r| PathBuf::from(r).join("Autodesk")) else { continue };
+        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        let mut found: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("Fonts")).filter(|f| f.is_dir()).collect();
+        found.sort();
+        found.reverse();
+        for f in found {
+            if !out.contains(&f) && out.len() < MAX_DIRS / 2 {
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
 fn table() -> MutexGuard<'static, Table> {
     static T: OnceLock<Mutex<Table>> = OnceLock::new();
     T.get_or_init(|| {
         #[cfg(not(target_arch = "wasm32"))]
-        let search_path = std::env::var_os("CADCRAFT_SHXPATH")
-            .map(|p| std::env::split_paths(&p).filter(|d| !d.as_os_str().is_empty()).take(MAX_DIRS).collect())
-            .unwrap_or_default();
+        let search_path = {
+            let mut dirs: Vec<PathBuf> = std::env::var_os("CADCRAFT_SHXPATH")
+                .map(|p| std::env::split_paths(&p).filter(|d| !d.as_os_str().is_empty()).take(MAX_DIRS).collect())
+                .unwrap_or_default();
+            // After them, the font folders of CAD programs installed on this computer, so a
+            // drawing's romans.shx or simplex.shx is drawn with the font it was made with.
+            for d in installed_cad_font_dirs() {
+                if dirs.len() < MAX_DIRS && !dirs.contains(&d) {
+                    dirs.push(d);
+                }
+            }
+            dirs
+        };
         #[cfg(target_arch = "wasm32")]
         let search_path = Vec::new();
         Mutex::new(Table { search_path, ..Table::default() })
