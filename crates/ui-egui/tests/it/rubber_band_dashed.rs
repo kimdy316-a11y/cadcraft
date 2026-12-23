@@ -120,3 +120,12 @@ fn circles_radius_band_is_dashed_and_lines_next_segment_is_solid() {
     assert!(drawn, "the next segment is drawn");
     assert!(changes <= 2, "LINE's next segment is solid: {changes} breaks");
 }
+
+/// ARC's band from its start point to the cursor is dashed (asked for the second point).
+#[test]
+fn arcs_band_is_dashed() {
+    let (mut h, a, b) = started("arc", Vec2::new(30.0, 50.0));
+    let (drawn, changes) = breaks(&mut h, a, b, "arc-rubber-band");
+    assert!(drawn, "the band is drawn");
+    assert!(changes >= 6, "ARC's band is dashed: {changes} breaks");
+}
