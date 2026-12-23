@@ -83,6 +83,11 @@ pub struct DocState {
     /// A Test Block window (BTESTBLOCK): a throwaway drawing to try the block's grips in, never
     /// saved and closed without asking.
     pub test_block: Option<String>,
+    /// The name of the saved layer state last restored in this drawing (`layerstate.restore`, by
+    /// any route), followed through a rename and dropped with a delete. When several saved states
+    /// match the layers, the Layers palette names this one. Kept with the open drawing only, never
+    /// saved.
+    pub restored_layer_state: Option<String>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -120,6 +125,7 @@ impl DocState {
             chosen_links: Default::default(),
             open_fit_refused: false,
             test_block: None,
+            restored_layer_state: None,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet

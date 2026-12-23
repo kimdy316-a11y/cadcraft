@@ -56,6 +56,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "bedit" => crate::bedit::dialog(app, ctx, &mut open),
         "bvstate" => crate::bvstate::dialog(app, ctx, &mut open),
         "blookuptable" => crate::blookup::dialog(app, ctx, &mut open),
+        "attdef" => crate::attdefdlg::dialog(app, ctx, &mut open),
         "authoring" => crate::bedit::authoring_dialog(app, ctx, &mut open),
         "block" => crate::blockdlg::dialog(app, ctx, &mut open),
         "wblock" => crate::wblock::dialog(app, ctx, &mut open),
