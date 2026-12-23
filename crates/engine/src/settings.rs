@@ -234,7 +234,7 @@ impl Default for Settings {
             selectioneffect: 1,
             selectionpreview: 3,
             selectionannodisplay: true,
-            previeweffect: 2,
+            previeweffect: 1,
             previewfilter: 3,
             grips: 1,
             gripobjlimit: 100,

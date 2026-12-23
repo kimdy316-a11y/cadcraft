@@ -90,6 +90,11 @@ pub struct Prompt {
     /// cell, MTEXT): ortho does not bend the opposite corner, so the rectangle keeps its area.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub corner: bool,
+    /// The base is the first corner of a selection window a command draws itself (STRETCH's
+    /// Select objects): drawn as the selection window is, its colour and outline by the way it
+    /// is dragged (left to right a window, right to left a crossing).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub selection_window: bool,
     /// Dynamic Input asks for this point as X and Y, whatever DYNPIFORMAT says: a rectangle's size
     /// (RECTANG's other corner), as the reference application does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -238,6 +243,11 @@ impl Prompt {
         self.base = Some(p);
         self.corner = true;
         self
+    }
+    /// The base is a selection window's first corner (the `selection_window` field).
+    pub fn selection_window(mut self, p: Vec2) -> Self {
+        self.selection_window = true;
+        self.corner(p)
     }
     /// Dynamic Input asks for X and Y (the `xy` field).
     pub fn xy(mut self) -> Self {

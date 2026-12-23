@@ -403,7 +403,7 @@ impl Interactive for StretchM {
             return m.prompt();
         }
         match (self.phase, self.corner) {
-            (StretchPhase::Select, Some(c)) => Prompt::new("Specify opposite corner", Accept::POINT).corner(c),
+            (StretchPhase::Select, Some(c)) => Prompt::new("Specify opposite corner", Accept::POINT).selection_window(c),
             (StretchPhase::Select, None) => {
                 Prompt { picks_one: self.removing, ..Prompt::new(if self.removing { "Remove objects" } else { "Select objects" }, Accept::POINT) }
             }
@@ -458,7 +458,8 @@ impl Interactive for StretchM {
             return out;
         }
         match (self.phase, self.corner, self.base) {
-            (StretchPhase::Select, Some(a), _) => rect(a),
+            // The window is drawn as a selection window is ([`Prompt::selection_window`]).
+            (StretchPhase::Select, Some(_), _) => Vec::new(),
             (StretchPhase::Second, _, Some(base)) => {
                 let Ok(doc) = s.doc() else { return Vec::new() };
                 let m = Mat3::translate(c - base);

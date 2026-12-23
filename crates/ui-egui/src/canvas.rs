@@ -1674,6 +1674,10 @@ fn selection_band(session: &cadcraft_engine::Session, c: Vec2) -> Option<(Vec2, 
     if let Some(pw) = session.pending_window {
         return Some((pw.corner, session.window_is_crossing(pw.corner, c)));
     }
+    // A selection window the command draws itself (STRETCH): by the way it is dragged.
+    if let Some(corner) = session.current_prompt().filter(|p| p.selection_window).and_then(|p| p.base) {
+        return Some((corner, c.x < corner.x));
+    }
     let mode = session.select_mode.as_ref()?;
     let corner = mode.pts.first().copied()?;
     match mode.kind {

@@ -260,6 +260,7 @@ mod spline_degree;
 mod spline_options;
 mod stretch;
 mod stretch_select;
+mod stretch_selection_window;
 mod stretch_window_ortho;
 mod table_formulas;
 mod table_malformed_handle;

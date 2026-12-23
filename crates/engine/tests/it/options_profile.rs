@@ -230,12 +230,12 @@ fn options_during_a_transparent_prompt_preserve_redo() {
 fn selection_highlight_variables() {
     let mut s = Session::new();
     // AutoCAD's defaults: highlighted, the colour effect, preview with and without a command,
-    // the preview dashed and thicker.
-    for (name, v) in [("HIGHLIGHT", 1), ("SELECTIONEFFECT", 1), ("SELECTIONPREVIEW", 3), ("PREVIEWEFFECT", 2)] {
+    // the preview thicker and not dashed, as AutoCAD LT 2027 draws an object under the cursor.
+    for (name, v) in [("HIGHLIGHT", 1), ("SELECTIONEFFECT", 1), ("SELECTIONPREVIEW", 3), ("PREVIEWEFFECT", 1)] {
         assert_eq!(getvar(&mut s, name), json!(v), "{name}");
     }
     s.execute("setvar", &json!({"name": "HIGHLIGHT", "value": 0})).unwrap();
-    s.execute("options", &json!({"SELECTIONEFFECT": 0, "SELECTIONPREVIEW": 2, "PREVIEWEFFECT": 1})).unwrap();
+    s.execute("options", &json!({"SELECTIONEFFECT": 0, "SELECTIONPREVIEW": 2, "PREVIEWEFFECT": 2})).unwrap();
     let saved = profile(&s);
     assert_eq!(saved["SELECTIONEFFECT"], json!(0));
     // HIGHLIGHT lasts the session only (AutoCAD doesn't save it either): not in the profile, and
@@ -253,7 +253,7 @@ fn selection_highlight_variables() {
     let mut old = saved.clone();
     old["HIGHLIGHT"] = json!(0);
     restore(&mut t, &old);
-    assert_eq!((getvar(&mut t, "HIGHLIGHT"), getvar(&mut t, "SELECTIONPREVIEW"), getvar(&mut t, "PREVIEWEFFECT")), (json!(1), json!(2), json!(1)));
+    assert_eq!((getvar(&mut t, "HIGHLIGHT"), getvar(&mut t, "SELECTIONPREVIEW"), getvar(&mut t, "PREVIEWEFFECT")), (json!(1), json!(2), json!(2)));
 }
 
 #[test]
