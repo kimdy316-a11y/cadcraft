@@ -569,7 +569,10 @@ fn add(
             ActionSpec::PolarStretch { parameter: param.node(), point, frame, selection, vertices, rotate_only: opts.rotate_only.clone(), at }
         }
         _ => {
-            return Err(bad("baction", "`type` is \"move\", \"scale\", \"stretch\", \"polarstretch\", \"rotate\", \"flip\", \"array\" or \"lookup\""));
+            return Err(bad(
+                "baction",
+                "`type` is \"move\", \"scale\", \"stretch\", \"polarstretch\", \"rotate\", \"flip\", \"array\" or \"lookup\"",
+            ));
         }
     };
     let node = add_action(s.doc_mut()?, &block, &spec).map_err(|e| bad("baction", e))?;

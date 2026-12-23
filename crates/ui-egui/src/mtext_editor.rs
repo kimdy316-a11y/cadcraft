@@ -18,6 +18,8 @@ use crate::theme::Tokens;
 
 /// The ribbon's Text Editor tab while text is edited in place.
 pub mod ribbon;
+/// Stacked fractions and tolerances: AutoStack, the lightning menu and Stack Properties.
+mod stack;
 
 /// Smallest and largest size of the text in the box, in points: the box stays readable at any zoom.
 const MIN_PX: f32 = 13.0;
@@ -55,9 +57,20 @@ fn grip(p: &egui::Painter, r: Rect) {
 
 /// A box as wide as its longest line (and the caret), for a text without a set width.
 fn fitted_width(ui: &egui::Ui, st: &State, px: f32) -> f32 {
-    let widest = st
+    // Kept codes count as what they show (a stack as its wider part, a dimension's value as
+    // the value), never as their placeholder characters, which no font has.
+    let shown: String = st
         .fmt
         .text()
+        .chars()
+        .map(|c| match atom_shown(&st.fmt, c, st.measured.as_deref()) {
+            Some(Shown::Text(t)) => t,
+            Some(Shown::Stack(s)) => (if s.upper.chars().count() >= s.lower.chars().count() { s.upper } else { s.lower }) + " ",
+            None if st.fmt.atom(c).is_some() => " ".into(),
+            None => c.to_string(),
+        })
+        .collect();
+    let widest = shown
         .split('\n')
         .map(|line| ui.fonts_mut(|f| f.layout_no_wrap(line.to_string(), FontId::proportional(px), BOX_TEXT).size().x))
         .fold(0.0, f32::max);
@@ -125,6 +138,14 @@ struct State {
     /// The MTEXT the state was made for (its insertion point and contents when it opened): a
     /// state kept for another one is not reused, so one MTEXT's text never goes to the next.
     target: Option<(cadcraft_engine::geom::Vec3, String)>,
+    /// A dimension's measured value, shown where its text has `<>` (an atom of the text).
+    measured: Option<String>,
+    /// Text size new stacks get, in percent (Stack Properties' saved defaults).
+    stack_size: u32,
+    /// The Stack Properties dialog, while it is open.
+    stack_dialog: Option<stack::Dialog>,
+    /// The stack AutoStack made last: its lightning button stays while typing goes on after it.
+    last_stack: Option<usize>,
 }
 
 fn state_id() -> egui::Id {
@@ -179,8 +200,21 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                 fmt.base_font = f;
             }
         }
-        // An existing text opens with the caret at its end.
-        let caret = (!fmt.is_empty()).then(|| fmt.len());
+        // A dimension's text shows its measured value where `<>` stands (or alone), as one
+        // field, as AutoCAD shows it.
+        let measured = match app.session.text_editor().map(|e| e.kind) {
+            Some(cadcraft_engine::EditorKind::Dimension { measured }) => Some(measured),
+            _ => None,
+        };
+        if measured.is_some() {
+            let chars: Vec<char> = fmt.text().chars().collect();
+            if let Some(i) = chars.windows(2).position(|w| w == ['<', '>']) {
+                fmt.replace_with_atom(i..i + 2, "<>");
+            }
+        }
+        // An existing text opens with the caret at its end; a dimension's before its text, so
+        // what is typed goes in front of the value, as in AutoCAD.
+        let caret = if measured.is_some() { Some(0) } else { (!fmt.is_empty()).then(|| fmt.len()) };
         State {
             fmt,
             typing: CharFmt::default(),
@@ -193,8 +227,13 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             focused: false,
             asking: false,
             target: Some(target.clone()),
+            measured,
+            stack_size: 70,
+            stack_dialog: None,
+            last_stack: None,
         }
     });
+    st.stack_size = stack::default_size(app);
     let base_h = if mt.height > 0.0 { mt.height } else { 0.2 };
     let px = ((base_h * scale) as f32).clamp(MIN_PX, MAX_PX);
     let width = if mt.width > 0.0 { ((mt.width * scale) as f32).clamp(280.0, rect.width().max(280.0) * 0.9) } else { 380.0 };
@@ -212,7 +251,9 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     // location, a width tab over the box's top-left corner and a grip at its bottom-right; the
     // formatting is in the ribbon's Text Editor tab ([`ribbon`]).
     let mut done = if std::mem::take(&mut st.close) { Done::Ok } else { Done::No };
-    egui::Area::new(egui::Id::unique("mtext_editor_area")).order(egui::Order::Foreground).fixed_pos(pos2(pos.x, pos.y - TAB_H)).show(ctx, |ui| {
+    // Under a dialog it opened (Stack Properties, the Unsaved Changes question).
+    let order = if st.stack_dialog.is_some() || st.asking { egui::Order::Middle } else { egui::Order::Foreground };
+    egui::Area::new(egui::Id::unique("mtext_editor_area")).order(order).fixed_pos(pos2(pos.x, pos.y - TAB_H)).show(ctx, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let fitted = if mt.width > 0.0 { width } else { fitted_width(ui, &st, px) };
         if st.ruler {
@@ -231,7 +272,15 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     // Esc or Ctrl+Enter while a shortcut is being recorded is the recorder's.
     let recording = crate::keys::recording(ctx);
     let leader = app.session.running.as_ref().is_some_and(|r| r.id == "mleader");
-    if st.asking {
+    if let Some(mut d) = st.stack_dialog.take() {
+        // Stack Properties takes the keys (its Esc is its Cancel) while it is open.
+        if stack::dialog(app, ctx, &mut st.fmt, &mut d) {
+            st.stack_dialog = Some(d);
+        } else {
+            // Closed: typing goes back into the text.
+            st.focused = false;
+        }
+    } else if st.asking {
         // The question's own answer; Esc there is Cancel (back to the text).
         done = unsaved_question(app, ctx, &mut st);
     } else if !recording && crate::framework::escape_pressed(ctx) {
@@ -473,6 +522,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         s.store(ui.ctx(), id);
     }
     let fmt = st.fmt.clone();
+    let measured = st.measured.clone();
     // The box is light whatever the theme: the text is black on it, as AutoCAD shows it.
     let _ = t;
     let default_color = BOX_TEXT;
@@ -505,13 +555,30 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         };
         for (i, c) in s.chars().enumerate() {
             let f = fmt.fmt_at(i);
+            // A stack or a dimension's value takes the room it is drawn in later (one space
+            // widened to it, so the text keeps one character per atom).
+            if let Some(shown) = atom_shown(&fmt, c, measured.as_deref()) {
+                if let Some(p) = cur.take() {
+                    flush(&mut job, &mut run, &p);
+                }
+                let size = f.height.map_or(px, |h| (px * (h / base_h) as f32).clamp(6.0, 120.0));
+                let font = FontId::proportional(size);
+                let w = match &shown {
+                    Shown::Stack(st) => stack::width(ui, st, size),
+                    Shown::Text(t) => ui.fonts_mut(|fo| fo.layout_no_wrap(t.clone(), font.clone(), Color32::BLACK).size().x),
+                };
+                let space = ui.fonts_mut(|fo| fo.layout_no_wrap(" ".into(), font.clone(), Color32::BLACK).size().x);
+                job.append(" ", (w - space).max(0.0), TextFormat { font_id: font, ..TextFormat::default() });
+                continue;
+            }
             if cur.as_ref() != Some(&f) {
                 if let Some(p) = &cur {
                     flush(&mut job, &mut run, p);
                 }
                 cur = Some(f);
             }
-            run.push(c);
+            // Any other kept code holds its place as a space.
+            run.push(if fmt.atom(c).is_some() { ' ' } else { c });
         }
         if let Some(p) = &cur {
             flush(&mut job, &mut run, p);
@@ -541,7 +608,17 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     if out.response.changed() {
         let typing = st.typing.clone();
         st.fmt.set_text(&buf, &typing);
+        // AutoStack: a number, `/`, `#` or `^`, a number and then another character stack.
+        if let Some(r) = out.cursor_range
+            && r.primary.index == r.secondary.index
+            && let Some(caret) = stack::autostack(&mut st.fmt, r.primary.index.0, st.stack_size)
+        {
+            st.caret = Some(caret);
+            st.sel = (caret, caret);
+            st.last_stack = Some(caret - 2);
+        }
     }
+    paint_atoms(ui, st, &out, base_h, px);
     if let Some(r) = out.cursor_range {
         let (a, b) = (r.primary.index.0, r.secondary.index.0);
         st.sel = (a, b);
@@ -554,6 +631,58 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
                 st.typing_at = a;
             }
         }
+    }
+}
+
+/// What an atom of the text shows in the box.
+enum Shown {
+    Stack(stack::Stack),
+    Text(String),
+}
+
+fn atom_shown(fmt: &Formatted, c: char, measured: Option<&str>) -> Option<Shown> {
+    let code = fmt.atom(c)?;
+    if code == "<>" {
+        return measured.map(|m| Shown::Text(m.to_string()));
+    }
+    stack::parse(code).map(Shown::Stack)
+}
+
+/// Draw the stacks and a dimension's value in the room the layout left for them; a stack next to
+/// the caret gets its lightning button (AutoStack options).
+fn paint_atoms(ui: &mut egui::Ui, st: &mut State, out: &egui::text_edit::TextEditOutput, base_h: f64, px: f32) {
+    let chars: Vec<char> = st.fmt.text().chars().collect();
+    let mut dialog = None;
+    for (i, c) in chars.iter().enumerate() {
+        let Some(shown) = atom_shown(&st.fmt, *c, st.measured.as_deref()) else { continue };
+        let f = st.fmt.fmt_at(i);
+        let size = f.height.map_or(px, |h| (px * (h / base_h) as f32).clamp(6.0, 120.0));
+        // The room laid out for it ends where the next character starts.
+        let w = match &shown {
+            Shown::Stack(s) => stack::width(ui, s, size),
+            Shown::Text(t) => ui.fonts_mut(|fo| fo.layout_no_wrap(t.clone(), FontId::proportional(size), Color32::BLACK).size().x),
+        };
+        let b = out.galley.pos_from_cursor(CCursor::new(i + 1));
+        let r = Rect::from_min_max(out.galley_pos + vec2(b.min.x - w, b.min.y), out.galley_pos + b.max.to_vec2());
+        let color = run_color32(f.color, BOX_TEXT);
+        match shown {
+            Shown::Text(t) => {
+                // The measured value as a field, shaded as AutoCAD shades it.
+                ui.painter().rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(0x80, 0x80, 0xC0, 90));
+                ui.painter().text(pos2(r.left(), r.center().y), Align2::LEFT_CENTER, t, FontId::proportional(size), color);
+            }
+            Shown::Stack(s) => {
+                stack::paint(ui.painter(), r, &s, size, color);
+                let (lo, hi) = (st.sel.0.min(st.sel.1), st.sel.0.max(st.sel.1));
+                let near = if lo == hi { lo == i || lo == i + 1 || st.last_stack == Some(i) } else { lo <= i && i < hi };
+                if near && let Some(d) = stack::lightning(ui, &mut st.fmt, i, r) {
+                    dialog = Some(d);
+                }
+            }
+        }
+    }
+    if dialog.is_some() {
+        st.stack_dialog = dialog;
     }
 }
 
@@ -581,6 +710,10 @@ mod tests {
             focused: false,
             asking: false,
             target: None,
+            measured: None,
+            stack_size: 70,
+            stack_dialog: None,
+            last_stack: None,
         }
     }
 

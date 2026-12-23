@@ -83,14 +83,20 @@ fn press(h: &mut Harness<'_, CadApp>, key: Key) {
     h.run_steps(3);
 }
 
+/// Close the text editor keeping the text (Ctrl+Enter).
+fn finish(h: &mut Harness<'_, CadApp>) {
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    h.run_steps(4);
+}
+
 fn click(h: &mut Harness<'_, CadApp>, label: &str) {
     h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::Button).label(label)).click();
     h.run_steps(4);
 }
 
-/// What the in-place box shows.
+/// What the text editor's box holds.
 fn box_text(h: &Harness<'_, CadApp>) -> String {
-    let node = h.get_all_by_role(egui::accesskit::Role::TextInput).find(|n| n.is_focused()).expect("the box has the keyboard");
+    let node = h.get_all_by_role(egui::accesskit::Role::MultilineTextInput).next().expect("the text box");
     node.accesskit_node().value().unwrap_or_default()
 }
 
@@ -173,23 +179,66 @@ fn double_clicked_dimension_edits_its_text_override() {
     let Some((EditorKind::Dimension { measured }, contents)) = editor(&h) else { panic!("no dimension editor: {:?}", editor(&h)) };
     assert_eq!(contents, "<>", "no override: the measured value");
     assert!(measured.starts_with("20"), "{measured}");
-    // The box shows the value itself, not "<>" (AutoCAD shows the measurement as a field), with
-    // the cursor before it: typing goes in front and the value stays.
-    assert_eq!(box_text(&h), measured, "the box shows the measured value");
-    assert!(h.query_by_label_contains("<>").is_none(), "no <> anywhere in the editor");
+    // A dimension's text is edited in the text editor, as in AutoCAD: the value shows as one
+    // field (never as "<>"), and what is typed goes in front of it.
+    assert!(h.state().session.editing_mtext().is_some(), "the text editor is open");
+    assert!(!box_text(&h).contains("<>"), "no <> in the box: {:?}", box_text(&h));
     type_text(&mut h, "TYP ");
-    press(&mut h, Key::Enter);
+    finish(&mut h);
     assert_eq!(value(&h, d.dim), "TYP <>", "the value is kept as the live measurement");
     h.state_mut().session.cancel();
 
     double_click(&mut h, DIM_AT);
     assert_eq!(editor(&h).map(|e| e.1), Some("TYP <>".into()), "the editor edits the override");
-    assert_eq!(box_text(&h), format!("TYP {measured}"));
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.run_steps(2);
     press(&mut h, Key::Backspace);
-    press(&mut h, Key::Enter);
-    assert_eq!(value(&h, d.dim), "", "an emptied box is the measured value again");
+    type_text(&mut h, "X");
+    finish(&mut h);
+    assert_eq!(value(&h, d.dim), "X", "the value can be typed over");
+}
+
+/// Typing a fraction and then another character stacks it (AutoStack); the stack's lightning
+/// menu unstacks it again.
+#[test]
+fn a_typed_fraction_stacks_in_dimension_text() {
+    let (mut h, d) = harness();
+    double_click(&mut h, DIM_AT);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(2);
+    press(&mut h, Key::Backspace);
+    for c in ["3", " ", "3", "/", "4", "\""] {
+        type_text(&mut h, c);
+    }
+    assert!(h.query_by_label("AutoStack options").is_some(), "the lightning button is under the stack");
+    finish(&mut h);
+    assert_eq!(value(&h, d.dim), "3 \\S3/4;\"", "the fraction was stacked");
+}
+
+/// Stack Properties sets the stack's text size: 100% writes it back as a height relative to the
+/// 70% stack.
+#[test]
+fn stack_properties_change_the_text_size() {
+    let (mut h, d) = harness();
+    double_click(&mut h, DIM_AT);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(2);
+    press(&mut h, Key::Backspace);
+    for c in ["1", "/", "2", " "] {
+        type_text(&mut h, c);
+    }
+    h.get_by_label("AutoStack options").click();
+    h.run_steps(3);
+    h.get_by_label("Stack Properties").click();
+    h.run_steps(4);
+    h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).label("Text size")).click();
+    h.run_steps(3);
+    h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ListBoxOption).label("100%")).click();
+    h.run_steps(3);
+    click(&mut h, "OK");
+    finish(&mut h);
+    let v = value(&h, d.dim);
+    assert!(v.contains("\\S1/2;") && v.contains("\\H"), "a 100% stack: {v}");
 }
 
 /// Esc after changing the text asks "Do you want to save your text changes?" with Yes, No and
@@ -297,8 +346,18 @@ fn text_edit_screenshots() {
         );
     h.run_steps(5);
     double_click(&mut h, DIM_AT);
-    type_text(&mut h, "TYP ");
+    for c in ["T", "Y", "P", " ", "1", "/", "2", " "] {
+        type_text(&mut h, c);
+    }
     h.render().unwrap().save(dir.join("dim-box.png")).unwrap();
+    h.get_by_label("AutoStack options").click();
+    h.run_steps(3);
+    h.render().unwrap().save(dir.join("stack-menu.png")).unwrap();
+    h.get_by_label("Stack Properties").click();
+    h.run_steps(30);
+    h.render().unwrap().save(dir.join("stack-properties.png")).unwrap();
+    h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::Button).label("Cancel")).click();
+    h.run_steps(3);
     press(&mut h, Key::Escape);
     h.run_steps(3);
     h.render().unwrap().save(dir.join("unsaved.png")).unwrap();

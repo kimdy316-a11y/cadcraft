@@ -245,6 +245,58 @@ impl Formatted {
         self.push_char(ch, fmt);
     }
 
+    /// The code an atom character stands for (`\S3/4;`, `<>`), `None` for ordinary text.
+    pub fn atom(&self, c: char) -> Option<&str> {
+        let n = (c as u32).checked_sub(ATOM_BASE)? as usize;
+        if n >= MAX_ATOMS {
+            return None;
+        }
+        self.atoms.get(n).map(String::as_str)
+    }
+
+    /// Characters `range` replaced by one atom writing `code` back (a stacked fraction, a
+    /// dimension's measured value), formatted as the first of them. Returns the atom's index in
+    /// the text, or `None` when no more atoms fit.
+    pub fn replace_with_atom(&mut self, range: std::ops::Range<usize>, code: &str) -> Option<usize> {
+        let r = self.clamp(range);
+        if self.atoms.len() >= MAX_ATOMS || r.start > r.end {
+            return None;
+        }
+        let fmt = self.fmt_at(r.start);
+        let ch = char::from_u32(ATOM_BASE + self.atoms.len() as u32)?;
+        self.atoms.push(code.to_string());
+        let mut chars: Vec<char> = self.text.chars().collect();
+        chars.splice(r.clone(), [ch]);
+        self.fmt.splice(r.clone(), [fmt]);
+        self.text = chars.into_iter().collect();
+        Some(r.start)
+    }
+
+    /// The atom at character `at` given the code `code` instead.
+    pub fn set_atom(&mut self, at: usize, code: &str) {
+        if let Some(c) = self.text.chars().nth(at)
+            && let Some(n) = (c as u32).checked_sub(ATOM_BASE).map(|n| n as usize)
+            && let Some(a) = self.atoms.get_mut(n)
+        {
+            *a = code.to_string();
+        }
+    }
+
+    /// The character at `at` replaced by plain `text` in its format (a fraction unstacked).
+    pub fn replace_with_text(&mut self, at: usize, text: &str) {
+        let r = self.clamp(at..at + 1);
+        let fmt = self.fmt_at(r.start);
+        let mut chars: Vec<char> = self.text.chars().collect();
+        if r.end > chars.len() {
+            return;
+        }
+        let new: Vec<char> = text.chars().filter(|c| *c != '\n').collect();
+        let n = new.len();
+        chars.splice(r.clone(), new);
+        self.fmt.splice(r, std::iter::repeat_n(fmt, n));
+        self.text = chars.into_iter().collect();
+    }
+
     /// The text as the editor shows it.
     pub fn text(&self) -> &str {
         &self.text
@@ -580,6 +632,23 @@ mod tests {
         // ByBlock (0) and out-of-range values still carry no colour.
         assert_eq!(Formatted::from_contents("{\\C257;a}").fmt_at(0).color, None);
         assert_eq!(Formatted::from_contents("{\\C0;a}").fmt_at(0).color, None);
+    }
+
+    #[test]
+    fn atoms_replace_text_and_unstack_back() {
+        let mut f = Formatted::from_contents("3 3/4\"");
+        assert_eq!(f.replace_with_atom(2..5, "\\S3/4;"), Some(2));
+        assert_eq!(f.len(), 4);
+        assert_eq!(f.to_contents(), "3 \\S3/4;\"");
+        let c = f.text().chars().nth(2).unwrap();
+        assert_eq!(f.atom(c), Some("\\S3/4;"));
+        assert_eq!(f.atom('3'), None);
+        f.set_atom(2, "\\S3#4;");
+        assert_eq!(f.to_contents(), "3 \\S3#4;\"");
+        f.edit(2..3, |c| c.height_rel = Some(1.0 / 0.7));
+        assert!(f.to_contents().contains("\\S3#4;"));
+        f.replace_with_text(2, "3/4");
+        assert_eq!(f.text(), "3 3/4\"");
     }
 
     #[test]

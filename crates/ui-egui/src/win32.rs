@@ -110,6 +110,18 @@ pub fn frame() -> egui::Frame {
 /// Show a light dialog window of `size` (capture pixels) titled `title`, centred the first time.
 /// Returns what `add` returns, and whether the title bar's × was pressed.
 pub fn window<R>(ctx: &egui::Context, id: &str, title: &str, size: Vec2, add: impl FnOnce(&mut Dlg<'_>) -> R) -> Option<(R, bool)> {
+    window_in(ctx, id, title, size, egui::Order::Middle, add)
+}
+
+/// [`window`] drawn in layer `order`: over an editor that floats over the drawing.
+pub fn window_in<R>(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    size: Vec2,
+    order: egui::Order,
+    add: impl FnOnce(&mut Dlg<'_>) -> R,
+) -> Option<(R, bool)> {
     let pts = size / SCALE;
     let center = ctx.content_rect().center();
     let r = egui::Window::new(title)
@@ -120,6 +132,7 @@ pub fn window<R>(ctx: &egui::Context, id: &str, title: &str, size: Vec2, add: im
         .frame(frame())
         .fixed_size(pts)
         .default_pos(center - pts / 2.0)
+        .order(order)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(pts, Sense::hover());
             let mut d = Dlg { ui, origin: rect.min, ox: 0.0, oy: 0.0, id: egui::Id::unique(("win32", id)), face: FACE };

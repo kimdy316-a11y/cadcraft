@@ -156,12 +156,15 @@ impl Interactive for TextEditM {
     fn name(&self) -> &'static str {
         "TEXTEDIT"
     }
-    /// An MTEXT asking for its new text opens in the in-place editor with its contents.
+    /// An MTEXT, a multileader's text or a dimension's text asking for its new text opens in the
+    /// in-place MTEXT editor with its contents (a dimension's with `<>` for its value), as
+    /// AutoCAD edits a dimension's text in its text editor.
     fn editing_mtext(&self) -> Option<cadcraft_doc::MText> {
-        self.h.as_ref().and(self.editor.as_ref().filter(|e| e.kind == crate::EditorKind::MText).map(|e| e.mtext.clone()))
+        let multiline = |e: &&crate::TextEditor| matches!(e.kind, crate::EditorKind::MText | crate::EditorKind::Dimension { .. });
+        self.h.as_ref().and(self.editor.as_ref().filter(multiline).map(|e| e.mtext.clone()))
     }
-    /// TEXT, an attribute definition or a dimension asking for its new text opens in the one-line
-    /// in-place editor; MTEXT and multileader text in the MTEXT editor.
+    /// TEXT or an attribute definition asking for its new text opens in the one-line in-place
+    /// editor; MTEXT, multileader and dimension text in the MTEXT editor.
     fn text_editor(&self) -> Option<crate::TextEditor> {
         if self.mode || self.h.is_none() { None } else { self.editor.clone() }
     }
