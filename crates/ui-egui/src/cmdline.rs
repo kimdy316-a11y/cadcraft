@@ -591,8 +591,6 @@ pub fn escape(app: &mut CadApp) {
 
 /// The app's dialogs that close (or cancel what they show) on Esc, each through
 /// `framework::escape_pressed`. The others (Find, Layers, ...) leave Esc to the drawing.
-const DIALOGS_TAKING_ESC: [&str; 6] = ["hatch", "block", "wblock", "preview", "pdfimport", "stylesmanager"];
-
 /// Whether something other than the command line reads an Esc as things are now: a modal, menu
 /// or popup, a widget other than the drawing that has the keyboard, the shortcut editor while it
 /// records a key, or a dialog that closes on Esc.
@@ -600,7 +598,8 @@ pub(crate) fn esc_owned(app: &CadApp, ctx: &egui::Context) -> bool {
     crate::framework::overlay_open(app, ctx)
         || crate::framework::widget_has_keyboard(ctx)
         || crate::keys::recording(ctx)
-        || app.ui.dialog.as_deref().is_some_and(|d| DIALOGS_TAKING_ESC.contains(&d))
+        // A dialog closes on Esc, as AutoCAD's dialogs do.
+        || app.ui.dialog.is_some()
 }
 
 /// Whether an Esc may reach the drawings being opened in the background (#3830): not one that

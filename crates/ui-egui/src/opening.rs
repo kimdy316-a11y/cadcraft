@@ -553,8 +553,11 @@ mod tests {
         app.ui.dialog = Some("find".into());
         app_frame(&mut app, &ctx, Vec::new());
         app_frame(&mut app, &ctx, vec![esc_key(true), esc_key(false)]);
-        assert_eq!(app.ui.dialog.as_deref(), Some("find"), "Find doesn't read Esc");
-        assert!(!app.opening.busy(), "with Find up and nothing recorded, a fresh Esc cancels it");
+        // Esc closes Find and Replace, as it closes AutoCAD's dialogs: that Esc is the dialog's.
+        assert!(app.ui.dialog.is_none(), "the Esc closed Find and Replace");
+        assert!(app.opening.busy(), "the Esc went to Find and Replace");
+        app_frame(&mut app, &ctx, vec![esc_key(true), esc_key(false)]);
+        assert!(!app.opening.busy(), "with no dialog up and nothing recorded, a fresh Esc cancels it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
