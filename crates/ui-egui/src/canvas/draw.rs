@@ -2,7 +2,7 @@ use super::list::preview_options;
 use super::{Bounds2, CanvasState, Color32, DisplayList, Handle, Kind, ListKey, Mat3, Pos2, Rect, Rgb, Shape, Stroke, Vec2, Xf, vec2};
 
 /// A primitive's colour on `bg`, with its transparency.
-fn prim_color32(prim: &cadcraft_render::DPrim, bg: Rgb) -> Color32 {
+pub(super) fn prim_color32(prim: &cadcraft_render::DPrim, bg: Rgb) -> Color32 {
     let c = prim.display_rgb(bg);
     Color32::from_rgba_unmultiplied(c.0, c.1, c.2, prim.alpha())
 }

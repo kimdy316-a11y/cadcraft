@@ -157,6 +157,9 @@ pub struct UiState {
     pub autocad_chrome: bool,
     /// The Drafting Settings tab to open on next (OSNAP: Object Snap).
     pub dsettings_tab: Option<u8>,
+    /// The objects just picked for Find and Replace's Selected objects (handles).
+    #[serde(skip)]
+    pub find_picked: Option<Vec<String>>,
     /// The Block Authoring Palettes while the Block Editor is open ([`authoring`]); off in a new
     /// `UiState` as the Home bar is, on for a saved workspace from before it and a first start.
     #[serde(default = "homebar::shown_by_default")]
@@ -279,6 +282,7 @@ impl Default for UiState {
             autocad_options: std::collections::BTreeMap::new(),
             autocad_chrome: false,
             dsettings_tab: None,
+            find_picked: None,
             show_authoring: false,
             show_file_tabs: true,
             show_status_bar: true,

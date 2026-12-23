@@ -1635,6 +1635,12 @@ fn press_at(app: &mut CadApp, xf: &Xf, ctx: &egui::Context, pos: Pos2, mods: egu
 /// crossing whichever way the cursor goes, and `BOX` crosses when the cursor is left of the first
 /// corner, as [`cadcraft_engine::select::SelectMode::select_in`] selects. `None` while no
 /// rectangle has its first corner.
+/// Whether the command `id` draws its objects segment by segment from the prompt's base point, so
+/// the line from it to the cursor is the next segment itself, not a rubber band.
+fn draws_segments(id: Option<&str>) -> bool {
+    matches!(id, Some("line" | "pline" | "3dpoly" | "trace" | "sketch" | "mline" | "leader" | "qleader" | "mleader" | "spline" | "revcloud" | "wipeout"))
+}
+
 /// Whether the command `id` moves, copies, turns, scales or mirrors objects from a base point.
 fn moves_objects(id: Option<&str>) -> bool {
     matches!(id, Some("move" | "copy" | "rotate" | "scale" | "mirror" | "stretch" | "mocoro" | "align" | "pasteclip" | "copybase"))
@@ -1869,15 +1875,26 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             if let Some(mesh) = area_preview_fill(app.session.active_command_id(), &ents, &xf, &mut app.canvas.area_preview_cache) {
                 painter.add(Shape::mesh(mesh));
             }
-            // A command that moves, copies, turns or scales objects draws its base-to-cursor
-            // line as the dashed rubber band; a drawing command's line from its last point is
-            // the object being drawn and stays solid.
-            let base = app.session.current_prompt().and_then(|p| p.base).filter(|_| moves_objects(app.session.active_command_id()));
+            // The line from the prompt's base point to the cursor is the rubber band, dashed as
+            // AutoCAD draws it: CIRCLE's radius, POLYGON's, an axis or an angle being shown, and
+            // the line MOVE, COPY, ROTATE or SCALE drags from its base point. Only where that
+            // line is the object being drawn (LINE's or PLINE's next segment) does it stay solid.
+            let id = app.session.active_command_id();
+            let moving = moves_objects(id);
+            let base = app.session.current_prompt().and_then(|p| p.base).filter(|_| moving || !draws_segments(id));
             let (bands, objects): (Vec<&cadcraft_doc::Entity>, Vec<&cadcraft_doc::Entity>) = ents.iter().partition(|e| rubber_band(e, base).is_some());
             let list = rebuilt_preview(&st.doc, objects, scale);
             draw_list(painter, &xf, &list, bg, false);
-            for (a, b) in bands.into_iter().filter_map(|e| rubber_band(e, base)) {
-                painter.extend(dashed_path(painter.clip_rect(), &[xf.to_screen(a), xf.to_screen(b)], 0.0, Stroke::new(1.0, t.rubber_band), 6.0, 4.0));
+            for e in bands {
+                let Some((a, b)) = rubber_band(e, base) else { continue };
+                // In the colour of what is being drawn (the current layer's), as AutoCAD's is; a
+                // dragged selection's band keeps the theme's colour.
+                let col = if moving {
+                    t.rubber_band
+                } else {
+                    rebuilt_preview(&st.doc, [e], scale).prims.first().map_or(t.rubber_band, |p| draw::prim_color32(p, bg))
+                };
+                painter.extend(dashed_path(painter.clip_rect(), &[xf.to_screen(a), xf.to_screen(b)], 0.0, Stroke::new(1.0, col), 6.0, 4.0));
             }
         }
     }

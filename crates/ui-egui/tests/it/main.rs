@@ -33,6 +33,7 @@ mod fast_drag;
 mod file_tab_close;
 mod file_tab_overflow;
 mod file_tab_titles;
+mod find_replace_dialog;
 mod flatpak_updates;
 mod gpu_origin_stability;
 mod gpu_viewport_stencil;
