@@ -253,7 +253,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let mut done = if std::mem::take(&mut st.close) { Done::Ok } else { Done::No };
     // Under a dialog it opened (Stack Properties, the Unsaved Changes question).
     let order = if st.stack_dialog.is_some() || st.asking { egui::Order::Middle } else { egui::Order::Foreground };
-    egui::Area::new(egui::Id::unique("mtext_editor_area")).order(order).fixed_pos(pos2(pos.x, pos.y - TAB_H)).show(ctx, |ui| {
+    let area = egui::Area::new(egui::Id::unique("mtext_editor_area")).order(order).fixed_pos(pos2(pos.x, pos.y - TAB_H)).show(ctx, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let fitted = if mt.width > 0.0 { width } else { fitted_width(ui, &st, px) };
         if st.ruler {
@@ -272,6 +272,15 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     // Esc or Ctrl+Enter while a shortcut is being recorded is the recorder's.
     let recording = crate::keys::recording(ctx);
     let leader = app.session.running.as_ref().is_some_and(|r| r.id == "mleader");
+    // A click on the drawing outside the box ends the editing and keeps the text, as AutoCAD's
+    // does (counted from the frame after the editor opened, not the click that opened it).
+    let outside = st.focused
+        && ctx.input(|i| {
+            i.pointer.primary_pressed()
+                && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.expand(4.0).contains(p) && app.canvas.xf.is_some_and(|x| x.rect.contains(p)))
+        })
+        // On the drawing itself, not on a menu or a window over it.
+        && ctx.input(|i| i.pointer.interact_pos()).and_then(|p| ctx.layer_id_at(p)).is_none_or(|l| l.order == egui::Order::Background);
     if let Some(mut d) = st.stack_dialog.take() {
         // Stack Properties takes the keys (its Esc is its Cancel) while it is open.
         if stack::dialog(app, ctx, &mut st.fmt, &mut d) {
@@ -295,7 +304,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                 Done::No
             }
         };
-    } else if !recording && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
+    } else if !recording && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) || outside {
         done = Done::Ok;
     }
     match done {

@@ -1029,6 +1029,11 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 if !inside || !rect.contains(pos) || middle_down || layout_mode {
                     continue;
                 }
+                // While text is typed in place, a click on the drawing is the text editor's: it
+                // ends the editing keeping the text, as in AutoCAD, and picks nothing.
+                if crate::mtext_editor::open(app) || crate::line_editor::open(app) {
+                    continue;
+                }
                 // A press on the Dynamic Input options menu is the menu's (picked on release);
                 // elsewhere it closes the menu and counts as usual.
                 if app.cmd.options.is_some() {

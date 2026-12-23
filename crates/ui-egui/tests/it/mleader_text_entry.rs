@@ -126,3 +126,26 @@ fn a_selected_multileader_shows_its_leader_and_text_properties() {
         assert!(h.query_by_label(label).is_some(), "{label}");
     }
 }
+
+/// A click on the drawing outside the text box ends the text, keeping what was typed, as in
+/// AutoCAD; the click picks nothing.
+#[test]
+fn a_click_outside_keeps_the_typed_text() {
+    let mut h = harness();
+    place_leader(&mut h);
+    h.event(egui::Event::Text("NOTE".to_string()));
+    h.run_steps(3);
+    let xf = h.state().canvas.xf.unwrap();
+    let far = xf.rect.center() + egui::vec2(-250.0, 200.0);
+    h.event(egui::Event::PointerMoved(far));
+    h.run_steps(2);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: far, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.run_steps(1);
+    }
+    h.run_steps(3);
+    assert!(h.state().session.running.is_none(), "the leader is placed: {}", h.state().session.prompt_text());
+    let ls = leaders(&h);
+    assert_eq!(ls.len(), 1);
+    assert!(ls[0].text.as_ref().is_some_and(|t| t.contents.contains("NOTE")), "the text is kept: {:?}", ls[0].text.as_ref().map(|t| &t.contents));
+}
